@@ -46,6 +46,14 @@ class ReplayIntegrityError(ValueError):
     """Persisted replay evidence is corrupt, so mutations must stop."""
 
 
+class ScheduleValidationError(ValueError):
+    """A requested schedule window is ambiguous and must not be saved."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
 class _ConfirmedStore(Store):
     """Turn HA Store's logged write failures back into transactional failures.
 
@@ -165,7 +173,7 @@ class FrigatePrivacyStorage:
         self, schedule: dict[str, Any]
     ) -> dict[str, Any]:
         """Create or update one schedule and return its normalized shape."""
-        clean = self._normalize_schedule(schedule)
+        clean = self._validated_schedule(schedule)
         async with self._lock:
             data = await self._ensure_loaded_locked()
             previous = deepcopy(data)
@@ -199,7 +207,7 @@ class FrigatePrivacyStorage:
         """Replace all schedules with normalized values."""
         if len(schedules) > 256:
             raise ValueError("too many schedules")
-        clean = [self._normalize_schedule(item) for item in schedules]
+        clean = [self._validated_schedule(item) for item in schedules]
         async with self._lock:
             data = await self._ensure_loaded_locked()
             previous = deepcopy(data)
@@ -232,10 +240,10 @@ class FrigatePrivacyStorage:
         if action == "delete" and not schedule_id:
             raise ValueError("schedule id is required")
         clean_schedule = (
-            self._normalize_schedule(schedule) if schedule is not None else None
+            self._validated_schedule(schedule) if schedule is not None else None
         )
         clean_schedules = (
-            [self._normalize_schedule(item) for item in schedules]
+            [self._validated_schedule(item) for item in schedules]
             if schedules is not None
             else None
         )
@@ -735,6 +743,29 @@ class FrigatePrivacyStorage:
             "state": "corrupt" if errors else "valid",
             "errors": errors,
         }
+
+    @classmethod
+    def _validated_schedule(cls, schedule: dict[str, Any]) -> dict[str, Any]:
+        """Normalize a requested schedule and reject ambiguous windows.
+
+        Persisted schedules are only normalized on load, so an older saved
+        window keeps loading; new writes must be unambiguous.
+        """
+        clean = cls._normalize_schedule(schedule)
+        if "days" in schedule and not any(
+            str(day).strip() for day in (schedule.get("days") or [])
+        ):
+            raise ScheduleValidationError(
+                "schedule_no_days", "Choose at least one day"
+            )
+        if (clean["startHour"], clean["startMin"]) == (
+            clean["endHour"],
+            clean["endMin"],
+        ):
+            raise ScheduleValidationError(
+                "schedule_same_start_end", "Start and end must differ"
+            )
+        return clean
 
     @staticmethod
     def _normalize_schedule(schedule: dict[str, Any]) -> dict[str, Any]:
