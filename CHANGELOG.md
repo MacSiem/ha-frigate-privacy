@@ -1,5 +1,11 @@
 # Changelog
 
+## 6.7.0 (candidate)
+
+- New "Privacy for all" row at the top of the card, also in compact view: one tap pauses every camera shown by the card for 15 min, 30 min or 1 h (Frigate processing scope). Cameras that are already private keep their timer. "Resume all" asks for confirmation first.
+- Schedules must now have at least one day and different start and end times. Before, the same start and end silently meant a full 24 hours, and clearing all days silently meant Monday to Friday. The card explains what to fix; schedules you saved earlier keep working.
+- Household members without administrator rights now see how to get a privacy toggle: steps for the administrator and ready-to-copy YAML for a dashboard card and a trusted automation.
+
 ## 6.6.0 (2026-11-25)
 
 - Correct the v4.1.7 claim that full privacy stops live streaming: pausing Frigate does not stop go2rtc video or audio for new or existing clients. Rename the all scope and show this limitation in controls, schedules, results and onboarding.
