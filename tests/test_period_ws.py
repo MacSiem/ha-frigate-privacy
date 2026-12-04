@@ -49,6 +49,7 @@ def ws(monkeypatch):
         elif name=='storage':
             mod.FrigatePrivacyStorage=object
             mod.ReplayIntegrityError=type('ReplayIntegrityError',(Exception,),{})
+            mod.ScheduleValidationError=type('ScheduleValidationError',(ValueError,),{})
             mod.StorageWriteError=type('StorageWriteError',(Exception,),{})
         else:mod.ReplayFilterSaturatedError=type('ReplayFilterSaturatedError',(Exception,),{})
         monkeypatch.setitem(sys.modules,mod.__name__,mod)

@@ -29,6 +29,7 @@ from .replay import ReplayFilterSaturatedError
 from .storage import (
     FrigatePrivacyStorage,
     ReplayIntegrityError,
+    ScheduleValidationError,
     StorageWriteError,
 )
 
@@ -142,6 +143,9 @@ async def _ws_set_schedule(
             "storage_failed",
             "The schedule was not durably saved",
         )
+        return
+    except ScheduleValidationError as err:
+        connection.send_error(msg["id"], err.code, str(err))
         return
     except ValueError:
         connection.send_error(
