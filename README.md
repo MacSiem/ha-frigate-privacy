@@ -66,6 +66,16 @@ privacy will end. The card then checks the backend result and fresh state.
 jej bieżącą pauzę bez zmiany zakresu. „Wznów” wymaga potwierdzenia nazw kamer
 i zakończenia prywatności. Termin i wynik pozostają widoczne pod kamerą.
 
+**Privacy for all** at the top of the card (also in compact mode) pauses every
+camera shown by the card with one tap: **15 min**, **30 min** or **1 h**, always with
+the Frigate processing scope. Cameras that are already private keep their current
+timer. **Resume all** asks for confirmation first.
+
+**Po polsku:** „Prywatność wszystkich” u góry karty (także w widoku kompaktowym)
+jednym dotknięciem włącza prywatność wszystkich widocznych kamer na 15 min, 30 min
+lub 1 h, zawsze w zakresie „Przetwarzanie we Frigate”. Kamery już objęte
+prywatnością zachowują swój czas. „Wznów wszystkie” wymaga potwierdzenia.
+
 ### What is automatic vs. manual
 
 | Automatic | Manual (optional) |
@@ -183,6 +193,8 @@ channel first.
 
 Privacy schedules continue to use the Home Assistant server time zone, shown
 above their controls. Changing the display time zone does not move a schedule.
+A schedule needs at least one day and different start and end times; an end
+earlier than the start runs past midnight. Older saved schedules keep working.
 
 In the card's **Buttons and automations** tab, select cameras, scope and duration,
 then copy an example for a dashboard button, script or automation action. For a
@@ -197,6 +209,54 @@ privacy control to that action. Only its real running HA context is accepted;
 a matching state name or parent context is insufficient. Revoking trust applies to
 the next action. Direct household-user calls remain denied. The card provides examples
 and opens HA editors; it does not silently create helpers or automations.
+
+### For household members (non-admin)
+
+The card, the camera privacy switches and the timer buttons are administrator-only.
+A household member's dashboard shows **For household members** instead: steps for
+an administrator plus two YAML blocks with **Copy** buttons.
+
+1. An administrator creates a Toggle helper `input_boolean.frigate_privacy`.
+2. An administrator adds the automation below and selects it under
+   **Trusted automations and scripts** in the integration options.
+3. The household member adds the card YAML to their dashboard.
+
+```yaml
+alias: Frigate Privacy household toggle
+triggers:
+  - trigger: state
+    entity_id: input_boolean.frigate_privacy
+    to: ["on", "off"]
+actions:
+  - choose:
+      - conditions: "{{ trigger.to_state.state == 'on' }}"
+        sequence:
+          - action: ha_frigate_privacy.pause_camera
+            data:
+              stream_type: all
+    default:
+      - action: ha_frigate_privacy.resume_camera
+mode: single
+```
+
+```yaml
+type: entities
+title: Frigate Privacy
+entities:
+  - entity: input_boolean.frigate_privacy
+    name: "Camera privacy (all)"
+  - binary_sensor.front_door_privacy_active
+```
+
+The toggle pauses all cameras (Frigate processing, no deadline) and resumes them.
+Anyone who can change the helper can change camera privacy, so review who can see
+that dashboard. Direct calls by a household member remain denied.
+
+**Dla domowników:** konto bez uprawnień administratora widzi w karcie sekcję
+„Dla domowników”. Administrator tworzy pomocnik `input_boolean.frigate_privacy`
+i powyższą automatyzację, a następnie wybiera ją w opcjach integracji jako zaufaną.
+Domownik dodaje kartę z przełącznikiem do swojego pulpitu. Przełącznik włącza
+i wyłącza prywatność wszystkich kamer.
 
 ### Security and privacy boundaries
 

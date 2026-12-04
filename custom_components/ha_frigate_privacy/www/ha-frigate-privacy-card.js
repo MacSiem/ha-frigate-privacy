@@ -181,6 +181,8 @@ function createCardUi() {
 .card .quick-all .btn{padding:8px 12px;min-height:44px}
 .card .quick-all-label{font-weight:600;font-size:14px}
 .card .quick-all .helper{flex-basis:100%;margin:0}
+.card .household{margin-top:16px}.card .household ol{padding-left:20px}
+.card .household-yaml{display:block;width:100%;min-height:140px;margin-block:8px;resize:vertical;padding:12px;background:var(--fp-bg);color:var(--fp-text);border:1px solid var(--fp-border);border-radius:12px;font:13px/1.6 ui-monospace,monospace;white-space:pre}
 .duration-label{display:flex;align-items:center;gap:8px;min-width:0;font-size:14px}
 .duration-label input{width:90px;min-width:64px}
 .card .duration-row{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
@@ -727,9 +729,31 @@ function createCardUi() {
       return `<details class="intro-banner" data-intro="ha-frigate-privacy" ${open?'open':''}><summary>${this._lang==='pl'?'Jak to działa?':'How does it work?'}</summary><ol class="intro-steps"><li>${_esc(t.intro1)}</li><li>${_esc(t.intro2)}</li><li>${_esc(t.intro3)}</li></ol></details>`;
     }
     _dismissIntro() { haToolsPersistence.save('ha-intro-dismissed-ha-frigate-privacy', '1'); this._lastHtml = ''; this._updateUI(); }
+    _householdStrings() {
+      return this._lang==='pl'?{
+        title:'Dla domowników',text:'Sterowanie z tej karty oraz przełączniki i przyciski prywatności kamer wymagają konta administratora. Domownik może włączać prywatność pomocnikiem, który administrator połączy z zaufaną automatyzacją.',
+        steps:['Administrator tworzy pomocnik Przełącznik o ID input_boolean.frigate_privacy.','Administrator dodaje poniższą automatyzację, a następnie wybiera ją w Ustawienia → Urządzenia i usługi → Frigate Privacy → Konfiguruj → Zaufane automatyzacje i skrypty.','Dodaj poniższą kartę do swojego pulpitu. Przełącznik włącza i wyłącza prywatność wszystkich kamer (przetwarzanie we Frigate, bez terminu); czujniki pokazują stan.'],
+        card:'YAML karty dla domowników',automation:'YAML automatyzacji dla administratora',copyCard:'Kopiuj YAML karty',copyAutomation:'Kopiuj YAML automatyzacji',helper:'Prywatność kamer (wszystkie)'
+      }:{
+        title:'For household members',text:'Controls in this card and the camera privacy switches and buttons require an administrator account. A household member can enable privacy with a helper that an administrator connects to a trusted automation.',
+        steps:['An administrator creates a Toggle helper with the ID input_boolean.frigate_privacy.','An administrator adds the automation below, then selects it under Settings → Devices & services → Frigate Privacy → Configure → Trusted automations and scripts.','Add the card below to your dashboard. The toggle turns privacy for all cameras on and off (Frigate processing, no deadline); the sensors show the state.'],
+        card:'Card YAML for household members',automation:'Automation YAML for the administrator',copyCard:'Copy card YAML',copyAutomation:'Copy automation YAML',helper:'Camera privacy (all)'
+      };
+    }
+    _householdCardYaml() {
+      const sensors=Object.values(this._hass?.entities||{}).filter(entry=>entry&&entry.platform==='ha_frigate_privacy'&&typeof entry.entity_id==='string'&&/^binary_sensor\.[a-z0-9_]+$/.test(entry.entity_id)&&!entry.hidden).map(entry=>entry.entity_id).sort().slice(0,32);
+      return `type: entities\ntitle: Frigate Privacy\nentities:\n  - entity: input_boolean.frigate_privacy\n    name: ${JSON.stringify(this._householdStrings().helper)}${sensors.length?sensors.map(id=>`\n  - ${id}`).join(''):`\n  # ${this._lang==='pl'?'Opcjonalnie: binary_sensor.<kamera>_privacy_active':'Optional: binary_sensor.<camera>_privacy_active'}`}`;
+    }
+    _householdAutomationYaml() {
+      return `alias: Frigate Privacy household toggle\ntriggers:\n  - trigger: state\n    entity_id: input_boolean.frigate_privacy\n    to: ["on", "off"]\nactions:\n  - choose:\n      - conditions: "{{ trigger.to_state.state == 'on' }}"\n        sequence:\n          - action: ha_frigate_privacy.pause_camera\n            data:\n              stream_type: all\n    default:\n      - action: ha_frigate_privacy.resume_camera\nmode: single`;
+    }
+    _buildHousehold() {
+      const s=this._householdStrings();
+      return `<section class="section household" data-household><div class="section-head"><h3>${_esc(s.title)}</h3></div><p>${_esc(s.text)}</p><ol>${s.steps.map(step=>`<li>${_esc(step)}</li>`).join('')}</ol><label>${_esc(s.card)}<textarea class="household-yaml" data-household-yaml="card" aria-label="${_esc(s.card)}" readonly>${_esc(this._householdCardYaml())}</textarea></label><button type="button" class="btn btn-secondary" data-household-copy="card">${_esc(s.copyCard)}</button><label>${_esc(s.automation)}<textarea class="household-yaml" data-household-yaml="automation" aria-label="${_esc(s.automation)}" readonly>${_esc(this._householdAutomationYaml())}</textarea></label><button type="button" class="btn btn-secondary" data-household-copy="automation">${_esc(s.copyAutomation)}</button></section>`;
+    }
     _buildDonateFooter() { if (!this._hass?.user?.is_admin || this._config.show_support === false || haToolsPersistence.loadSync("ha-frigate-privacy-support-dismissed") === "1") return ""; const t=this._t; return `<div class="donate-section" data-source="ha-frigate-privacy"><a class="donate-btn" href="https://buymeacoffee.com/macsiem" target="_blank" rel="noopener noreferrer">${_esc(t.support)}</a><button type="button" data-action="dismiss-support" aria-label="${_esc(this._lang === 'pl' ? 'Ukryj link wsparcia' : 'Dismiss support link')}">×</button></div>`; }
     _dismissSupport() { haToolsPersistence.save("ha-frigate-privacy-support-dismissed", "1"); this._lastHtml = ""; this._updateUI(); }
-    _buildGate() { const t=this._t; if(!this._integrationChecked)return `<div class="notice"><ha-icon icon="mdi:progress-clock"></ha-icon><div><h3>${_esc(t.connecting)}</h3><p>${_esc(t.subtitle)}</p></div></div>`; if(this._permissionDenied)return `<div class="notice error"><ha-icon icon="mdi:account-lock-outline"></ha-icon><div><h3>${_esc(t.adminRequired)}</h3><p>${_esc(t.adminHint)}</p><button class="btn btn-secondary" data-action="retry">${_esc(t.retry)}</button></div></div>`; if(!this._integrationAvailable)return `<div class="notice error"><ha-icon icon="mdi:lan-disconnect"></ha-icon><div><h3>${_esc(t.unavailable)}</h3><p>${_esc(t.unavailableHint)}</p><button class="btn btn-secondary" data-action="retry" style="margin-top:12px">${_esc(t.retry)}</button></div></div>`; if(!this._recoveryReady)return `<div class="notice"><ha-icon icon="mdi:shield-sync-outline"></ha-icon><div><h3>${_esc(t.recovering)}</h3><p>${_esc(t.recoveringHint)}</p></div></div>`; return ''; }
+    _buildGate() { const t=this._t; if(!this._integrationChecked)return `<div class="notice"><ha-icon icon="mdi:progress-clock"></ha-icon><div><h3>${_esc(t.connecting)}</h3><p>${_esc(t.subtitle)}</p></div></div>`; if(this._permissionDenied)return `<div class="notice error"><ha-icon icon="mdi:account-lock-outline"></ha-icon><div><h3>${_esc(t.adminRequired)}</h3><p>${_esc(t.adminHint)}</p><button class="btn btn-secondary" data-action="retry">${_esc(t.retry)}</button></div></div>${this._buildHousehold()}`; if(!this._integrationAvailable)return `<div class="notice error"><ha-icon icon="mdi:lan-disconnect"></ha-icon><div><h3>${_esc(t.unavailable)}</h3><p>${_esc(t.unavailableHint)}</p><button class="btn btn-secondary" data-action="retry" style="margin-top:12px">${_esc(t.retry)}</button></div></div>`; if(!this._recoveryReady)return `<div class="notice"><ha-icon icon="mdi:shield-sync-outline"></ha-icon><div><h3>${_esc(t.recovering)}</h3><p>${_esc(t.recoveringHint)}</p></div></div>`; return ''; }
     _cameraStrings() {
       return this._lang === 'pl'
         ? {remaining:'Pozostało',awaiting:'Termin minął — oczekiwanie na backend',untimed:'Bez terminu automatycznego wznowienia',invalid:'Termin niepotwierdzony',duration:'Zastosowany czas',scope:'Zastosowany zakres',pending:'Trwa stosowanie — wynik niepotwierdzony',preview:'Podgląd',hide:'Zwiń podgląd',loading:'Ładowanie podglądu HA…',failed:'Podgląd HA jest niedostępny. Zwiń i spróbuj ponownie.',hint:'Podgląd HA na żądanie. Sam obraz nie potwierdza stanu prywatności.'}
@@ -1285,6 +1309,7 @@ function createCardUi() {
       r.querySelector('[data-compact-camera]')?.addEventListener('change',event=>{this._compactCameraId=event.target.value;this._closePreview();this._updateUI();});
 
       r.querySelectorAll('[data-quick-camera]').forEach(button=>button.addEventListener('click',()=>this._quickPause(button.dataset.quickCamera,Number(button.dataset.quickMinutes))));
+      r.querySelectorAll('[data-household-copy]').forEach(button=>button.addEventListener('click',async()=>{const field=r.querySelector(`[data-household-yaml="${button.dataset.householdCopy}"]`);if(!field)return;try{await navigator.clipboard.writeText(field.value);this._showToast(this._t.copied,'success');}catch(_){field.focus();field.select();}}));
       r.querySelectorAll('[data-quick-all-minutes]').forEach(button=>button.addEventListener('click',()=>this._quickPauseAll(Number(button.dataset.quickAllMinutes))));
       r.querySelector('[data-action="resume-all"]')?.addEventListener('click',()=>this._resume(this._quickAllPaused()));
       r.querySelectorAll('[data-extend-camera]').forEach(button=>button.addEventListener('click',()=>this._extendPrivacy(button.dataset.extendCamera)));
