@@ -362,6 +362,9 @@ function createCardUi() {
       this._bindPeriodConnection();
       window.addEventListener('offline', this._periodOffline);
       window.addEventListener('online', this._periodOnline);
+      // Lovelace can reconnect a saved card without assigning hass again: restore the
+      // non-admin gate here, since disconnectedCallback reset _integrationChecked.
+      if (this._hass && (this._permissionDenied || this._hass.user?.is_admin !== true || this._hass.user?.is_active === false)) { this._permissionDenied = true; this._integrationChecked = true; this._integrationAvailable = false; }
       this._invalidatePeriods('idle'); this._updateUI();
       // Lovelace can reconnect a saved card without assigning hass again.
       if (this._hass?.user?.is_admin === true && this._hass.user.is_active !== false && this._historyBrowserOnline && !this._periodConnectionOffline && !this._permissionDenied && !this._integrationChecked && !this._connectPromise && !this._busy) this._connectIntegration();

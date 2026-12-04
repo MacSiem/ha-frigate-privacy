@@ -5,6 +5,7 @@
 - New "Privacy for all" row at the top of the card, also in compact view: one tap pauses every camera shown by the card for 15 min, 30 min or 1 h (Frigate processing scope). Cameras that are already private keep their timer. "Resume all" asks for confirmation first.
 - Schedules must now have at least one day and different start and end times. Before, the same start and end silently meant a full 24 hours, and clearing all days silently meant Monday to Friday. The card explains what to fix; schedules you saved earlier keep working.
 - Household members without administrator rights now see how to get a privacy toggle: steps for the administrator and ready-to-copy YAML for a dashboard card and a trusted automation.
+- Fix: for a user without administrator rights the card could stay on "Connecting" after the dashboard re-attached it, until some entity changed state. It now shows the administrator notice and the household steps right away.
 
 ## 6.6.0 (2026-11-25)
 
