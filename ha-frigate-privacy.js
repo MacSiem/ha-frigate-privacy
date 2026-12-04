@@ -177,6 +177,10 @@ function createCardUi() {
 .card .seg-item{flex:1 1 auto;padding:10px 8px;white-space:nowrap;overflow-wrap:normal}
 .camera-quick-actions,.duration-presets{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-block:10px}
 .camera-quick-actions .btn{padding:8px 12px;min-height:44px}
+.card .quick-all{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.card .quick-all .btn{padding:8px 12px;min-height:44px}
+.card .quick-all-label{font-weight:600;font-size:14px}
+.card .quick-all .helper{flex-basis:100%;margin:0}
 .duration-label{display:flex;align-items:center;gap:8px;min-width:0;font-size:14px}
 .duration-label input{width:90px;min-width:64px}
 .card .duration-row{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
@@ -607,6 +611,24 @@ function createCardUi() {
     _quickPause(id,minutes) {
       if(!this._visibleCameras().some(camera=>camera.camera_id===id&&this._scopeSupported(camera,this._pauseStreamType))||![15,30,60].includes(minutes))return false;
       return this._runMutation('pause_camera',{cameras:[id],duration_minutes:minutes,stream_type:this._pauseStreamType,operation_id:this._newOperationId('quick-pause')});
+    }
+    _quickAllStrings() {
+      return this._lang==='pl'
+        ? {label:'Prywatność wszystkich',group:'Prywatność wszystkich widocznych kamer',resume:'Wznów wszystkie',scope:'Zakres: przetwarzanie we Frigate. Kamery już objęte prywatnością zachowują swój czas.'}
+        : {label:'Privacy for all',group:'Privacy for all visible cameras',resume:'Resume all',scope:'Scope: Frigate processing. Cameras already in privacy keep their timer.'};
+    }
+    _quickAllTargets() { return this._visibleCameras().filter(cam=>!this._ownCameraRecord(this._paused,cam.camera_id)).map(cam=>cam.camera_id); }
+    _quickAllPaused() { return this._visibleCameras().filter(cam=>this._ownCameraRecord(this._paused,cam.camera_id)).map(cam=>cam.camera_id); }
+    _quickPauseAll(minutes) {
+      // Fixed Frigate processing scope; the Control tab scope draft is not reused.
+      const cameras=this._quickAllTargets();if(!cameras.length||![15,30,60].includes(minutes))return false;
+      return this._runMutation('pause_camera',{cameras,duration_minutes:minutes,stream_type:'all',operation_id:this._newOperationId('quick-pause-all')});
+    }
+    _buildQuickAll() {
+      if(!this._visibleCameras().length)return '';
+      const s=this._quickAllStrings(),busy=this._busy||this._mutationWire||!this._recoveryReady;
+      const pauseDisabled=busy||!this._quickAllTargets().length,resumeDisabled=busy||!this._quickAllPaused().length;
+      return `<div class="quick-all" role="group" aria-label="${_esc(s.group)}" data-quick-all><span class="quick-all-label">${_esc(s.label)}:</span>${[15,30,60].map(minutes=>`<button class="btn btn-secondary" data-quick-all-minutes="${minutes}" aria-label="${_esc(s.group+' · '+(minutes===60?'1 h':minutes+' min'))}" ${pauseDisabled?'disabled':''}>${minutes===60?'1 h':minutes+' min'}</button>`).join('')}<button class="btn btn-danger" data-action="resume-all" ${resumeDisabled?'disabled':''}>${_esc(s.resume)}</button><p class="helper">${_esc(s.scope)}</p></div>`;
     }
     _extendPrivacy(id) {
       if(!this._visibleCameras().some(camera=>camera.camera_id===id)||!this._paused[id]?.active||!Number.isFinite(Date.parse(this._paused[id].ends_at)))return false;
@@ -1163,7 +1185,7 @@ function createCardUi() {
       const navigation=`<select class="tab-picker" data-tab-picker aria-label="${_esc(this._lang==='pl'?'Sekcje karty':'Card sections')}" hidden>${this._visibleTabs().map(([id,label])=>`<option value="${id}" ${this._activeTab===id?'selected':''}>${_esc(label)}</option>`).join('')}</select><div class="tabs" role="tablist" aria-label="${_esc(this._lang==='pl'?'Sekcje karty':'Card sections')}">${this._visibleTabs().map(([id,label])=>`<button class="tab-btn ${this._activeTab===id?'active':''}" data-tab="${id}" role="tab" tabindex="${this._activeTab===id?0:-1}" aria-selected="${this._activeTab===id}">${_esc(label)}</button>`).join('')}</div>`;
       const content=this._activeTab==='control'?this._buildControlTab():this._activeTab==='schedule'?this._buildScheduleTab():this._activeTab==='state'?this._buildStateTab():this._activeTab==='history'?this._buildHistoryTab():this._activeTab==='actions'?this._buildActionsTab():this._buildInfoTab();
       const main=gate||(compact?this._buildCompactTab():`${this._config.compact?`<button class="btn btn-secondary" data-close-full>${this._lang==='pl'?'Wróć do kafelka':'Back to compact'}</button>`:''}${navigation}${this._buildIntroBanner()}${content}`);
-      return `<style>${CSS}${createUiV3({language:this._lang}).css}${createCardUi().css}</style><div class="card ${this._config.compact?'compact':''}"><div class="header"><div class="brand"><div class="brand-mark"><ha-icon icon="mdi:shield-lock-outline"></ha-icon></div><div><h2>${_esc(title)}</h2><p class="subtitle">${_esc(t.subtitle)}</p></div></div>${summary.camera?`<button type="button" class="status-pill ${_esc(summary.phase)}" data-camera-summary="${_esc(summary.camera)}"><span class="status-dot" aria-hidden="true"></span>${_esc(summary.label)}</button>`:`<div class="status-pill ${_esc(summary.phase)}"><span class="status-dot"></span>${_esc(this._integrationChecked?summary.label:t.connecting)}</div>`}</div><div class="body">${this._buildMutationResult()}${this._error&&!this._mutationOutcome?`<div class="notice error" style="margin-bottom:16px"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><div><h3>${_esc(t.failed)}</h3><p>${_esc(this._error)}</p></div></div>`:''}${main}${this._buildDonateFooter()}${this._resumeDialog()}</div><div class="toast"></div></div>`;
+      return `<style>${CSS}${createUiV3({language:this._lang}).css}${createCardUi().css}</style><div class="card ${this._config.compact?'compact':''}"><div class="header"><div class="brand"><div class="brand-mark"><ha-icon icon="mdi:shield-lock-outline"></ha-icon></div><div><h2>${_esc(title)}</h2><p class="subtitle">${_esc(t.subtitle)}</p></div></div>${summary.camera?`<button type="button" class="status-pill ${_esc(summary.phase)}" data-camera-summary="${_esc(summary.camera)}"><span class="status-dot" aria-hidden="true"></span>${_esc(summary.label)}</button>`:`<div class="status-pill ${_esc(summary.phase)}"><span class="status-dot"></span>${_esc(this._integrationChecked?summary.label:t.connecting)}</div>`}</div><div class="body">${gate?'':this._buildQuickAll()}${this._buildMutationResult()}${this._error&&!this._mutationOutcome?`<div class="notice error" style="margin-bottom:16px"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><div><h3>${_esc(t.failed)}</h3><p>${_esc(this._error)}</p></div></div>`:''}${main}${this._buildDonateFooter()}${this._resumeDialog()}</div><div class="toast"></div></div>`;
     }
     _syncNavigation() {
       if (!this._navigationObserver && this.isConnected && typeof ResizeObserver === 'function') {
@@ -1250,6 +1272,8 @@ function createCardUi() {
       r.querySelector('[data-compact-camera]')?.addEventListener('change',event=>{this._compactCameraId=event.target.value;this._closePreview();this._updateUI();});
 
       r.querySelectorAll('[data-quick-camera]').forEach(button=>button.addEventListener('click',()=>this._quickPause(button.dataset.quickCamera,Number(button.dataset.quickMinutes))));
+      r.querySelectorAll('[data-quick-all-minutes]').forEach(button=>button.addEventListener('click',()=>this._quickPauseAll(Number(button.dataset.quickAllMinutes))));
+      r.querySelector('[data-action="resume-all"]')?.addEventListener('click',()=>this._resume(this._quickAllPaused()));
       r.querySelectorAll('[data-extend-camera]').forEach(button=>button.addEventListener('click',()=>this._extendPrivacy(button.dataset.extendCamera)));
       r.querySelectorAll('[data-resume-camera]').forEach(button=>button.addEventListener('click',()=>this._resume([button.dataset.resumeCamera])));
       r.querySelectorAll('[data-camera-more]').forEach(button=>button.addEventListener('click',()=>{
