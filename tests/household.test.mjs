@@ -58,4 +58,14 @@ for(const sourcePath of ['ha-frigate-privacy.js','custom_components/ha_frigate_p
    assert.equal(f.r.querySelector('[data-household]'),null);
   }finally{f.close();}
  });
+ test(sourcePath+': non-admin gate survives a Lovelace detach and reattach without a new hass',async()=>{
+  const f=await fixture({entities});try{
+   assert.ok(f.r.querySelector('[data-household]'),'gate before detach');
+   const parent=f.c.parentNode;f.c.remove();await tick();parent.append(f.c);await tick();
+   assert.ok(f.r.querySelector('[data-household]'),'household section is back after reattach');
+   assert.match(f.r.textContent,/Administrator|administrator/);
+   assert.doesNotMatch(f.r.querySelector('.status-pill').textContent,/Connecting/);
+   assert.equal(f.calls.length,0,'reattach never calls admin-only WebSocket commands');
+  }finally{f.close();}
+ });
 }
