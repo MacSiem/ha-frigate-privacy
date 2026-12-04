@@ -4,7 +4,7 @@
   "fixture": "privacy-safe-generic-home",
   "source": {
     "path": "ha-frigate-privacy.js",
-    "sha256": "6ba76c38c46532ef854eba8dbff9ebdaf52b5a70e4e049b8c7d6154396791a65"
+    "sha256": "3166afdb040b16b686e0abae844fd8d8510c9207bba6ecf400eea2e3401ee3b0"
   },
   "harness": {
     "path": "docs/screenshots/_harness.html",
@@ -17,7 +17,7 @@
       "language": "en",
       "height": 1662,
       "width": 1280,
-      "sha256": "087082cd8d5cd78369ab750f471106971a041a426b1b8db502c46bed68958261"
+      "sha256": "9ee0264520992d0ca61794c32e85967fa49e556a1659d85b345584521122935d"
     },
     {
       "path": "docs/screenshots/card-cameras-dark.jpg",
@@ -25,7 +25,7 @@
       "language": "en",
       "height": 1662,
       "width": 1280,
-      "sha256": "738933ee22c5e7138cf81833fb452a93f7a69ecd1f8f88655b54b96d8e7d0bdd"
+      "sha256": "8c17ee7d2b7c1e07c8c635059ad519b8d8a6026e5925b6450e498446fea38cf4"
     },
     {
       "path": "docs/screenshots/card-history-light.jpg",
@@ -57,7 +57,7 @@
       "language": "en",
       "height": 3029,
       "width": 390,
-      "sha256": "a4d347b3652252111e5265416613ce97b3f6acbd5be60c85b767ae42dba04d5a"
+      "sha256": "f3ee5e89d7360658214e442904312cdba14eb76be2bacd434d9da8278bbbcf81"
     },
     {
       "path": "docs/screenshots/card-mobile-dark.jpg",
@@ -65,7 +65,7 @@
       "language": "pl",
       "height": 3074,
       "width": 390,
-      "sha256": "51ee6d568c3072771d95dfddcd6f0fb38e14a32e772e13377ac39ff14e3a3ccd"
+      "sha256": "e4cdbc89d7d1503be80a75205f678d0d8e643e0f802ad169a5609d14f3d1419e"
     },
     {
       "path": "docs/screenshots/card-compact-dark.jpg",
@@ -73,7 +73,7 @@
       "language": "pl",
       "height": 1204,
       "width": 390,
-      "sha256": "d0e7c139959e52d9c664c627d82ea5511498217587333b8bce9b87931acd1f4e"
+      "sha256": "ebe2a2e2d6c1021f1fa34257904fb87240235d966b9449318182fc8c0016d52b"
     },
     {
       "path": "docs/screenshots/card-stream-coverage-light.jpg",
@@ -81,7 +81,7 @@
       "language": "en",
       "height": 1685,
       "width": 1280,
-      "sha256": "eeadca419c9ed612fb445f746e112f48a530fd066c838e7f5df36f1a4e2e04e5"
+      "sha256": "f65d8b9cc6733fa504c785f6541d8856ffa7418d6dec0c29cdb7f28ad34883ab"
     }
   ],
   "privacy": {
@@ -91,12 +91,12 @@
   },
   "capture": {
     "method": "Original Chrome headless CDP JPEG bytes with captureBeyondViewport; no image editing, resizing or overlays",
-    "source_head": "58a0493a3a0652182542955c57a034dcb34bebb2",
+    "source_head": "cf8ad8a44946795d72aafe8dc7a57a98822bcbe5",
     "scope": "Synthetic documentation captured from the committed candidate source; exact source bound by captured_source SHA-256. Live HA/HACS remains separate.",
-    "review": "Nine newly captured images visually reviewed; generic Front Door/Garden only, no camera imagery or household data. Images show the new Privacy for all row. Coverage frame uses synthetic stream_coverage count values 1 and 3 and shows the product RTSP/go2rtc boundary disclosure.",
+    "review": "Nine images recaptured after the non-admin reattach fix and visually reviewed; byte changes come only from the rendered clock times; generic Front Door/Garden only, no camera imagery or household data. Images show the new Privacy for all row. Coverage frame uses synthetic stream_coverage count values 1 and 3 and shows the product RTSP/go2rtc boundary disclosure.",
     "captured_source": {
       "path": "ha-frigate-privacy.js",
-      "sha256": "6ba76c38c46532ef854eba8dbff9ebdaf52b5a70e4e049b8c7d6154396791a65"
+      "sha256": "3166afdb040b16b686e0abae844fd8d8510c9207bba6ecf400eea2e3401ee3b0"
     },
     "captured_harness": {
       "path": "docs/screenshots/_harness.html",
