@@ -177,12 +177,6 @@ function createCardUi() {
 .card .seg-item{flex:1 1 auto;padding:10px 8px;white-space:nowrap;overflow-wrap:normal}
 .camera-quick-actions,.duration-presets{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-block:10px}
 .camera-quick-actions .btn{padding:8px 12px;min-height:44px}
-.card .quick-all{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px}
-.card .quick-all .btn{padding:8px 12px;min-height:44px}
-.card .quick-all-label{font-weight:600;font-size:14px}
-.card .quick-all .helper{flex-basis:100%;margin:0}
-.card .household{margin-top:16px}.card .household ol{padding-left:20px}
-.card .household-yaml{display:block;width:100%;min-height:140px;margin-block:8px;resize:vertical;padding:12px;background:var(--fp-bg);color:var(--fp-text);border:1px solid var(--fp-border);border-radius:12px;font:13px/1.6 ui-monospace,monospace;white-space:pre}
 .duration-label{display:flex;align-items:center;gap:8px;min-width:0;font-size:14px}
 .duration-label input{width:90px;min-width:64px}
 .card .duration-row{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
@@ -232,7 +226,7 @@ function createCardUi() {
     }
     :host .ht-result-state { background:transparent; }
     :host(:not(.bento-dark)) .ht-result-state--partial { color:#795100; }
-    * { box-sizing: border-box; } button, input, select, textarea { font: inherit; } .channel-badge{display:inline-flex;align-items:center;gap:5px;padding:4px 7px;border:1px solid var(--fp-border);border-radius:8px;background:var(--fp-soft)} .channel-badge ha-icon{--mdc-icon-size:17px} .channel-hint{margin-top:12px} .action-example{width:100%;min-height:240px;resize:vertical;padding:12px;background:var(--fp-bg);color:var(--fp-text);border:1px solid var(--fp-border);border-radius:12px;font:13px/1.6 ui-monospace,monospace;white-space:pre} .action-kind{max-width:100%;min-height:44px;margin-bottom:12px;background:var(--fp-card);color:var(--fp-text);border:1px solid var(--fp-border);border-radius:10px;padding:8px} .action-links{display:flex;flex-wrap:wrap;gap:12px;margin-top:14px}
+    * { box-sizing: border-box; } button, input, select, textarea { font: inherit; } .channel-badge{display:inline-flex;align-items:center;gap:5px;padding:4px 7px;border:1px solid var(--fp-border);border-radius:8px;background:var(--fp-soft)} .channel-badge ha-icon{--mdc-icon-size:17px} .channel-hint{margin-top:12px} .action-example{width:100%;min-height:240px;resize:vertical;padding:12px;background:var(--fp-bg);color:var(--fp-text);border:1px solid var(--fp-border);border-radius:12px;font:13px/1.6 ui-monospace,monospace;white-space:pre} .card .quick-all{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px} .card .quick-all .btn{padding:8px 12px;min-height:44px} .card .quick-all-label{font-weight:600;font-size:14px} .card .quick-all .helper{flex-basis:100%;margin:0} .card .household{margin-top:16px}.card .household ol{padding-left:20px} .card .household-yaml{display:block;width:100%;min-height:140px;margin-block:8px;resize:vertical;padding:12px;background:var(--fp-bg);color:var(--fp-text);border:1px solid var(--fp-border);border-radius:12px;font:13px/1.6 ui-monospace,monospace;white-space:pre} .action-kind{max-width:100%;min-height:44px;margin-bottom:12px;background:var(--fp-card);color:var(--fp-text);border:1px solid var(--fp-border);border-radius:10px;padding:8px} .action-links{display:flex;flex-wrap:wrap;gap:12px;margin-top:14px}
     button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 3px solid color-mix(in srgb, var(--fp-primary) 35%, transparent); outline-offset: 2px; }
     .card { overflow: hidden; background: var(--fp-card); border: 1px solid var(--fp-border); border-radius: 24px; box-shadow: 0 18px 50px rgba(16, 24, 40, .10); }
     .header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 24px 24px 18px; border-bottom: 1px solid var(--fp-border); background: linear-gradient(135deg, var(--fp-soft), transparent 62%); }
