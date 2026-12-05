@@ -150,6 +150,23 @@ class FrigatePrivacyStorage:
             data["last_outcome"] = outcome
             await self._save_locked(data, previous)
 
+    async def async_get_hard_stop(self) -> dict[str, Any] | None:
+        """Return the persisted Frigate add-on hard-stop record, if any."""
+        async with self._lock:
+            data = await self._ensure_loaded_locked()
+            record = data.get("hard_stop")
+            return deepcopy(record) if isinstance(record, dict) else None
+
+    async def async_set_hard_stop(self, record: dict[str, Any]) -> None:
+        """Durably save the hard-stop record before or after add-on control."""
+        if not isinstance(record, dict):
+            raise ValueError("invalid hard-stop record")
+        async with self._lock:
+            data = await self._ensure_loaded_locked()
+            previous = deepcopy(data)
+            data["hard_stop"] = deepcopy(record)
+            await self._save_locked(data, previous)
+
     async def async_get_periods(self, *, days: int = 30) -> dict[str, Any]:
         """Project already loaded state without save, load, probe or migration."""
         if days not in {7, 30}:

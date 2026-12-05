@@ -79,8 +79,11 @@ class FrigateRestartGuard:
                 if value == "online":
                     coro = self.async_reapply(prefix, "frigate_restarted", only_interrupted=True)
             elif value != previous:
+                from .hard_stop import frigate_down_on_purpose  # noqa: PLC0415
+                offline_reason = ("frigate_hard_stop" if frigate_down_on_purpose(self.hass)
+                                  else "frigate_unavailable")
                 coro = (self.async_reapply(prefix, "frigate_restarted") if value == "online"
-                        else self.async_interrupt(prefix, "frigate_unavailable"))
+                        else self.async_interrupt(prefix, offline_reason))
         elif kind == "profile" and not first and value != previous:
             coro = self._async_profile_changed(prefix)
         if coro is None:

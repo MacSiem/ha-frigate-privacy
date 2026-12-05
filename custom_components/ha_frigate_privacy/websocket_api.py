@@ -11,6 +11,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
 from .const import (
+    DATA_HARD_STOP,
     DATA_SCHEDULER,
     DATA_RECOVERY_READY,
     DATA_STORAGE,
@@ -25,6 +26,7 @@ from .control import (
     discover_frigate_cameras,
     project_camera_records,
 )
+from .hard_stop import MAX_DURATION_MINUTES, HardStopError, refuses_camera_requests
 from .replay import ReplayFilterSaturatedError
 from .storage import (
     FrigatePrivacyStorage,
@@ -55,6 +57,22 @@ def _send_recovery_pending(
         msg["id"],
         "recovery_pending",
         "Frigate Privacy is still reconciling persisted privacy state",
+    )
+    return True
+
+
+def _send_hard_stopped(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> bool:
+    """Refuse per-camera changes while Frigate Privacy has stopped Frigate."""
+    if not refuses_camera_requests(hass):
+        return False
+    connection.send_error(
+        msg["id"],
+        "frigate_hard_stopped",
+        "Frigate was stopped by Frigate Privacy; start Frigate first",
     )
     return True
 
@@ -198,6 +216,8 @@ async def _ws_pause_camera(
     msg: dict[str, Any],
 ) -> None:
     """Pause one or more Frigate cameras."""
+    if _send_hard_stopped(hass, connection, msg):
+        return
     if _send_recovery_pending(hass, connection, msg):
         return
     try:
@@ -263,6 +283,8 @@ async def _ws_extend_privacy(
     msg: dict[str, Any],
 ) -> None:
     """Extend finite privacy without changing the original targets."""
+    if _send_hard_stopped(hass, connection, msg):
+        return
     if _send_recovery_pending(hass, connection, msg):
         return
     try:
@@ -323,6 +345,8 @@ async def _ws_resume_camera(
     msg: dict[str, Any],
 ) -> None:
     """Resume one or more paused cameras."""
+    if _send_hard_stopped(hass, connection, msg):
+        return
     if _send_recovery_pending(hass, connection, msg):
         return
     try:
@@ -407,7 +431,76 @@ async def _ws_get_state(
     state["recovery_ready"] = bucket.get(DATA_RECOVERY_READY, False)
     state["cameras"] = _cameras_with_channels(hass)
     state["notifications"] = notifier.snapshot()
+    manager = bucket.get(DATA_HARD_STOP)
+    state["hard_stop"] = manager.status() if manager is not None else None
     connection.send_result(msg["id"], state)
+
+
+def _hard_stop_result(hass: HomeAssistant, result: dict[str, Any]) -> dict[str, Any]:
+    manager = hass.data.get(DOMAIN, {}).get(DATA_HARD_STOP)
+    return {**result, "hard_stop": manager.status() if manager is not None else None}
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/stop_frigate",
+    vol.Optional("duration_minutes"): vol.All(int, vol.Range(min=1, max=MAX_DURATION_MINUTES)),
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def _ws_stop_frigate(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Stop the whole Frigate add-on (opt-in, Supervisor installs only)."""
+    manager = hass.data.get(DOMAIN, {}).get(DATA_HARD_STOP)
+    if manager is None:
+        connection.send_error(msg["id"], "hard_stop_unavailable", "Stopping Frigate is not available")
+        return
+    try:
+        result = await manager.async_stop(
+            msg.get("duration_minutes"), context=connection.context(msg), source="manual"
+        )
+    except HardStopError as err:
+        connection.send_error(msg["id"], "hard_stop_unavailable" if err.code != "busy" else "hard_stop_busy",
+                              f"Stopping Frigate is not available ({err.code})")
+        return
+    except StorageWriteError:
+        connection.send_error(msg["id"], "storage_failed", "The hard-stop intent was not durably saved")
+        return
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.error("stop_frigate failed (%s)", type(err).__name__)
+        connection.send_error(msg["id"], "hard_stop_failed", "Could not stop Frigate")
+        return
+    connection.send_result(msg["id"], _hard_stop_result(hass, result))
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/start_frigate"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def _ws_start_frigate(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Start the Frigate add-on again and confirm it from the Supervisor."""
+    manager = hass.data.get(DOMAIN, {}).get(DATA_HARD_STOP)
+    if manager is None:
+        connection.send_error(msg["id"], "hard_stop_unavailable", "Starting Frigate is not available")
+        return
+    try:
+        result = await manager.async_start(
+            context=connection.context(msg), source="manual", user_request=True
+        )
+    except HardStopError as err:
+        connection.send_error(msg["id"], "hard_stop_unavailable" if err.code != "busy" else "hard_stop_busy",
+                              f"Starting Frigate is not available ({err.code})")
+        return
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.error("start_frigate failed (%s)", type(err).__name__)
+        connection.send_error(msg["id"], "hard_stop_failed", "Could not start Frigate")
+        return
+    connection.send_result(msg["id"], _hard_stop_result(hass, result))
 
 
 def _notification_authorized(connection, msg):
@@ -499,6 +592,8 @@ def async_register_commands(hass: HomeAssistant) -> None:
         _ws_get_state,
         _ws_get_periods,
         _ws_test_notification,
+        _ws_stop_frigate,
+        _ws_start_frigate,
     ):
         websocket_api.async_register_command(hass, handler)
 

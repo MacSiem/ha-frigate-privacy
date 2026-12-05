@@ -827,3 +827,42 @@ def test_mqtt_channel_turned_back_on_marks_pause_overridden():
     assert record["overridden_switches"] == []
     assert hass.bus.events[0][1] == {"reason": "managed_target_reenabled", "affected_target_count": 1}
     assert not unchanged.get("overridden") and unchanged["active"] is True
+
+
+def test_expired_deadline_waits_while_frigate_is_hard_stopped():
+    """No schedule, deadline or override work while Frigate Privacy stopped Frigate."""
+    async def scenario(blocked):
+        now = datetime.now(timezone.utc)
+        storage = _Storage({"front": {
+            "camera_id": "front", "phase": "paused", "active": True, "source": "manual",
+            "switches": ["switch.front_detect"],
+            "started_at": (now - timedelta(hours=1)).isoformat(),
+            "ends_at": (now - timedelta(minutes=1)).isoformat(),
+        }})
+        calls = []
+
+        async def recover(_hass, _storage):
+            return {"recovered": [], "held": []}
+
+        async def resume(_hass, _storage, camera_id, *, authority, reason):
+            calls.append(camera_id)
+            return {"camera_id": camera_id, "resumed": True, "phase": "active"}
+
+        async def overrides():
+            calls.append("overrides")
+
+        scheduler_module.async_recover_transitions = recover
+        scheduler_module.async_resume_camera = resume
+        scheduler_module.discover_frigate_cameras = lambda _hass: []
+        hass = _Hass()
+        const = sys.modules["fpr_scheduler_recovery.const"]
+        manager = types.SimpleNamespace(blocks_control=lambda: blocked)
+        hass.data = {const.DOMAIN: {const.DATA_HARD_STOP: manager}}
+        scheduler = scheduler_module.FrigatePrivacyScheduler(hass, storage)
+        scheduler._async_handle_manual_overrides = overrides
+        scheduler._async_refresh_override_watch = lambda: asyncio.sleep(0)
+        await scheduler.async_tick(now)
+        return calls
+
+    assert asyncio.run(scenario(True)) == []
+    assert asyncio.run(scenario(False)) == ["front", "overrides"]

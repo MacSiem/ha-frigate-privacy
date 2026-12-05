@@ -17,6 +17,12 @@
       },
       "privacy_enforced": {
         "name": "Privacy enforced"
+      },
+      "frigate_hard_stop": {
+        "name": "Frigate hard stop active"
+      },
+      "frigate_hard_stop_problem": {
+        "name": "Frigate hard stop problem"
       }
     },
     "switch": {
@@ -83,20 +89,27 @@
     "step": {
       "init": {
         "title": "Frigate Privacy",
-        "description": "Notifications are optional. Choose Home Assistant or an available channel/device under Destination, then choose the events. If your phone is missing, configure its notifications in Home Assistant first. Save, return to the Frigate Privacy card, refresh saved settings, and choose Send test. Notifications do not require trusted automations. Trust only automations and scripts that you have reviewed: this allows their system actions to control privacy without a user session.",
+        "description": "Notifications are optional. Choose Home Assistant or an available channel/device under Destination, then choose the events. If your phone is missing, configure its notifications in Home Assistant first. Save, return to the Frigate Privacy card, refresh saved settings, and choose Send test. Notifications do not require trusted automations. Trust only automations and scripts that you have reviewed: this allows their system actions to control privacy without a user session. Allow stopping the Frigate add-on (off by default) adds a \"Stop Frigate completely\" control: it stops the whole Frigate add-on through the Supervisor, so recording, detection, notifications, live view and the go2rtc restream with audio stop for every camera until Frigate is started again. The camera's own app or stream is not affected.",
         "data": {
           "notify_destination": "Destination",
           "notify_errors": "Errors and partial privacy",
           "notify_paused": "Selected scope paused",
           "notify_resumed": "Targets restored",
           "trusted_actions": "Trusted automations and scripts",
-          "notify_scheduled": "Scheduled pause: start and restoration"
+          "notify_scheduled": "Scheduled pause: start and restoration",
+          "hard_stop_enabled": "Allow stopping the Frigate add-on",
+          "hard_stop_addon": "Frigate add-on to stop"
+        },
+        "data_description": {
+          "hard_stop_enabled": "Off by default. Shown only on Home Assistant OS or Supervised installs with a Frigate add-on.",
+          "hard_stop_addon": "Used only when several Frigate add-ons are installed."
         }
       }
     },
     "error": {
       "invalid_destination": "Choose an available notification destination.",
-      "invalid_action": "Choose an automation or script."
+      "invalid_action": "Choose an automation or script.",
+      "invalid_addon": "Choose an installed Frigate add-on."
     }
   },
   "selector": {
@@ -239,6 +252,20 @@
           "description": "List of Frigate camera IDs or camera entity IDs."
         }
       }
+    },
+    "stop_frigate": {
+      "name": "Stop Frigate completely",
+      "description": "Stop the whole Frigate add-on through the Supervisor: no recording, detection, notifications, live view, go2rtc restream or audio for any camera until Frigate is started again. The camera's own app or stream is not affected. Requires the option \"Allow stopping the Frigate add-on\". Succeeds only after the Supervisor reports the add-on as stopped.",
+      "fields": {
+        "duration_minutes": {
+          "name": "Duration",
+          "description": "Optional minutes before Frigate is started again automatically. Without a duration Frigate stays stopped until you start it."
+        }
+      }
+    },
+    "start_frigate": {
+      "name": "Start Frigate",
+      "description": "Start the Frigate add-on again after a hard stop. Succeeds only after the Supervisor reports the add-on as started. Existing camera pauses are re-applied and checked when Frigate is back."
     }
   },
   "device_automation": {
@@ -253,6 +280,33 @@
   "exceptions": {
     "stream_type_and_features": {
       "message": "Use either stream_type or features, not both."
+    },
+    "frigate_hard_stopped": {
+      "message": "Frigate was stopped by Frigate Privacy. Start Frigate (ha_frigate_privacy.start_frigate) before changing privacy for a camera; existing pauses are re-applied when Frigate is back."
+    },
+    "hard_stop_not_supervisor": {
+      "message": "Stopping the Frigate add-on needs Home Assistant OS or a Supervised install. On Docker or Core installs, or with Frigate running elsewhere, Frigate Privacy cannot stop Frigate."
+    },
+    "hard_stop_no_frigate_addon": {
+      "message": "No Frigate add-on is installed, so Frigate Privacy cannot stop Frigate. A Frigate server outside Home Assistant cannot be stopped from here."
+    },
+    "hard_stop_disabled": {
+      "message": "Stopping the Frigate add-on is off. Turn on \"Allow stopping the Frigate add-on\" in the Frigate Privacy options first."
+    },
+    "hard_stop_addon_not_selected": {
+      "message": "Several Frigate add-ons are installed. Choose the one to stop in the Frigate Privacy options."
+    },
+    "hard_stop_busy": {
+      "message": "Frigate is already being stopped or started. Wait for the result and try again."
+    },
+    "hard_stop_invalid_duration": {
+      "message": "The duration must be 1 to 1440 minutes."
+    },
+    "hard_stop_stop_not_confirmed": {
+      "message": "The Supervisor did not confirm that the Frigate add-on stopped. Frigate may still be running; check the Frigate hard stop problem sensor."
+    },
+    "hard_stop_start_not_confirmed": {
+      "message": "The Supervisor did not confirm that the Frigate add-on started. Frigate may still be stopped; the integration retries and keeps the problem sensor on."
     }
   }
 }

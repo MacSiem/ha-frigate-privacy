@@ -433,12 +433,13 @@ def _load_yaml(text: str):
 
 
 def test_translations_cover_services_entities_and_selectors():
-    services = _load_yaml((PKG / "services.yaml").read_text())
+    services = {name: spec or {} for name, spec in _load_yaml((PKG / "services.yaml").read_text()).items()}
     for name, spec in services.items():
         assert "name" not in spec and "description" not in spec, name
         for field in spec.get("fields", {}).values():
             assert "name" not in field and "description" not in field
-    assert set(services) == {"pause_camera", "resume_camera", "extend_privacy", "get_status"}
+    assert set(services) == {"pause_camera", "resume_camera", "extend_privacy", "get_status",
+                             "stop_frigate", "start_frigate"}
     assert "features" in services["pause_camera"]["fields"]
     feature_options = services["pause_camera"]["fields"]["features"]["selector"]["select"]["options"]
     assert feature_options == list(const.FEATURES)
@@ -449,12 +450,13 @@ def test_translations_cover_services_entities_and_selectors():
         for name, spec in services.items():
             translated = data["services"][name]
             assert translated["name"] and translated["description"]
-            assert set(translated["fields"]) == set(spec.get("fields", {})), (lang, name)
-            assert all(item["name"] and item["description"] for item in translated["fields"].values())
+            assert set(translated.get("fields", {})) == set(spec.get("fields", {})), (lang, name)
+            assert all(item["name"] and item["description"] for item in translated.get("fields", {}).values())
         assert set(data["selector"]["stream_type"]["options"]) == set(const.STREAM_TYPES)
         assert set(data["selector"]["features"]["options"]) == set(const.FEATURES)
         entity = data["entity"]
-        assert set(entity["binary_sensor"]) == {"privacy_active", "privacy_enforced"}
+        assert set(entity["binary_sensor"]) == {"privacy_active", "privacy_enforced",
+                                                "frigate_hard_stop", "frigate_hard_stop_problem"}
         assert set(entity["sensor"]["privacy_state"]["state"]) == set(const.PRIVACY_STATES)
         assert set(entity["select"]["privacy_scope"]["state"]) == set(const.STREAM_TYPES)
         assert set(data["device_automation"]["trigger_type"]) == set(const.PUBLIC_EVENTS)

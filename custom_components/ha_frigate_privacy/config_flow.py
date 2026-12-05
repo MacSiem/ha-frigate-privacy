@@ -7,7 +7,7 @@ from typing import Any
 from homeassistant import config_entries
 from homeassistant.core import callback
 
-from .const import DOMAIN
+from .const import DOMAIN, OPTION_HARD_STOP_ADDON, OPTION_HARD_STOP_ENABLED
 
 
 class FrigatePrivacyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -52,6 +52,10 @@ class FrigatePrivacyOptionsFlow(config_entries.OptionsFlow):
         import voluptuous as vol
         from homeassistant.helpers import selector
         destinations = notification_destinations(self.hass)
+        from .hard_stop import supervisor_available, HardStopManager  # noqa: PLC0415
+        # The hard stop is offered only on Supervisor installs with a Frigate add-on.
+        addons = HardStopManager(self.hass, None, self.config_entry).addons() if supervisor_available(self.hass) else []
+        addon_slugs = [item['slug'] for item in addons]
         errors = {}
         ui_values = {'': 'off', 'persistent_notification.create': 'home_assistant'}
         saved_values = {value: key for key, value in ui_values.items()}
@@ -64,6 +68,9 @@ class FrigatePrivacyOptionsFlow(config_entries.OptionsFlow):
             elif any(not isinstance(value, str) or not value.startswith(('automation.', 'script.'))
                      for value in user_input.get('trusted_actions', [])):
                 errors['trusted_actions'] = 'invalid_action'
+            elif (user_input.get(OPTION_HARD_STOP_ADDON) is not None
+                  and user_input.get(OPTION_HARD_STOP_ADDON) not in addon_slugs):
+                errors[OPTION_HARD_STOP_ADDON] = 'invalid_addon'
             else:
                 return self.async_create_entry(title='', data=user_input)
         options = {**self.config_entry.options, **(user_input or {})}
@@ -74,7 +81,7 @@ class FrigatePrivacyOptionsFlow(config_entries.OptionsFlow):
             unavailable = ('niedostępny' if self.hass.config.language.startswith('pl')
                            else 'unavailable')
             destinations[saved_destination] = f'{saved_destination} ({unavailable})'
-        return self.async_show_form(step_id='init', errors=errors, data_schema=vol.Schema({
+        schema = {
             vol.Required('notify_destination', default=ui_values.get(options.get('notify_destination', ''), options.get('notify_destination', ''))): selector.SelectSelector(selector.SelectSelectorConfig(
                 options=[{'value':ui_values.get(value, value), 'label':label} for value,label in destinations.items()], translation_key='notification_destination', mode=selector.SelectSelectorMode.DROPDOWN)),
             vol.Required('notify_errors', default=options.get('notify_errors', True)): bool,
@@ -82,4 +89,17 @@ class FrigatePrivacyOptionsFlow(config_entries.OptionsFlow):
             vol.Required('notify_resumed', default=options.get('notify_resumed', False)): bool,
             vol.Required('notify_scheduled', default=options.get('notify_scheduled', False)): bool,
             vol.Optional('trusted_actions', default=options.get('trusted_actions', [])): selector.EntitySelector(selector.EntitySelectorConfig(domain=['automation','script'], multiple=True)),
-        }))
+        }
+        if addons:
+            # Opt-in, off by default: stopping the add-on stops Frigate and its
+            # go2rtc restream for every camera.
+            schema[vol.Required(OPTION_HARD_STOP_ENABLED, default=bool(options.get(OPTION_HARD_STOP_ENABLED, False)))] = bool
+            if len(addons) > 1:
+                saved_addon = options.get(OPTION_HARD_STOP_ADDON)
+                schema[vol.Required(OPTION_HARD_STOP_ADDON, default=saved_addon if saved_addon in addon_slugs else addon_slugs[0])] = selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[{'value': item['slug'], 'label': f"{item['name']} ({item['slug']})"} for item in addons],
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                    )
+                )
+        return self.async_show_form(step_id='init', errors=errors, data_schema=vol.Schema(schema))

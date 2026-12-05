@@ -6,10 +6,12 @@ from typing import Any
 
 from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .const import DOMAIN, EVENT_STATE_CHANGED
 from .entity import FrigatePrivacyEntity, async_setup_camera_entities
+from .hard_stop import get_manager
 from .status import privacy_enforced
 
 
@@ -30,6 +32,11 @@ async def async_setup_entry(
             FrigatePrivacyEnforcedSensor(storage, cid, name, "privacy_enforced"),
         ],
     )
+    # The Frigate add-on hard stop exists only on Supervisor installs with a
+    # Frigate add-on (or while an earlier hard stop is still active).
+    manager = get_manager(hass)
+    if manager is not None and (manager.availability()["supported"] or manager.active):
+        async_add_entities([FrigateHardStopSensor(manager), FrigateHardStopProblemSensor(manager)])
 
 
 class FrigatePrivacyActiveSensor(FrigatePrivacyEntity, BinarySensorEntity):
@@ -62,3 +69,49 @@ class FrigatePrivacyEnforcedSensor(FrigatePrivacyActiveSensor):
     @property
     def is_on(self) -> bool:
         return privacy_enforced(self._record)
+
+
+class FrigateHardStopSensor(BinarySensorEntity):
+    """On while Frigate Privacy keeps (or tries to keep) the Frigate add-on stopped."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_translation_key = "frigate_hard_stop"
+    _attr_unique_id = f"{DOMAIN}_frigate_hard_stop"
+    _attr_device_info = {"identifiers": {(DOMAIN, DOMAIN)}, "name": "Frigate Privacy"}
+
+    def __init__(self, manager) -> None:
+        self._manager = manager
+
+    @property
+    def available(self) -> bool:
+        """The durable hard-stop record stays readable while Frigate is down."""
+        return True
+
+    @property
+    def is_on(self) -> bool:
+        return self._manager.active
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        status = self._manager.status()
+        return {key: status.get(key) for key in ("phase", "addon", "ends_at", "stopped_at", "problem", "reason")}
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(self.hass.bus.async_listen(EVENT_STATE_CHANGED, self._changed))
+
+    @callback
+    def _changed(self, _event) -> None:
+        self.async_write_ha_state()
+
+
+class FrigateHardStopProblemSensor(FrigateHardStopSensor):
+    """On while a stop or start of the Frigate add-on was not confirmed."""
+
+    _attr_device_class = "problem"  # BinarySensorDeviceClass.PROBLEM
+    _attr_translation_key = "frigate_hard_stop_problem"
+    _attr_unique_id = f"{DOMAIN}_frigate_hard_stop_problem"
+
+    @property
+    def is_on(self) -> bool:
+        return self._manager.status()["problem"]

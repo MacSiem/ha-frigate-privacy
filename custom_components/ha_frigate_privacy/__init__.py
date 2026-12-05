@@ -14,6 +14,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError,
 from .const import (
     DATA_CHANNELS,
     DATA_FRONTEND_REGISTERED,
+    DATA_HARD_STOP,
     DATA_PANEL_REGISTERED,
     DATA_RECOVERY_READY,
     DATA_SCHEDULER,
@@ -26,6 +27,8 @@ from .const import (
     SERVICE_PAUSE_CAMERA,
     SERVICE_EXTEND_PRIVACY,
     SERVICE_RESUME_CAMERA,
+    SERVICE_START_FRIGATE,
+    SERVICE_STOP_FRIGATE,
     STREAM_TYPES,
     VERSION,
 )
@@ -34,6 +37,7 @@ from .frontend import (
     async_register_card, async_register_panel, async_register_static,
     async_unregister_card, async_unregister_panel,
 )
+from .hard_stop import HardStopError, HardStopManager, refuses_camera_requests
 from .scheduler import FrigatePrivacyScheduler
 from .storage import FrigatePrivacyStorage
 from .websocket_api import async_register_commands
@@ -90,6 +94,12 @@ _SERVICE_EXTEND_SCHEMA = vol.Schema({
     vol.Optional("operation_id"): vol.All(str, vol.Length(min=1, max=128)),
 })
 
+_SERVICE_STOP_FRIGATE_SCHEMA = vol.Schema({
+    vol.Optional("duration_minutes"): vol.All(vol.Coerce(int), vol.Range(min=1, max=1440)),
+})
+_SERVICE_START_FRIGATE_SCHEMA = vol.Schema({})
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Frigate Privacy from a config entry."""
     bucket = hass.data.setdefault(DOMAIN, {})
@@ -101,6 +111,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     scheduler = FrigatePrivacyScheduler(hass, storage)
     bucket[DATA_SCHEDULER] = scheduler
+
+    # Opt-in hard stop of the Frigate add-on. Its record is loaded before the
+    # scheduler runs, so schedules and deadlines wait while Frigate is stopped.
+    hard_stop = HardStopManager(hass, storage, entry)
+    bucket[DATA_HARD_STOP] = hard_stop
+    await hard_stop.async_setup()
 
     # Frigate entities can appear after config entries are loaded. Never run
     # authoritative recovery before HA has started, because treating a load-
@@ -160,6 +176,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await scheduler.async_stop()
     if guard := bucket.pop("restart_guard", None):
         await guard.async_stop()
+    if hard_stop := bucket.pop(DATA_HARD_STOP, None):
+        await hard_stop.async_unload()
     if bridge := bucket.pop(DATA_CHANNELS, None):
         await bridge.async_stop()
     bucket.pop(DATA_STORAGE, None)
@@ -172,6 +190,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.services.async_remove(DOMAIN, SERVICE_RESUME_CAMERA)
         hass.services.async_remove(DOMAIN, SERVICE_EXTEND_PRIVACY)
         hass.services.async_remove(DOMAIN, SERVICE_GET_STATUS)
+        hass.services.async_remove(DOMAIN, SERVICE_STOP_FRIGATE)
+        hass.services.async_remove(DOMAIN, SERVICE_START_FRIGATE)
     _LOGGER.debug("Frigate Privacy unloaded (entry_id=%s)", entry.entry_id)
     return unload_ok
 
@@ -184,6 +204,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
 
     async def _handle_pause(call: ServiceCall):
         await _async_require_admin(hass, call)
+        _require_frigate_running(hass)
         _require_recovery_ready(hass)
         features = call.data.get("features")
         if features and call.data.get("stream_type"):
@@ -212,10 +233,60 @@ def _async_register_services(hass: HomeAssistant) -> None:
     async def _handle_status(call: ServiceCall):
         await _async_require_admin(hass, call)
         from .control import async_status
-        return await async_status(hass, hass.data[DOMAIN][DATA_STORAGE], _service_camera_refs(call))
+        result = await async_status(hass, hass.data[DOMAIN][DATA_STORAGE], _service_camera_refs(call))
+        manager = hass.data[DOMAIN].get(DATA_HARD_STOP)
+        if manager is not None:
+            hard_stop = manager.status()
+            result["hard_stop"] = hard_stop
+            # While Frigate is stopped on purpose its entities are unavailable:
+            # say so per camera instead of leaving it to look like an error.
+            for camera in (result.get("cameras") or {}).values():
+                if isinstance(camera, dict):
+                    camera["frigate_stopped"] = bool(hard_stop["frigate_stopped"])
+        return result
+
+    async def _handle_stop_frigate(call: ServiceCall):
+        await _async_require_admin(hass, call)
+        manager = _hard_stop_manager(hass)
+        try:
+            result = await manager.async_stop(
+                call.data.get("duration_minutes"), context=call.context,
+                source=_call_source(call),
+            )
+        except HardStopError as err:
+            raise _hard_stop_refusal(err) from err
+        if not result.get("ok"):
+            raise HomeAssistantError(
+                "Stopping the Frigate add-on was not confirmed",
+                translation_domain=DOMAIN,
+                translation_key="hard_stop_stop_not_confirmed",
+            )
+        if getattr(call, "return_response", False):
+            return result
+        return None
+
+    async def _handle_start_frigate(call: ServiceCall):
+        await _async_require_admin(hass, call)
+        manager = _hard_stop_manager(hass)
+        try:
+            result = await manager.async_start(
+                context=call.context, source=_call_source(call), user_request=True,
+            )
+        except HardStopError as err:
+            raise _hard_stop_refusal(err) from err
+        if not result.get("ok"):
+            raise HomeAssistantError(
+                "Starting the Frigate add-on was not confirmed",
+                translation_domain=DOMAIN,
+                translation_key="hard_stop_start_not_confirmed",
+            )
+        if getattr(call, "return_response", False):
+            return result
+        return None
 
     async def _handle_resume(call: ServiceCall) -> None:
         await _async_require_admin(hass, call)
+        _require_frigate_running(hass)
         _require_recovery_ready(hass)
         await async_resume_cameras(
             hass,
@@ -229,6 +300,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
 
     async def _handle_extend(call: ServiceCall) -> None:
         await _async_require_admin(hass, call)
+        _require_frigate_running(hass)
         _require_recovery_ready(hass)
         await async_extend_privacy(
             hass, hass.data[DOMAIN][DATA_STORAGE], _service_camera_refs(call),
@@ -251,6 +323,14 @@ def _async_register_services(hass: HomeAssistant) -> None:
     )
     hass.services.async_register(
         DOMAIN, SERVICE_RESUME_CAMERA, _handle_resume, schema=_SERVICE_RESUME_SCHEMA
+    )
+    hass.services.async_register(
+        DOMAIN, SERVICE_STOP_FRIGATE, _handle_stop_frigate, schema=_SERVICE_STOP_FRIGATE_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN, SERVICE_START_FRIGATE, _handle_start_frigate, schema=_SERVICE_START_FRIGATE_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
     )
     bucket[DATA_SERVICES_REGISTERED] = True
 
@@ -293,6 +373,51 @@ def _require_recovery_ready(hass: HomeAssistant) -> None:
         raise HomeAssistantError(
             "Frigate Privacy is still reconciling persisted privacy state"
         )
+
+
+def _require_frigate_running(hass: HomeAssistant) -> None:
+    """Per-camera changes wait while Frigate Privacy has stopped Frigate.
+
+    Frigate's entities are unavailable then, so a pause or resume could not be
+    applied or verified. Start Frigate first; existing pauses are re-applied
+    and read back when Frigate is back.
+    """
+    if refuses_camera_requests(hass):
+        raise ServiceValidationError(
+            "Frigate was stopped by Frigate Privacy; start Frigate first",
+            translation_domain=DOMAIN,
+            translation_key="frigate_hard_stopped",
+        )
+
+
+def _hard_stop_manager(hass: HomeAssistant) -> HardStopManager:
+    manager = hass.data.get(DOMAIN, {}).get(DATA_HARD_STOP)
+    if manager is None:
+        raise ServiceValidationError(
+            "Stopping the Frigate add-on is not available",
+            translation_domain=DOMAIN,
+            translation_key="hard_stop_not_supervisor",
+        )
+    return manager
+
+
+_HARD_STOP_REFUSALS = {
+    "not_supervisor", "no_frigate_addon", "disabled", "addon_not_selected", "busy", "invalid_duration",
+}
+
+
+def _hard_stop_refusal(err: HardStopError) -> ServiceValidationError:
+    code = err.code if err.code in _HARD_STOP_REFUSALS else "disabled"
+    return ServiceValidationError(
+        f"Frigate hard stop refused: {code}",
+        translation_domain=DOMAIN,
+        translation_key=f"hard_stop_{code}",
+    )
+
+
+def _call_source(call: ServiceCall) -> str:
+    """A service call without a user is an automation or script action."""
+    return "automation" if getattr(call.context, "user_id", None) is None else "manual"
 
 
 def _pause_response(result) -> dict:

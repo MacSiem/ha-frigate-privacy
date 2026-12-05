@@ -18,6 +18,7 @@ DATA_CHANNELS = "channels"
 DATA_DEFAULT_SCOPES = "default_scopes"
 DATA_ENTITY_HUB = "_entity_hub"
 DATA_FRONTEND_REGISTERED = "_frontend_registered"
+DATA_HARD_STOP = "hard_stop"
 DATA_PANEL_REGISTERED = "_panel_registered"
 DATA_RECOVERY_READY = "recovery_ready"
 DATA_SCHEDULER = "scheduler"
@@ -30,6 +31,12 @@ SERVICE_EXTEND_PRIVACY = "extend_privacy"
 SERVICE_GET_STATUS = "get_status"
 SERVICE_PAUSE_CAMERA = "pause_camera"
 SERVICE_RESUME_CAMERA = "resume_camera"
+SERVICE_START_FRIGATE = "start_frigate"
+SERVICE_STOP_FRIGATE = "stop_frigate"
+
+# Opt-in hard stop of the whole Frigate add-on (Supervisor installs only).
+OPTION_HARD_STOP_ENABLED = "hard_stop_enabled"
+OPTION_HARD_STOP_ADDON = "hard_stop_addon"
 
 STORAGE_KEY = DOMAIN
 STORAGE_VERSION = 1
@@ -61,4 +68,14 @@ PUBLIC_EVENTS = {
     "partial": EVENT_PARTIAL,
     "failed": EVENT_FAILED,
     "overridden": EVENT_OVERRIDDEN,
+}
+
+# Public, documented hard-stop events (not per camera, so no device triggers).
+EVENT_FRIGATE_STOPPED = f"{DOMAIN}_frigate_stopped"
+EVENT_FRIGATE_STARTED = f"{DOMAIN}_frigate_started"
+EVENT_HARD_STOP_FAILED = f"{DOMAIN}_frigate_hard_stop_failed"
+HARD_STOP_EVENTS = {
+    "stopped": EVENT_FRIGATE_STOPPED,
+    "started": EVENT_FRIGATE_STARTED,
+    "failed": EVENT_HARD_STOP_FAILED,
 }

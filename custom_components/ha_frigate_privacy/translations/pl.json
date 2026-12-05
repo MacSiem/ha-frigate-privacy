@@ -17,6 +17,12 @@
       },
       "privacy_enforced": {
         "name": "Prywatność potwierdzona"
+      },
+      "frigate_hard_stop": {
+        "name": "Twarde zatrzymanie Frigate aktywne"
+      },
+      "frigate_hard_stop_problem": {
+        "name": "Problem z twardym zatrzymaniem Frigate"
       }
     },
     "switch": {
@@ -83,20 +89,27 @@
     "step": {
       "init": {
         "title": "Frigate Privacy",
-        "description": "Powiadomienia są opcjonalne. W polu Odbiorca wybierz Home Assistant lub dostępny kanał/urządzenie, a następnie zdarzenia. Jeśli telefonu nie ma na liście, najpierw skonfiguruj jego powiadomienia w Home Assistant. Zapisz, wróć do karty Frigate Privacy, odśwież zapisane ustawienia i wybierz Wyślij test. Powiadomienia nie wymagają zaufanych automatyzacji. Ufaj tylko sprawdzonym automatyzacjom i skryptom: ich działania systemowe będą mogły sterować prywatnością bez sesji użytkownika.",
+        "description": "Powiadomienia są opcjonalne. W polu Odbiorca wybierz Home Assistant lub dostępny kanał/urządzenie, a następnie zdarzenia. Jeśli telefonu nie ma na liście, najpierw skonfiguruj jego powiadomienia w Home Assistant. Zapisz, wróć do karty Frigate Privacy, odśwież zapisane ustawienia i wybierz Wyślij test. Powiadomienia nie wymagają zaufanych automatyzacji. Ufaj tylko sprawdzonym automatyzacjom i skryptom: ich działania systemowe będą mogły sterować prywatnością bez sesji użytkownika. Opcja „Pozwól zatrzymać dodatek Frigate” (domyślnie wyłączona) dodaje przycisk „Zatrzymaj Frigate całkowicie”: zatrzymuje cały dodatek Frigate przez Supervisora, więc nagrywanie, detekcja, powiadomienia, podgląd na żywo i restream go2rtc z dźwiękiem stają dla wszystkich kamer do ponownego uruchomienia Frigate. Własna aplikacja lub strumień kamery nie są objęte.",
         "data": {
           "notify_destination": "Odbiorca",
           "notify_errors": "Błędy i częściowa prywatność",
           "notify_paused": "Pauza wybranego zakresu",
           "notify_resumed": "Przywrócenie zapisanych stanów",
           "trusted_actions": "Zaufane automatyzacje i skrypty",
-          "notify_scheduled": "Zaplanowana pauza: start i przywrócenie"
+          "notify_scheduled": "Zaplanowana pauza: start i przywrócenie",
+          "hard_stop_enabled": "Pozwól zatrzymać dodatek Frigate",
+          "hard_stop_addon": "Dodatek Frigate do zatrzymania"
+        },
+        "data_description": {
+          "hard_stop_enabled": "Domyślnie wyłączone. Widoczne tylko w Home Assistant OS lub instalacji Supervised z dodatkiem Frigate.",
+          "hard_stop_addon": "Używane tylko, gdy zainstalowano kilka dodatków Frigate."
         }
       }
     },
     "error": {
       "invalid_destination": "Wybierz dostępnego odbiorcę powiadomień.",
-      "invalid_action": "Wybierz automatyzację lub skrypt."
+      "invalid_action": "Wybierz automatyzację lub skrypt.",
+      "invalid_addon": "Wybierz zainstalowany dodatek Frigate."
     }
   },
   "selector": {
@@ -239,6 +252,20 @@
           "description": "Lista ID kamer Frigate albo ID encji kamer."
         }
       }
+    },
+    "stop_frigate": {
+      "name": "Zatrzymaj Frigate całkowicie",
+      "description": "Zatrzymuje cały dodatek Frigate przez Supervisora: brak nagrywania, detekcji, powiadomień, podglądu na żywo, restreamu go2rtc i dźwięku dla wszystkich kamer do ponownego uruchomienia Frigate. Własna aplikacja lub strumień kamery nie są objęte. Wymaga opcji „Pozwól zatrzymać dodatek Frigate”. Kończy się sukcesem dopiero, gdy Supervisor zgłosi dodatek jako zatrzymany.",
+      "fields": {
+        "duration_minutes": {
+          "name": "Czas",
+          "description": "Opcjonalna liczba minut, po której Frigate uruchomi się automatycznie. Bez czasu Frigate pozostaje zatrzymany, dopóki go nie uruchomisz."
+        }
+      }
+    },
+    "start_frigate": {
+      "name": "Uruchom Frigate",
+      "description": "Ponownie uruchamia dodatek Frigate po twardym zatrzymaniu. Kończy się sukcesem dopiero, gdy Supervisor zgłosi dodatek jako uruchomiony. Istniejące pauzy kamer są ponownie stosowane i sprawdzane po powrocie Frigate."
     }
   },
   "device_automation": {
@@ -253,6 +280,33 @@
   "exceptions": {
     "stream_type_and_features": {
       "message": "Użyj stream_type albo features, nie obu naraz."
+    },
+    "frigate_hard_stopped": {
+      "message": "Frigate został zatrzymany przez Frigate Privacy. Uruchom Frigate (ha_frigate_privacy.start_frigate), zanim zmienisz prywatność kamery; istniejące pauzy zostaną ponownie zastosowane po powrocie Frigate."
+    },
+    "hard_stop_not_supervisor": {
+      "message": "Zatrzymanie dodatku Frigate wymaga Home Assistant OS lub instalacji Supervised. W instalacji Docker lub Core albo przy Frigate działającym gdzie indziej Frigate Privacy nie może zatrzymać Frigate."
+    },
+    "hard_stop_no_frigate_addon": {
+      "message": "Nie zainstalowano dodatku Frigate, więc Frigate Privacy nie może zatrzymać Frigate. Serwera Frigate poza Home Assistant nie da się stąd zatrzymać."
+    },
+    "hard_stop_disabled": {
+      "message": "Zatrzymywanie dodatku Frigate jest wyłączone. Najpierw włącz „Pozwól zatrzymać dodatek Frigate” w opcjach Frigate Privacy."
+    },
+    "hard_stop_addon_not_selected": {
+      "message": "Zainstalowano kilka dodatków Frigate. Wybierz dodatek do zatrzymania w opcjach Frigate Privacy."
+    },
+    "hard_stop_busy": {
+      "message": "Frigate jest właśnie zatrzymywany lub uruchamiany. Poczekaj na wynik i spróbuj ponownie."
+    },
+    "hard_stop_invalid_duration": {
+      "message": "Czas musi wynosić od 1 do 1440 minut."
+    },
+    "hard_stop_stop_not_confirmed": {
+      "message": "Supervisor nie potwierdził zatrzymania dodatku Frigate. Frigate może nadal działać; sprawdź czujnik problemu z twardym zatrzymaniem Frigate."
+    },
+    "hard_stop_start_not_confirmed": {
+      "message": "Supervisor nie potwierdził uruchomienia dodatku Frigate. Frigate może nadal być zatrzymany; integracja ponawia próbę, a czujnik problemu pozostaje włączony."
     }
   }
 }

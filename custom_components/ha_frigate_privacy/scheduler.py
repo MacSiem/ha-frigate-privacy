@@ -181,6 +181,14 @@ class FrigatePrivacyScheduler:
             await self._async_refresh_override_watch()
             await self._async_refresh_deadlines()
             return
+        # While Frigate Privacy has stopped the Frigate add-on (and briefly
+        # after it started again) Frigate entities are unavailable. Schedules,
+        # deadlines and override checks wait; the next tick catches up.
+        from .hard_stop import blocks_control  # noqa: PLC0415
+        if blocks_control(self.hass):
+            await self._async_refresh_override_watch()
+            await self._async_refresh_deadlines()
+            return
         schedules = await self.storage.async_get_schedules()
         cameras = discover_frigate_cameras(self.hass)
         camera_ids = [item["camera_id"] for item in cameras]

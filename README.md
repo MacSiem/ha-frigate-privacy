@@ -1,6 +1,6 @@
 # Frigate Privacy
 
-> **Limitation:** Frigate Privacy stops only the Frigate functions it confirms. The go2rtc restream (RTSP/WebRTC) and the camera's own stream or app may still send video and audio, including to clients that are already connected; Frigate cannot stop them. The latest snapshot may remain visible. Neither a confirmed pause nor this card’s blocked preview proves that external streams stopped.
+> **Limitation:** Frigate Privacy stops only the Frigate functions it confirms. The go2rtc restream (RTSP/WebRTC) and the camera's own stream or app may still send video and audio, including to clients that are already connected; Frigate cannot stop them. The latest snapshot may remain visible. Neither a confirmed pause nor this card’s blocked preview proves that external streams stopped. On Home Assistant OS or Supervised installs with the Frigate add-on, the opt-in [hard stop](#stop-frigate-completely-hard-stop) stops the whole Frigate add-on, which also stops its go2rtc restream and audio for every camera; the camera's own stream or app is still not affected.
 
 ![Frigate Privacy — pause Frigate camera channels on demand or on a schedule](banner.png)
 
@@ -330,6 +330,81 @@ i wyłącza prywatność wszystkich kamer.
 - No telemetry is sent. Support links are ordinary external links and open only when
   selected by the user.
 
+### Stop Frigate completely (hard stop)
+
+A per-camera pause cannot stop the go2rtc restream (RTSP/WebRTC) or its audio,
+because go2rtc runs inside Frigate. The hard stop is an opt-in way to stop them:
+Frigate Privacy stops the **whole Frigate add-on** through the Home Assistant
+Supervisor and starts it again later.
+
+**What it does**
+
+- Calls `hassio.addon_stop` for the Frigate add-on, then reads the add-on state
+  back from the Supervisor. It is reported as stopped only after the Supervisor
+  says `stopped`; otherwise it is shown as a problem.
+- While Frigate is stopped there is, for **all cameras**: no recording, snapshots,
+  detection or Frigate notifications, no live view in Home Assistant, no Frigate
+  UI, and no go2rtc restream or audio, also for clients that were connected.
+- With a duration, Frigate is started again automatically (`hassio.addon_start`,
+  confirmed the same way). Without a duration it stays stopped until you start it.
+- The state and deadline are saved before the add-on is touched. After a Home
+  Assistant restart an expired deadline starts Frigate; a future one is kept.
+- A start that is not confirmed is retried a few times, turns on
+  `binary_sensor.frigate_privacy_frigate_hard_stop_problem`, fires
+  `ha_frigate_privacy_frigate_hard_stop_failed` and creates a Home Assistant
+  notification. Frigate is never left stopped silently.
+- While the hard stop is active, per-camera pause, resume and extend are refused
+  with a clear message ("Frigate was stopped by Frigate Privacy"); schedules and
+  deadlines wait. Existing per-camera pauses are kept. When Frigate is back
+  online they are re-applied and read back by the same path that handles a
+  Frigate restart (this needs the MQTT integration, like that path). About two
+  minutes after the start, schedules and deadlines run again.
+- If someone starts the add-on outside Frigate Privacy (for example in
+  Settings → Add-ons), the next check notices it and ends the hard stop.
+
+**Requirements**
+
+- Home Assistant OS or a Supervised install, with a Frigate add-on installed
+  (for example `ccab4aaf_frigate`, `ccab4aaf_frigate-fa`, `ccab4aaf_frigate-beta`
+  or `ccab4aaf_frigate-fa-beta`). The Frigate Proxy add-on is not offered: it does
+  not run Frigate.
+- Turn on **Allow stopping the Frigate add-on** under Settings → Devices &
+  services → Frigate Privacy → Configure (off by default). If several Frigate
+  add-ons are installed, choose the one to stop there.
+
+**Limitation:** on Docker or Core installs, or when Frigate runs on another
+machine, Frigate Privacy cannot stop Frigate: the control is hidden and the
+actions refuse with an explanation. The hard stop never affects the camera's own
+stream or app, which may still send video and audio.
+
+In the card, **Stop Frigate completely** sits right below **Privacy for all**
+(15 min, 30 min, 1 h or until started) and asks for confirmation with the list
+of consequences. While it is active the card shows "Frigate stopped by Frigate
+Privacy", the remaining time and a **Start Frigate** button.
+
+**Example — stop Frigate completely while guests are over, start it when they leave:**
+
+```yaml
+alias: Frigate off for guests
+triggers:
+  - trigger: state
+    entity_id: input_boolean.guests
+actions:
+  - choose:
+      - conditions: "{{ trigger.to_state.state == 'on' }}"
+        sequence:
+          - action: ha_frigate_privacy.stop_frigate
+            data:
+              duration_minutes: 240
+    default:
+      - action: ha_frigate_privacy.start_frigate
+mode: single
+```
+
+Select this automation under **Trusted automations and scripts** first. The
+duration is a safety net: Frigate starts again after 4 hours even if the helper
+is never turned off.
+
 ## Screenshots
 
 | Light | Dark |
@@ -500,6 +575,8 @@ names using the installation's language and existing registry entries. Existing
 | `button.<camera>_privacy_15_minutes` / `_30_minutes` / `_60_minutes` | Start the corresponding timer for this camera with its default scope. |
 | `sensor.<camera>_privacy_until` | Backend deadline as an aware timestamp; unknown for inactive or indefinite privacy. |
 | `sensor.frigate_privacy_last_outcome` | Confirmed, partial or error for the latest completed control outcome; unknown before evidence exists. |
+| `binary_sensor.frigate_privacy_frigate_hard_stop_active` | `on` while Frigate Privacy keeps the Frigate add-on stopped, or a stop or start is not yet confirmed. Attributes: `phase` (`stopping`, `stopped`, `starting`, `stop_failed`, `start_failed`, `idle`), `addon`, `ends_at`. Only on Supervisor installs with a Frigate add-on. |
+| `binary_sensor.frigate_privacy_frigate_hard_stop_problem` | `on` while a stop or start of the Frigate add-on was not confirmed by the Supervisor. |
 
 The `phase` attribute distinguishes a confirmed selected-scope pause from a
 pending or failed transition. Even `paused` does not guarantee that an unsupported
@@ -512,7 +589,9 @@ camera stopped streaming. Use the card's video status and target evidence too.
 | `ha_frigate_privacy.pause_camera` | Pause with `stream_type` or `features`; optional `duration_minutes`, `operation_id`; optional response with per-target results |
 | `ha_frigate_privacy.resume_camera` | Resume and restore only values this integration changed |
 | `ha_frigate_privacy.extend_privacy` | Add minutes to a finite manual pause |
-| `ha_frigate_privacy.get_status` | Read-only status per camera (response only) |
+| `ha_frigate_privacy.get_status` | Read-only status per camera (response only), plus `hard_stop` (phase, add-on, deadline) and `frigate_stopped` per camera |
+| `ha_frigate_privacy.stop_frigate` | Stop the whole Frigate add-on (opt-in, Supervisor installs only); optional `duration_minutes` (1–1440), without it Frigate stays stopped until started. Fails unless the Supervisor confirms `stopped`. |
+| `ha_frigate_privacy.start_frigate` | Start the Frigate add-on again. Fails unless the Supervisor confirms `started`. |
 
 All actions require an administrator or an explicitly trusted running automation
 or script.
@@ -526,11 +605,16 @@ or script.
 | `ha_frigate_privacy_partial` | A pause is incomplete, including while Frigate is offline or after a profile change |
 | `ha_frigate_privacy_failed` | A pause or resume failed and privacy is held |
 | `ha_frigate_privacy_overridden` | A managed target was re-enabled outside the integration |
+| `ha_frigate_privacy_frigate_stopped` | The Supervisor confirmed that the Frigate add-on was stopped by the hard stop. Data: `addon`, `ends_at`, `source` |
+| `ha_frigate_privacy_frigate_started` | The Frigate add-on is running again after a hard stop. Data: `addon`, `source` (`manual`, `automation`, `deadline`, `recovery`, `retry` or `external`) |
+| `ha_frigate_privacy_frigate_hard_stop_failed` | A stop or start of the Frigate add-on was not confirmed. Data: `action` (`stop` or `start`), `addon`, `reason`, `addon_state` |
 
 Event data: `camera_id`, `scope`, `phase`, `source` (`manual`, `schedule` or
 `automation`), `ends_at`, `operation_id`, and `reason` or `features` when present.
 Each camera device offers the same five device triggers in the automation editor,
-and the events appear in the logbook.
+and the events appear in the logbook. The three hard-stop events are not per
+camera, so they have no device triggers; use an event trigger. They appear in the
+logbook too.
 
 **Example — pause all cameras when everyone is home:**
 

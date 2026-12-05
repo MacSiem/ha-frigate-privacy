@@ -16,6 +16,10 @@
 - Privacy enforced stays off while any channel is unknown. `get_status` reports an overridden camera as overridden.
 - Camera privacy switches and timer buttons become available after a Home Assistant restart without waiting for another privacy change.
 - Using `stream_type` and `features` together is rejected with a translated validation message. An indefinite pause shows "No automatic resume deadline" once.
+- New opt-in "Stop Frigate completely" (Home Assistant OS or Supervised with the Frigate add-on): stops the whole Frigate add-on, so the go2rtc restream and audio stop too, for every camera. Off by default; turn it on in the integration options. The camera's own app or stream is not affected. Choose 15 min, 30 min, 1 h or until started; a confirmation lists what stops.
+- The hard stop counts as done only after the Supervisor reports the add-on as stopped or started. It survives a Home Assistant restart, starts Frigate when its time is up, retries a failed start and shows it as a problem with a notification.
+- While Frigate is stopped this way the card shows "Frigate stopped by Frigate Privacy" with the remaining time and a Start Frigate button; per-camera privacy changes wait until Frigate runs again, and existing pauses are re-applied when it is back.
+- New actions `stop_frigate` and `start_frigate`, sensors "Frigate hard stop active" and "Frigate hard stop problem", and events `ha_frigate_privacy_frigate_stopped`, `ha_frigate_privacy_frigate_started` and `ha_frigate_privacy_frigate_hard_stop_failed`. `get_status` includes the hard-stop state.
 
 ## 6.7.0 (2026-12-04)
 

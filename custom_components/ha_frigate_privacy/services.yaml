@@ -117,3 +117,16 @@ get_status:
       example: [front_door, camera.garden]
       selector:
         object:
+
+stop_frigate:
+  fields:
+    duration_minutes:
+      example: 60
+      selector:
+        number:
+          min: 1
+          max: 1440
+          mode: box
+          unit_of_measurement: min
+
+start_frigate:

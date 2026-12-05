@@ -3,6 +3,7 @@
   "name": "Frigate Privacy",
   "after_dependencies": [
     "frigate",
+    "hassio",
     "mqtt"
   ],
   "codeowners": [

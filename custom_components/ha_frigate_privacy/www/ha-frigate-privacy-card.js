@@ -231,7 +231,7 @@ function createCardUi() {
     }
     :host .ht-result-state { background:transparent; }
     :host(:not(.bento-dark)) .ht-result-state--partial { color:#795100; }
-    * { box-sizing: border-box; } button, input, select, textarea { font: inherit; } .channel-badge{display:inline-flex;align-items:center;gap:5px;padding:4px 7px;border:1px solid var(--fp-border);border-radius:8px;background:var(--fp-soft)} .channel-badge ha-icon{--mdc-icon-size:17px} .channel-hint{margin-top:12px} .action-example{width:100%;min-height:240px;resize:vertical;padding:12px;background:var(--fp-bg);color:var(--fp-text);border:1px solid var(--fp-border);border-radius:12px;font:13px/1.6 ui-monospace,monospace;white-space:pre} .card .quick-all{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px} .card .quick-all .btn{padding:8px 12px;min-height:44px} .card .quick-all-label{font-weight:600;font-size:14px} .card .quick-all .helper{flex-basis:100%;margin:0} .card .household{margin-top:16px}.card .household ol{padding-left:20px} .card .household-yaml{display:block;width:100%;min-height:140px;margin-block:8px;resize:vertical;padding:12px;background:var(--fp-bg);color:var(--fp-text);border:1px solid var(--fp-border);border-radius:12px;font:13px/1.6 ui-monospace,monospace;white-space:pre} .action-kind{max-width:100%;min-height:44px;margin-bottom:12px;background:var(--fp-card);color:var(--fp-text);border:1px solid var(--fp-border);border-radius:10px;padding:8px} .action-links{display:flex;flex-wrap:wrap;gap:12px;margin-top:14px}
+    * { box-sizing: border-box; } button, input, select, textarea { font: inherit; } .channel-badge{display:inline-flex;align-items:center;gap:5px;padding:4px 7px;border:1px solid var(--fp-border);border-radius:8px;background:var(--fp-soft)} .channel-badge ha-icon{--mdc-icon-size:17px} .channel-hint{margin-top:12px} .action-example{width:100%;min-height:240px;resize:vertical;padding:12px;background:var(--fp-bg);color:var(--fp-text);border:1px solid var(--fp-border);border-radius:12px;font:13px/1.6 ui-monospace,monospace;white-space:pre} .card .quick-all{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px} .card .quick-all .btn{padding:8px 12px;min-height:44px} .card .quick-all-label{font-weight:600;font-size:14px} .card .quick-all .helper{flex-basis:100%;margin:0} .card .hard-stop{display:grid;gap:8px;margin-bottom:12px;padding:12px;min-height:132px;border:1px solid var(--fp-border);border-left:4px solid var(--fp-danger);border-radius:12px;background:var(--fp-card);color:var(--fp-text)} .card .hard-stop.stopped,.card .hard-stop.stopping,.card .hard-stop.starting{border-left-color:var(--fp-warning);background:var(--fp-soft)} .card .hard-stop.problem{border-left-color:var(--fp-danger);background:var(--fp-soft)} .card .hard-stop-head{display:flex;align-items:center;gap:8px;min-width:0;font-weight:600;font-size:14px} .card .hard-stop-head ha-icon{flex:0 0 auto;--mdc-icon-size:20px;color:var(--fp-danger)} .card .hard-stop.stopped .hard-stop-head ha-icon{color:var(--fp-warning)} .card .hard-stop-title{min-width:0;overflow-wrap:break-word} .card .hard-stop-text{margin:0;min-height:2.6em;overflow-wrap:break-word;color:var(--fp-muted)} .card .hard-stop-countdown{display:block;color:var(--fp-text);font-weight:600} .card .hard-stop-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px} .card .hard-stop-actions .btn{padding:8px 12px;min-height:44px} .card dialog[data-hard-stop-confirm] li{overflow-wrap:break-word;margin-block:4px} .card .household{margin-top:16px}.card .household ol{padding-left:20px} .card .household-yaml{display:block;width:100%;min-height:140px;margin-block:8px;resize:vertical;padding:12px;background:var(--fp-bg);color:var(--fp-text);border:1px solid var(--fp-border);border-radius:12px;font:13px/1.6 ui-monospace,monospace;white-space:pre} .action-kind{max-width:100%;min-height:44px;margin-bottom:12px;background:var(--fp-card);color:var(--fp-text);border:1px solid var(--fp-border);border-radius:10px;padding:8px} .action-links{display:flex;flex-wrap:wrap;gap:12px;margin-top:14px}
     button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 3px solid color-mix(in srgb, var(--fp-primary) 35%, transparent); outline-offset: 2px; }
     .card { overflow: hidden; background: var(--fp-card); border: 1px solid var(--fp-border); border-radius: 24px; box-shadow: 0 18px 50px rgba(16, 24, 40, .10); }
     .header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 24px 24px 18px; border-bottom: 1px solid var(--fp-border); background: linear-gradient(135deg, var(--fp-soft), transparent 62%); }
@@ -363,6 +363,7 @@ function createCardUi() {
       this._previewCamera = null; this._previewNode = null; this._previewLoad = null; this._previewEpoch = 0; this._previewFailed = false;
       this._cameraActions = Object.create(null); this._previewPending = new Set(); this._previewRecords = {};
       this._notifications=null;this._notificationWire=null;this._notificationResult=null;this._notificationEpoch=0;this._notificationTimer=null;
+      this._hardStop=null;this._hardStopRequest=null;this._hardStopWire=null;
     }
 
     connectedCallback() {
@@ -442,6 +443,7 @@ function createCardUi() {
     _clearPrivateState() {
       this._resumeRequest=null;this._helpOpen=null;
       this._notifications=null;this._notificationResult=null;this._notificationEpoch+=1;
+      this._hardStop=null;this._hardStopRequest=null;this._hardStopWire=null;
       if(this._notificationTimer)clearTimeout(this._notificationTimer);this._notificationTimer=null;
       this._closePreview();
       this._cameraActions = Object.create(null); this._previewPending.clear(); this._previewRecords = {};
@@ -469,6 +471,7 @@ function createCardUi() {
       const safe = state && typeof state === 'object' && !Array.isArray(state) ? state : {};
       const n=safe.notifications;
       this._notifications=n&&typeof n==='object'&&!Array.isArray(n)&&typeof n.destination==='string'&&typeof n.available==='boolean'?{destination:n.destination,label:typeof n.label==='string'?n.label:n.destination,available:n.available,events:n.events&&typeof n.events==='object'?n.events:{}}:null;
+      this._hardStop=this._parseHardStop(safe.hard_stop);
       const producerKey = JSON.stringify([safe.paused || {}, safe.last_operations || {}]);
       if (producerKey !== this._periodProducerKey && (this._periodInfo || this._periodWire)) this._invalidatePeriods('discarded');
       this._periodProducerKey = producerKey;
@@ -487,6 +490,9 @@ function createCardUi() {
         schedule_no_days:['Choose at least one day.','Wybierz co najmniej jeden dzień.'],
         recovery_pending:['State recovery is pending. Wait before trying again.','Odzyskiwanie stanu trwa. Poczekaj przed ponowieniem.'],
         unauthorized:['Administrator permission is required.','Wymagane są uprawnienia administratora.'],
+        frigate_hard_stopped:['Frigate was stopped by Frigate Privacy. Start Frigate before changing privacy for a camera; existing pauses are re-applied when Frigate is back.','Frigate został zatrzymany przez Frigate Privacy. Uruchom Frigate, zanim zmienisz prywatność kamery; istniejące pauzy zostaną ponownie zastosowane po powrocie Frigate.'],
+        hard_stop_unavailable:['Stopping Frigate is not available or not allowed. Check the Frigate Privacy options.','Zatrzymanie Frigate jest niedostępne lub niedozwolone. Sprawdź opcje Frigate Privacy.'],
+        hard_stop_busy:['Frigate is already being stopped or started. Wait for the result.','Frigate jest właśnie zatrzymywany lub uruchamiany. Poczekaj na wynik.'],
         operation_failed:['The operation could not be completed. Check the current state before retrying.','Nie udało się zakończyć operacji. Sprawdź bieżący stan przed ponowieniem.'],
         partial:['Only part of the operation was confirmed. Check the camera state before retrying.','Potwierdzono tylko część operacji. Sprawdź stan kamer przed ponowieniem.'],
         unconfirmed:['The change may have been applied, but its result could not be confirmed. Check the current state before retrying.','Zmiana mogła zostać wykonana, ale jej wyniku nie potwierdzono. Sprawdź bieżący stan przed ponowieniem.'],
@@ -589,7 +595,7 @@ function createCardUi() {
       } catch (error) {
         if (epoch !== this._requestEpoch) return false;
         if (error?.code === 'unauthorized') { this._denyAccess(); return false; }
-        const rejected = !accepted && ['invalid_payload','replay_saturated','replay_integrity','recovery_pending','schedule_same_start_end','schedule_no_days'].includes(error?.code);
+        const rejected = !accepted && ['invalid_payload','replay_saturated','replay_integrity','recovery_pending','schedule_same_start_end','schedule_no_days','frigate_hard_stopped'].includes(error?.code);
         const code = accepted && outcome === 'partial' ? outcome : rejected ? 'error' : 'unconfirmed';
         const reason = rejected || error?.code === 'storage_failed' ? error.code : code === 'error' ? 'operation_failed' : code;
         this._mutationOutcome = {code,reason}; this._error = this._safeError({code:reason}); this._showToast(this._error, code); return false;
@@ -634,10 +640,127 @@ function createCardUi() {
     }
     _buildQuickAll() {
       if(!this._visibleCameras().length)return '';
-      const s=this._quickAllStrings(),busy=this._busy||this._mutationWire||!this._recoveryReady;
+      const s=this._quickAllStrings(),busy=this._busy||this._mutationWire||!this._recoveryReady||this._hardStopBlocks();
       const pauseDisabled=busy||!this._quickAllTargets().length,resumeDisabled=busy||!this._quickAllPaused().length;
       return `<div class="quick-all" role="group" aria-label="${_esc(s.group)}" data-quick-all><span class="quick-all-label">${_esc(s.label)}:</span>${[15,30,60].map(minutes=>`<button class="btn btn-secondary" data-quick-all-minutes="${minutes}" aria-label="${_esc(s.group+' · '+(minutes===60?'1 h':minutes+' min'))}" ${pauseDisabled?'disabled':''}>${minutes===60?'1 h':minutes+' min'}</button>`).join('')}<button class="btn btn-danger" data-action="resume-all" ${resumeDisabled?'disabled':''}>${_esc(s.resume)}</button><p class="helper">${_esc(s.scope)}</p></div>`;
     }
+    _parseHardStop(value) {
+      if(!value||typeof value!=='object'||Array.isArray(value))return null;
+      const phases=['idle','stopping','stopped','starting','stop_failed','start_failed'],phase=phases.includes(value.phase)?value.phase:'idle';
+      return {available:value.available===true,allowed:value.allowed===true,phase,active:value.active===true&&phase!=='idle',problem:value.problem===true,
+        endsAt:typeof value.ends_at==='string'&&Number.isFinite(Date.parse(value.ends_at))?value.ends_at:null,
+        addon:typeof value.addon_name==='string'&&value.addon_name?value.addon_name:typeof value.addon==='string'?value.addon:''};
+    }
+    _hardStopBlocks() { return !!this._hardStop?.active; }
+    _hardStopShown() { const h=this._hardStop;return !!h&&(h.active||h.available&&h.allowed); }
+    _hardStopStrings() {
+      return this._lang==='pl'?{
+        title:'Zatrzymaj Frigate całkowicie',group:'Całkowite zatrzymanie Frigate',
+        hint:'Wszystkie kamery. Zatrzymuje też restream go2rtc i dźwięk. Własna aplikacja kamery nie jest objęta.',
+        until:'Do uruchomienia',start:'Uruchom Frigate',cancel:'Anuluj',confirm:'Zatrzymaj Frigate',
+        confirmTitle:'Zatrzymać Frigate całkowicie?',confirmIntro:'Frigate Privacy zatrzyma dodatek Frigate przez Supervisora. Dla wszystkich kamer:',
+        consequences:['Brak nagrywania, zdjęć i detekcji.','Brak powiadomień Frigate.','Brak podglądu na żywo w Home Assistant; interfejs Frigate jest niedostępny.','Restream go2rtc (RTSP/WebRTC) i jego dźwięk stają, także dla połączonych klientów.','Własna aplikacja lub strumień kamery nie są objęte i mogą nadal przesyłać obraz i dźwięk.'],
+        after:value=>`Frigate uruchomi się automatycznie po ${value}.`,stays:'Frigate pozostanie zatrzymany, dopóki go nie uruchomisz.',
+        stopping:'Zatrzymywanie Frigate…',stopped:'Frigate zatrzymany przez Frigate Privacy',starting:'Uruchamianie Frigate…',
+        stop_failed:'Nie potwierdzono zatrzymania Frigate',start_failed:'Nie potwierdzono uruchomienia Frigate',
+        stoppedText:'Brak nagrywania, detekcji, powiadomień, podglądu, restreamu go2rtc i dźwięku dla wszystkich kamer. Prywatność kamer można zmieniać po uruchomieniu Frigate.',
+        waitText:'Czekam na potwierdzenie stanu dodatku od Supervisora.',
+        stopFailedText:'Frigate może nadal działać. Wybierz Uruchom Frigate, aby wrócić do normalnej pracy.',
+        startFailedText:'Frigate może nadal być zatrzymany. Integracja ponawia próbę; możesz spróbować ponownie.',
+        remaining:value=>`Ponowne uruchomienie za ${value}`,untimed:'Pozostaje zatrzymany do ręcznego uruchomienia',awaiting:'Termin minął — uruchamianie Frigate',
+        addon:'Dodatek',stopOk:'Zatrzymanie Frigate potwierdzone przez Supervisora.',stopFail:'Nie potwierdzono zatrzymania Frigate. Sprawdź stan przed ponowieniem.',
+        startOk:'Uruchomienie Frigate potwierdzone przez Supervisora.',startFail:'Nie potwierdzono uruchomienia Frigate. Integracja ponawia próbę.'
+      }:{
+        title:'Stop Frigate completely',group:'Stop Frigate completely',
+        hint:'All cameras. Also stops the go2rtc restream and audio. The camera\u2019s own app is not affected.',
+        until:'Until started',start:'Start Frigate',cancel:'Cancel',confirm:'Stop Frigate',
+        confirmTitle:'Stop Frigate completely?',confirmIntro:'Frigate Privacy will stop the Frigate add-on through the Supervisor. For all cameras:',
+        consequences:['No recording, snapshots or detection.','No Frigate notifications.','No live view in Home Assistant; the Frigate UI is unavailable.','The go2rtc restream (RTSP/WebRTC) and its audio stop, also for connected clients.','The camera\u2019s own app or stream is not affected and may still send video and audio.'],
+        after:value=>`Frigate starts again automatically after ${value}.`,stays:'Frigate stays stopped until you start it.',
+        stopping:'Stopping Frigate…',stopped:'Frigate stopped by Frigate Privacy',starting:'Starting Frigate…',
+        stop_failed:'Stopping Frigate was not confirmed',start_failed:'Starting Frigate was not confirmed',
+        stoppedText:'No recording, detection, notifications, live view, go2rtc restream or audio for any camera. Camera privacy can be changed after Frigate starts.',
+        waitText:'Waiting for the Supervisor to confirm the add-on state.',
+        stopFailedText:'Frigate may still be running. Choose Start Frigate to return to normal operation.',
+        startFailedText:'Frigate may still be stopped. The integration retries; you can try again.',
+        remaining:value=>`Starts again in ${value}`,untimed:'Stays stopped until you start it',awaiting:'Deadline reached — starting Frigate',
+        addon:'Add-on',stopOk:'The Supervisor confirmed that Frigate stopped.',stopFail:'Stopping Frigate was not confirmed. Check the status before retrying.',
+        startOk:'The Supervisor confirmed that Frigate started.',startFail:'Starting Frigate was not confirmed. The integration retries.'
+      };
+    }
+    _hardStopDuration(minutes) { return minutes===60?'1 h':`${minutes} min`; }
+    _hardStopCountdown() {
+      const h=this._hardStop,s=this._hardStopStrings();if(!h||!['stopped','stop_failed'].includes(h.phase))return '';
+      if(!h.endsAt)return s.untimed;
+      const left=Date.parse(h.endsAt)-Date.now();if(left<=0)return s.awaiting;
+      const minutes=Math.ceil(left/60000),hours=Math.floor(minutes/60),rest=minutes%60;
+      return s.remaining(hours?`${hours} h${rest?` ${rest} min`:''}`:`${minutes} min`);
+    }
+    _buildHardStop() {
+      if(!this._hardStopShown())return '';
+      const h=this._hardStop,s=this._hardStopStrings(),wire=!!this._hardStopWire;
+      const addon=h.addon?`<span class="helper"> · ${_esc(s.addon)}: ${_esc(h.addon)}</span>`:'';
+      if(!h.active){
+        const disabled=wire||this._busy||this._mutationWire?'disabled':'';
+        return `<div class="hard-stop" role="group" aria-label="${_esc(s.group)}" data-hard-stop="idle"><div class="hard-stop-head"><ha-icon icon="mdi:power-plug-off-outline"></ha-icon><span class="hard-stop-title">${_esc(s.title)}${addon}</span></div><p class="helper hard-stop-text">${_esc(s.hint)}</p><div class="hard-stop-actions">${[15,30,60].map(minutes=>`<button class="btn btn-secondary" data-hard-stop-minutes="${minutes}" aria-label="${_esc(s.title+' · '+this._hardStopDuration(minutes))}" ${disabled}>${this._hardStopDuration(minutes)}</button>`).join('')}<button class="btn btn-secondary" data-hard-stop-minutes="0" aria-label="${_esc(s.title+' · '+s.until)}" ${disabled}>${_esc(s.until)}</button></div></div>`;
+      }
+      const problem=h.problem,pending=['stopping','starting'].includes(h.phase);
+      const text=h.phase==='stopped'?s.stoppedText:h.phase==='stop_failed'?s.stopFailedText:h.phase==='start_failed'?s.startFailedText:s.waitText;
+      const startDisabled=wire||pending?'disabled':'';
+      return `<div class="hard-stop ${problem?'problem':_esc(h.phase)}" role="group" aria-label="${_esc(s.group)}" data-hard-stop="${_esc(h.phase)}"><div class="hard-stop-head"><ha-icon icon="${problem?'mdi:alert-circle-outline':'mdi:power-plug-off'}"></ha-icon><span class="hard-stop-title" role="status">${_esc(s[h.phase])}${addon}</span></div><p class="helper hard-stop-text">${_esc(text)}<span class="hard-stop-countdown" data-hard-stop-countdown role="timer"></span></p><div class="hard-stop-actions"><button class="btn btn-primary" data-action="start-frigate" ${startDisabled}>${_esc(s.start)}</button></div></div>`;
+    }
+    _hardStopDialog() {
+      const request=this._hardStopRequest;if(!request||!this._hardStop||this._hardStop.active||!this._periodAuthority())return '';
+      const s=this._hardStopStrings();
+      return `<dialog data-hard-stop-confirm aria-labelledby="hard-stop-title"><h3 id="hard-stop-title">${_esc(s.confirmTitle)}</h3><p>${_esc(s.confirmIntro)}</p><ul>${s.consequences.map(item=>`<li>${_esc(item)}</li>`).join('')}</ul><p data-hard-stop-duration>${_esc(request.minutes?s.after(this._hardStopDuration(request.minutes)):s.stays)}</p><div class="form-actions"><button class="btn btn-secondary" data-hard-stop-cancel>${_esc(s.cancel)}</button><button class="btn btn-danger" data-hard-stop-accept>${_esc(s.confirm)}</button></div></dialog>`;
+    }
+    _showHardStopDialog() {
+      const dialog=this.shadowRoot.querySelector('[data-hard-stop-confirm]');
+      if(dialog&&!dialog.open){if(dialog.showModal)dialog.showModal();else dialog.setAttribute('open','');}
+    }
+    _requestHardStop(minutes) {
+      if(![0,15,30,60].includes(minutes)||!this._hardStop?.allowed||this._hardStop.active||this._hardStopWire||!this._periodAuthority())return false;
+      this._hardStopRequest={minutes,user:this._userId,connection:this._connection};this._updateUI();
+      this._showHardStopDialog();this.shadowRoot.querySelector('[data-hard-stop-cancel]')?.focus({preventScroll:true});return true;
+    }
+    _cancelHardStop() {
+      const minutes=this._hardStopRequest?.minutes;this._hardStopRequest=null;this._updateUI();
+      this._focusControl(this.shadowRoot.querySelector(`[data-hard-stop-minutes="${minutes}"]`));
+    }
+    _acceptHardStop() {
+      const request=this._hardStopRequest;this._hardStopRequest=null;this.shadowRoot.querySelector('[data-hard-stop-confirm]')?.remove();
+      if(!request||request.user!==this._userId||request.connection!==this._connection||!this._periodAuthority()){this._updateUI();return false;}
+      return this._runHardStop('stop_frigate',request.minutes?{duration_minutes:request.minutes}:{});
+    }
+    async _runHardStop(command,payload={}) {
+      if(this._hardStopWire||!this._integrationAvailable)return false;
+      // Background state polls keep running (the banner shows "Stopping…"), so
+      // staleness is the identity of this request, not the poll epoch.
+      const wire={},s=this._hardStopStrings(),user=this._userId,connection=this._connection;this._hardStopWire=wire;this._updateUI();
+      const stale=()=>this._hardStopWire!==wire||this._userId!==user||this._connection!==connection;
+      let message=null,kind='error',ok=false;
+      try {
+        const result=await this._callIntegration(command,payload);
+        if(stale())return false;
+        const next=await this._callIntegration('get_state');
+        if(stale())return false;
+        if(next&&typeof next==='object'&&!Array.isArray(next)&&Array.isArray(next.cameras))this._applyState(next);
+        // Success only when the command and a fresh readback agree.
+        ok=result?.ok===true&&(command==='stop_frigate'?this._hardStop?.phase==='stopped':this._hardStop?.phase==='idle');
+        message=ok?(command==='stop_frigate'?s.stopOk:s.startOk):(command==='stop_frigate'?s.stopFail:s.startFail);kind=ok?'success':'error';
+        return ok;
+      } catch(error) {
+        if(stale())return false;
+        if(error?.code==='unauthorized'){this._denyAccess();return false;}
+        message=this._safeError(error);return false;
+      } finally {
+        const current=this._hardStopWire===wire;
+        if(current)this._hardStopWire=null;
+        this._updateUI();
+        if(message&&current)this._showToast(message,kind);
+      }
+    }
+    _startFrigate() { if(!this._hardStop?.active||this._hardStopWire)return false;return this._runHardStop('start_frigate'); }
     _extendPrivacy(id) {
       if(!this._visibleCameras().some(camera=>camera.camera_id===id)||!this._paused[id]?.active||!Number.isFinite(Date.parse(this._paused[id].ends_at)))return false;
       return this._runMutation('extend_privacy',{cameras:[id],duration_minutes:15,operation_id:this._newOperationId('extend')});
@@ -695,6 +818,7 @@ function createCardUi() {
       if(!this._integrationChecked)return{phase:'connecting',label:this._t.connecting};
       if(!this._integrationAvailable)return{phase:'error',label:this._t.unavailable};
       if(!this._recoveryReady)return{phase:'recovering',label:this._t.recovering};
+      if(this._hardStop?.active)return{phase:this._hardStop.problem?'error':'paused',label:this._hardStopStrings()[this._hardStop.phase]};
       const records=Object.entries(this._visibleRecords(this._paused));
       if(!records.length)return{phase:'active',label:this._t.online};
       const phase=['error','partial','resuming','pausing','paused'].find(candidate=>records.some(([,r])=>(r.phase||'paused')===candidate))||'paused';
@@ -787,6 +911,8 @@ function createCardUi() {
         const record=this._ownCameraRecord(this._paused,node.dataset.cameraDeadline);
         if(record)node.textContent=this._cameraDeadline(record,format);
       }
+      const hardStop=this.shadowRoot.querySelector('[data-hard-stop-countdown]');
+      if(hardStop){const text=this._hardStopCountdown();if(hardStop.textContent!==text)hardStop.textContent=text;}
       for(const node of this.shadowRoot.querySelectorAll('[data-camera-progress]')) {
         const record=this._ownCameraRecord(this._paused,node.dataset.cameraProgress),value=this._cameraProgress(record);
         if(value!==null)node.value=value;
@@ -1269,7 +1395,7 @@ function createCardUi() {
       const navigation=`<select class="tab-picker" data-tab-picker aria-label="${_esc(this._lang==='pl'?'Sekcje karty':'Card sections')}" hidden>${this._visibleTabs().map(([id,label])=>`<option value="${id}" ${this._activeTab===id?'selected':''}>${_esc(label)}</option>`).join('')}</select><div class="tabs" role="tablist" aria-label="${_esc(this._lang==='pl'?'Sekcje karty':'Card sections')}">${this._visibleTabs().map(([id,label])=>`<button class="tab-btn ${this._activeTab===id?'active':''}" data-tab="${id}" role="tab" tabindex="${this._activeTab===id?0:-1}" aria-selected="${this._activeTab===id}">${_esc(label)}</button>`).join('')}</div>`;
       const content=this._activeTab==='control'?this._buildControlTab():this._activeTab==='schedule'?this._buildScheduleTab():this._activeTab==='state'?this._buildStateTab():this._activeTab==='history'?this._buildHistoryTab():this._activeTab==='actions'?this._buildActionsTab():this._buildInfoTab();
       const main=gate||(compact?this._buildCompactTab():`${this._config.compact?`<button class="btn btn-secondary" data-close-full>${this._lang==='pl'?'Wróć do kafelka':'Back to compact'}</button>`:''}${navigation}${this._buildIntroBanner()}${content}`);
-      return `<style>${CSS}${createUiV3({language:this._lang}).css}${createCardUi().css}</style><div class="card ${this._config.compact?'compact':''}"><div class="header"><div class="brand"><div class="brand-mark"><ha-icon icon="mdi:shield-lock-outline"></ha-icon></div><div><h2>${_esc(title)}</h2><p class="subtitle">${_esc(t.subtitle)}</p></div></div>${summary.camera?`<button type="button" class="status-pill ${_esc(summary.phase)}" data-camera-summary="${_esc(summary.camera)}"><span class="status-dot" aria-hidden="true"></span>${_esc(summary.label)}</button>`:`<div class="status-pill ${_esc(summary.phase)}"><span class="status-dot"></span>${_esc(this._integrationChecked?summary.label:t.connecting)}</div>`}</div><div class="body">${gate?'':this._buildQuickAll()}${this._buildMutationResult()}${this._error&&!this._mutationOutcome?`<div class="notice error" style="margin-bottom:16px"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><div><h3>${_esc(t.failed)}</h3><p>${_esc(this._error)}</p></div></div>`:''}${main}${this._buildDonateFooter()}${this._resumeDialog()}</div><div class="toast"></div></div>`;
+      return `<style>${CSS}${createUiV3({language:this._lang}).css}${createCardUi().css}</style><div class="card ${this._config.compact?'compact':''}"><div class="header"><div class="brand"><div class="brand-mark"><ha-icon icon="mdi:shield-lock-outline"></ha-icon></div><div><h2>${_esc(title)}</h2><p class="subtitle">${_esc(t.subtitle)}</p></div></div>${summary.camera?`<button type="button" class="status-pill ${_esc(summary.phase)}" data-camera-summary="${_esc(summary.camera)}"><span class="status-dot" aria-hidden="true"></span>${_esc(summary.label)}</button>`:`<div class="status-pill ${_esc(summary.phase)}"><span class="status-dot"></span>${_esc(this._integrationChecked?summary.label:t.connecting)}</div>`}</div><div class="body">${gate?'':this._buildQuickAll()+this._buildHardStop()}${this._buildMutationResult()}${this._error&&!this._mutationOutcome?`<div class="notice error" style="margin-bottom:16px"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><div><h3>${_esc(t.failed)}</h3><p>${_esc(this._error)}</p></div></div>`:''}${main}${this._buildDonateFooter()}${this._resumeDialog()}${this._hardStopDialog()}</div><div class="toast"></div></div>`;
     }
     _syncNavigation() {
       if (!this._navigationObserver && this.isConnected && typeof ResizeObserver === 'function') {
@@ -1334,7 +1460,7 @@ function createCardUi() {
         selection:['INPUT','TEXTAREA'].includes(active.tagName) ? {value:active.tagName === 'INPUT' ? active.value : null,start:active.selectionStart,end:active.selectionEnd,direction:active.selectionDirection} : null,
       } : null;
       this._pendingControlFocus = null;
-      this._lastHtml = html; this.shadowRoot.innerHTML = html; this._attachEvents(); this._syncNavigation(); this._tickCountdowns(); this._syncPreview(); this._showResumeDialog();
+      this._lastHtml = html; this.shadowRoot.innerHTML = html; this._attachEvents(); this._syncNavigation(); this._tickCountdowns(); this._syncPreview(); this._showResumeDialog(); this._showHardStopDialog();
       if (!snapshot) return;
       const next = [...this.shadowRoot.querySelectorAll('button,input,select,textarea,[tabindex]')].find(element => element.tagName === snapshot.tag && (snapshot.id ? element.id === snapshot.id : snapshot.keys.length ? snapshot.keys.every(([name,value]) => element.getAttribute(name) === value) : element.className === snapshot.classes));
       const restored = this._focusControl(next);
@@ -1376,6 +1502,11 @@ function createCardUi() {
       r.querySelector('[data-resume-cancel]')?.addEventListener('click',()=>this._cancelResume());
       r.querySelector('[data-resume-accept]')?.addEventListener('click',()=>this._acceptResume());
       r.querySelector('[data-resume-confirm]')?.addEventListener('cancel',event=>{event.preventDefault();this._cancelResume();});
+      r.querySelectorAll('[data-hard-stop-minutes]').forEach(button=>button.addEventListener('click',()=>this._requestHardStop(Number(button.dataset.hardStopMinutes))));
+      r.querySelector('[data-action="start-frigate"]')?.addEventListener('click',()=>this._startFrigate());
+      r.querySelector('[data-hard-stop-cancel]')?.addEventListener('click',()=>this._cancelHardStop());
+      r.querySelector('[data-hard-stop-accept]')?.addEventListener('click',()=>this._acceptHardStop());
+      r.querySelector('[data-hard-stop-confirm]')?.addEventListener('cancel',event=>{event.preventDefault();this._cancelHardStop();});
       const helpKey=this._helpKey(),intro=r.querySelector('[data-intro]');
       intro?.querySelector('summary')?.addEventListener('click',()=>{
         if(!intro.isConnected||helpKey!==this._helpKey())return;
