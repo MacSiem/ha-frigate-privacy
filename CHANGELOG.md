@@ -1,6 +1,6 @@
 # Changelog
 
-## 6.8.0 (Unreleased)
+## 6.8.0 (2026-12-05)
 
 - The Frigate processing scope also turns off supported GenAI object and review descriptions, Birdseye, Frigate notifications and live audio transcription. Each channel is shown per camera as supported, not supported or unknown, and counts as stopped only after Frigate confirms it.
 - Resume restores only values the integration changed, and only if nobody changed them during the pause.
@@ -20,6 +20,7 @@
 - The hard stop counts as done only after the Supervisor reports the add-on as stopped or started. It survives a Home Assistant restart, starts Frigate when its time is up, retries a failed start and shows it as a problem with a notification.
 - While Frigate is stopped this way the card shows "Frigate stopped by Frigate Privacy" with the remaining time and a Start Frigate button; camera privacy buttons and the live preview wait until Frigate runs again, and existing pauses are re-applied when it is back.
 - New actions `stop_frigate` and `start_frigate`, sensors "Frigate hard stop active" and "Frigate hard stop problem", and events `ha_frigate_privacy_frigate_stopped`, `ha_frigate_privacy_frigate_started` and `ha_frigate_privacy_frigate_hard_stop_failed`. `get_status` includes the hard-stop state.
+- Error messages from Frigate Privacy actions are translated everywhere, including API responses, automation traces and the log, not only in the UI.
 
 ## 6.7.0 (2026-12-04)
 

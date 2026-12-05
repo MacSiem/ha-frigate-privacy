@@ -209,7 +209,6 @@ def _async_register_services(hass: HomeAssistant) -> None:
         features = call.data.get("features")
         if features and call.data.get("stream_type"):
             raise ServiceValidationError(
-                "Use either stream_type or features, not both",
                 translation_domain=DOMAIN,
                 translation_key="stream_type_and_features",
             )
@@ -257,7 +256,6 @@ def _async_register_services(hass: HomeAssistant) -> None:
             raise _hard_stop_refusal(err) from err
         if not result.get("ok"):
             raise HomeAssistantError(
-                "Stopping the Frigate add-on was not confirmed",
                 translation_domain=DOMAIN,
                 translation_key="hard_stop_stop_not_confirmed",
             )
@@ -276,7 +274,6 @@ def _async_register_services(hass: HomeAssistant) -> None:
             raise _hard_stop_refusal(err) from err
         if not result.get("ok"):
             raise HomeAssistantError(
-                "Starting the Frigate add-on was not confirmed",
                 translation_domain=DOMAIN,
                 translation_key="hard_stop_start_not_confirmed",
             )
@@ -384,7 +381,6 @@ def _require_frigate_running(hass: HomeAssistant) -> None:
     """
     if refuses_camera_requests(hass):
         raise ServiceValidationError(
-            "Frigate was stopped by Frigate Privacy; start Frigate first",
             translation_domain=DOMAIN,
             translation_key="frigate_hard_stopped",
         )
@@ -394,7 +390,6 @@ def _hard_stop_manager(hass: HomeAssistant) -> HardStopManager:
     manager = hass.data.get(DOMAIN, {}).get(DATA_HARD_STOP)
     if manager is None:
         raise ServiceValidationError(
-            "Stopping the Frigate add-on is not available",
             translation_domain=DOMAIN,
             translation_key="hard_stop_not_supervisor",
         )
@@ -409,7 +404,6 @@ _HARD_STOP_REFUSALS = {
 def _hard_stop_refusal(err: HardStopError) -> ServiceValidationError:
     code = err.code if err.code in _HARD_STOP_REFUSALS else "disabled"
     return ServiceValidationError(
-        f"Frigate hard stop refused: {code}",
         translation_domain=DOMAIN,
         translation_key=f"hard_stop_{code}",
     )
