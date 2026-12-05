@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-04",
+  "generated_at": "2026-12-05",
   "fixture": "privacy-safe-generic-home",
   "source": {
     "path": "ha-frigate-privacy.js",
-    "sha256": "3166afdb040b16b686e0abae844fd8d8510c9207bba6ecf400eea2e3401ee3b0"
+    "sha256": "1cc3e2ba201eb4428fa00b859a003c31a670b6ae3deb3eff36acdd91da6541ad"
   },
   "harness": {
     "path": "docs/screenshots/_harness.html",
@@ -15,17 +15,17 @@
       "path": "docs/screenshots/card-cameras-light.jpg",
       "theme": "light",
       "language": "en",
-      "height": 1662,
+      "height": 1893,
       "width": 1280,
-      "sha256": "9ee0264520992d0ca61794c32e85967fa49e556a1659d85b345584521122935d"
+      "sha256": "7f830a01d36c08633d5db09b49dba8ff41569af402de0d6a06624437e7909f51"
     },
     {
       "path": "docs/screenshots/card-cameras-dark.jpg",
       "theme": "dark",
       "language": "en",
-      "height": 1662,
+      "height": 1893,
       "width": 1280,
-      "sha256": "8c17ee7d2b7c1e07c8c635059ad519b8d8a6026e5925b6450e498446fea38cf4"
+      "sha256": "fe69e48bd51f2e3d79846c8a471c5dc776ff13613bddb4682bf821332014b429"
     },
     {
       "path": "docs/screenshots/card-history-light.jpg",
@@ -33,55 +33,55 @@
       "language": "en",
       "height": 2068,
       "width": 1280,
-      "sha256": "49bc4100e465b0c1a0e65399441c0cdde06f8ad987ca6797769127510c0a5e41"
+      "sha256": "feff9766bc331d2ea911a4061ce27022cd788e645c3ae073e73637824a95c7a2"
     },
     {
       "path": "docs/screenshots/card-notifications-light.jpg",
       "theme": "light",
       "language": "en",
-      "height": 1514,
+      "height": 1493,
       "width": 1280,
-      "sha256": "9353f0aa94acc1e212b45396eef91a019b40bedaca964359cdcc5569d37b019b"
+      "sha256": "2dd0de3c87b97367e0345f5c5b83889e0bbfc1203ce9f5824cd8fa3d4c17d6e9"
     },
     {
       "path": "docs/screenshots/card-notifications-pl.jpg",
       "theme": "light",
       "language": "pl",
-      "height": 1537,
+      "height": 1515,
       "width": 1280,
-      "sha256": "1cd999da852522e613b8a76f1046906ba4dca34a9997c1275862f5de721f879c"
+      "sha256": "ab7eddb56fa97a25bdb3dd6cbcafdfad2a9e8d256ad4333907ee6b07f0673480"
     },
     {
       "path": "docs/screenshots/card-mobile-light.jpg",
       "theme": "light",
       "language": "en",
-      "height": 3029,
+      "height": 3864,
       "width": 390,
-      "sha256": "f3ee5e89d7360658214e442904312cdba14eb76be2bacd434d9da8278bbbcf81"
+      "sha256": "c2fa9fd7405ee31baa1e27abd2a475b9c4ca5c0fb9f54a84b86bd9673fab2398"
     },
     {
       "path": "docs/screenshots/card-mobile-dark.jpg",
       "theme": "dark",
       "language": "pl",
-      "height": 3074,
+      "height": 3886,
       "width": 390,
-      "sha256": "e4cdbc89d7d1503be80a75205f678d0d8e643e0f802ad169a5609d14f3d1419e"
+      "sha256": "cbcfccb988bf9e08526876a60abebf4987805b13ea78282e00ae9d9f34cf220a"
     },
     {
       "path": "docs/screenshots/card-compact-dark.jpg",
       "theme": "dark",
       "language": "pl",
-      "height": 1204,
+      "height": 1542,
       "width": 390,
-      "sha256": "ebe2a2e2d6c1021f1fa34257904fb87240235d966b9449318182fc8c0016d52b"
+      "sha256": "30115d64389ab48825b05546f0295bd36085d3470a4d38f630582ab7a55b16e1"
     },
     {
       "path": "docs/screenshots/card-stream-coverage-light.jpg",
       "theme": "light",
       "language": "en",
-      "height": 1685,
+      "height": 1916,
       "width": 1280,
-      "sha256": "f65d8b9cc6733fa504c785f6541d8856ffa7418d6dec0c29cdb7f28ad34883ab"
+      "sha256": "ea0f304711cb28dc10bdaaca8fc136ba44f79b2e4f6331846ca569366c38a1a2"
     }
   ],
   "privacy": {
@@ -91,12 +91,12 @@
   },
   "capture": {
     "method": "Original Chrome headless CDP JPEG bytes with captureBeyondViewport; no image editing, resizing or overlays",
-    "source_head": "cf8ad8a44946795d72aafe8dc7a57a98822bcbe5",
+    "source_head": "18b054e7d41fb7eea33632c2c17dca1c21cd8615",
     "scope": "Synthetic documentation captured from the committed candidate source; exact source bound by captured_source SHA-256. Live HA/HACS remains separate.",
-    "review": "Nine images recaptured after the non-admin reattach fix and visually reviewed; byte changes come only from the rendered clock times; generic Front Door/Garden only, no camera imagery or household data. Images show the new Privacy for all row. Coverage frame uses synthetic stream_coverage count values 1 and 3 and shows the product RTSP/go2rtc boundary disclosure.",
+    "review": "Nine images recaptured for 6.8.0 from the committed card source and visually reviewed; generic Front Door/Garden only, no camera imagery or household data. Camera tiles show the 6.8.0 channels (GenAI descriptions, Birdseye, Frigate notifications, audio transcription) and the confirmed/not confirmed lines. Coverage frame uses synthetic stream_coverage count values 1 and 3.",
     "captured_source": {
       "path": "ha-frigate-privacy.js",
-      "sha256": "3166afdb040b16b686e0abae844fd8d8510c9207bba6ecf400eea2e3401ee3b0"
+      "sha256": "1cc3e2ba201eb4428fa00b859a003c31a670b6ae3deb3eff36acdd91da6541ad"
     },
     "captured_harness": {
       "path": "docs/screenshots/_harness.html",
