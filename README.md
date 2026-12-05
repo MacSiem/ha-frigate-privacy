@@ -380,7 +380,12 @@ stream or app, which may still send video and audio.
 In the card, **Stop Frigate completely** sits right below **Privacy for all**
 (15 min, 30 min, 1 h or until started) and asks for confirmation with the list
 of consequences. While it is active the card shows "Frigate stopped by Frigate
-Privacy", the remaining time and a **Start Frigate** button.
+Privacy", the remaining time and a **Start Frigate** button. Camera privacy
+buttons and the live preview stay unavailable until Frigate is running again.
+
+![Stop Frigate completely, available after it is turned on in the options](docs/screenshots/card-hard-stop-light.jpg)
+
+[Phone, dark, Polish: Frigate stopped, camera controls waiting](docs/screenshots/card-hard-stop-mobile-dark.jpg)
 
 **Example — stop Frigate completely while guests are over, start it when they leave:**
 

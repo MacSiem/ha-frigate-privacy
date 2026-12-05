@@ -83,12 +83,19 @@ for(const sourcePath of ['ha-frigate-privacy.js','custom_components/ha_frigate_p
    assert.match(banner.querySelector('[data-hard-stop-countdown]').textContent,/^Starts again in 1 h 30 min$/);
    assert.equal(f.r.querySelector('[data-hard-stop-minutes]'),null,'no second stop while active');
    assert.ok([...f.r.querySelectorAll('[data-quick-all-minutes]')].every(b=>b.disabled),'Privacy for all waits for Frigate');
+   const perCamera=[...f.r.querySelectorAll('[data-quick-camera]')];
+   assert.ok(perCamera.length>0&&perCamera.every(b=>b.disabled),'camera privacy buttons wait for Frigate');
+   const pauseCustom=f.r.querySelector('[data-action="pause-custom"]');
+   assert.ok(!pauseCustom||pauseCustom.disabled,'Enable privacy waits for Frigate');
+   const previews=[...f.r.querySelectorAll('[data-preview-camera]')];
+   assert.ok(previews.length>0&&previews.every(b=>b.disabled),'live preview waits for Frigate');
    assert.match(f.r.querySelector('.status-pill').textContent,/Frigate stopped by Frigate Privacy/);
    const start=banner.querySelector('[data-action="start-frigate"]');
    assert.equal(start.disabled,false);
    start.click();await tick();await tick();await tick();
    assert.equal(f.calls.filter(msg=>msg.type==='ha_frigate_privacy/start_frigate').length,1);
    assert.ok(f.r.querySelector('[data-hard-stop="idle"]'),'back to the stop control after a confirmed start');
+   assert.ok([...f.r.querySelectorAll('[data-quick-camera]')].some(b=>!b.disabled),'camera privacy buttons are back after Frigate starts');
    assert.match(f.r.querySelector('.toast').textContent,/confirmed that Frigate started/);
   }finally{f.close();}
  });
