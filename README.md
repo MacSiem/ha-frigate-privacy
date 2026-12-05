@@ -2,7 +2,7 @@
 
 > **Limitation:** Frigate Privacy stops only the Frigate functions it confirms. The go2rtc restream (RTSP/WebRTC) and the camera's own stream or app may still send video and audio, including to clients that are already connected; Frigate cannot stop them. The latest snapshot may remain visible. Neither a confirmed pause nor this card’s blocked preview proves that external streams stopped.
 
-![Preview](banner.png)
+![Frigate Privacy — pause Frigate camera channels on demand or on a schedule](banner.png)
 
 Pause and resume Frigate camera detection and recordings on a schedule or on demand.
 The Home Assistant integration is the only control authority: the bundled card sends
