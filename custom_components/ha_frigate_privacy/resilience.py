@@ -18,10 +18,12 @@ from .channels import async_set_channel, current_value, get_bridge
 from .const import EVENT_STATE_CHANGED, NON_PERSISTENT_CHANNELS
 from .control import (
     UNAVAILABLE_STATES,
+    _camera_enabled_topic,
     _camera_is_enabled,
     _camera_lock,
     _confirm_camera_disabled,
     _confirm_state,
+    _fresh_mqtt_value,
     _transition,
     frigate_instance,
 )
@@ -30,6 +32,10 @@ from .status import fire_public_event
 _LOGGER = logging.getLogger(__name__)
 
 INTERRUPTIBLE_PHASES = {"paused", "partial"}
+# After a Frigate restart the HA camera entity can stay unavailable for a few
+# seconds; an incomplete re-apply is retried a bounded number of times.
+REAPPLY_RETRY_DELAY = 15.0
+REAPPLY_RETRY_ATTEMPTS = 4
 
 
 class FrigateRestartGuard:
@@ -40,7 +46,30 @@ class FrigateRestartGuard:
         self.storage = storage
         self.bridge = bridge
         self._tasks: set[asyncio.Task] = set()
+        self._retries: dict[str, asyncio.TimerHandle] = {}
         self._remove = bridge.add_listener(self._on_message)
+
+    def _track(self, coro: Any) -> None:
+        task = asyncio.ensure_future(coro)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    def _cancel_retry(self, prefix: str) -> None:
+        handle = self._retries.pop(prefix, None)
+        if handle is not None:
+            handle.cancel()
+
+    def _schedule_retry(self, prefix: str, reason: str, attempt: int) -> None:
+        """Retry an incomplete re-apply later; retries touch only still-interrupted pauses."""
+        self._cancel_retry(prefix)
+        if attempt >= REAPPLY_RETRY_ATTEMPTS:
+            return
+
+        def fire() -> None:
+            self._retries.pop(prefix, None)
+            self._track(self.async_reapply(prefix, reason, only_interrupted=True, attempt=attempt + 1))
+
+        self._retries[prefix] = asyncio.get_running_loop().call_later(REAPPLY_RETRY_DELAY, fire)
 
     def _on_message(self, prefix: str, kind: str, value: str, previous: str | None, first: bool) -> None:
         coro = None
@@ -56,9 +85,7 @@ class FrigateRestartGuard:
             coro = self._async_profile_changed(prefix)
         if coro is None:
             return
-        task = asyncio.ensure_future(coro)
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
+        self._track(coro)
 
     async def _async_profile_changed(self, prefix: str) -> None:
         await self.async_interrupt(prefix, "profile_changed")
@@ -77,6 +104,7 @@ class FrigateRestartGuard:
 
     async def async_interrupt(self, prefix: str, reason: str) -> list[str]:
         """Report every active pause of this Frigate instance as partial."""
+        self._cancel_retry(prefix)
         interrupted = []
         for camera_id in await self._records(prefix):
             async with _camera_lock(self.storage, camera_id):
@@ -97,9 +125,12 @@ class FrigateRestartGuard:
             interrupted.append(camera_id)
         return interrupted
 
-    async def async_reapply(self, prefix: str, reason: str, *, only_interrupted: bool = False) -> dict[str, str]:
+    async def async_reapply(
+        self, prefix: str, reason: str, *, only_interrupted: bool = False, attempt: int = 0
+    ) -> dict[str, str]:
         """Re-apply and read back every target of active pauses on this instance."""
         phases: dict[str, str] = {}
+        incomplete = False
         for camera_id in await self._records(prefix):
             async with _camera_lock(self.storage, camera_id):
                 record = await self.storage.async_get_paused(camera_id)
@@ -107,7 +138,8 @@ class FrigateRestartGuard:
                     continue
                 if only_interrupted and not (record.get("interruption") or record.get("interrupted_from")):
                     continue
-                outcomes, channel_outcomes, ok = await self._reapply_record(record)
+                outcomes, channel_outcomes, ok = await self._reapply_record(record, prefix)
+                incomplete = incomplete or not ok
                 prior = record.get("interrupted_from") or record.get("phase") or "paused"
                 kept = record.get("reason_before_interruption") if record.get("interrupted_from") else record.get("reason")
                 phase = "paused" if ok and prior == "paused" else "partial"
@@ -131,9 +163,15 @@ class FrigateRestartGuard:
                               updated or record, phase=phase,
                               reason=None if phase == "paused" else reason)
             phases[camera_id] = phase
+        if incomplete:
+            self._schedule_retry(prefix, reason, attempt)
+        else:
+            self._cancel_retry(prefix)
         return phases
 
-    async def _reapply_record(self, record: dict[str, Any]) -> tuple[dict[str, str], dict[str, str], bool]:
+    async def _reapply_record(
+        self, record: dict[str, Any], prefix: str | None = None
+    ) -> tuple[dict[str, str], dict[str, str], bool]:
         hass = self.hass
         outcomes: dict[str, str] = {}
         channel_outcomes: dict[str, str] = {}
@@ -141,7 +179,14 @@ class FrigateRestartGuard:
         if record.get("camera_toggled") and camera:
             state = hass.states.get(camera)
             if state is None or state.state in UNAVAILABLE_STATES:
-                outcomes[camera] = "unavailable"
+                # The HA Frigate camera is unavailable while Frigate reports no
+                # frames. Frigate's own enabled/state, published after it came
+                # back online, is then the proof that the camera stays disabled.
+                prefix = record.get("frigate_prefix") or prefix
+                topic = _camera_enabled_topic(hass, str(record.get("camera_id") or ""), prefix)
+                online = self.bridge.sequence(f"{prefix}/available") if prefix and hasattr(self.bridge, "sequence") else None
+                fresh = _fresh_mqtt_value(hass, topic, online, self.bridge) if online else None
+                outcomes[camera] = "verified" if fresh == "off" else "unavailable"
             elif _camera_is_enabled(hass, camera):
                 try:
                     await hass.services.async_call("camera", "turn_off", {"entity_id": camera}, blocking=True)
@@ -182,6 +227,8 @@ class FrigateRestartGuard:
 
     async def async_stop(self) -> None:
         self._remove()
+        for prefix in list(self._retries):
+            self._cancel_retry(prefix)
         tasks = list(self._tasks)
         for task in tasks:
             task.cancel()

@@ -16,8 +16,8 @@ from homeassistant.helpers.event import (
     async_track_time_change,
 )
 
-from .channels import get_bridge
-from .const import DATA_RECOVERY_READY, DOMAIN
+from .channels import current_value, get_bridge
+from .const import DATA_RECOVERY_READY, DOMAIN, EVENT_STATE_CHANGED
 from .control import (
     ResumeAuthority,
     async_finalize_recovery_pending,
@@ -110,6 +110,21 @@ class FrigatePrivacyScheduler:
         task.add_done_callback(self._owned_tasks.discard)
         return task
 
+    def _set_recovery_ready(self, ready: bool) -> None:
+        """Store recovery readiness and refresh entities when it flips.
+
+        Entity availability reads this flag and buttons do not poll, so a
+        change must be announced or they stay unavailable after an HA restart.
+        """
+        if not hasattr(self.hass, "data"):
+            return
+        bucket = self.hass.data.setdefault(DOMAIN, {})
+        changed = bool(bucket.get(DATA_RECOVERY_READY, False)) != ready
+        bucket[DATA_RECOVERY_READY] = ready
+        bus = getattr(self.hass, "bus", None)
+        if changed and bus is not None:
+            bus.async_fire(EVENT_STATE_CHANGED, {})
+
     def async_request_tick(self) -> None:
         """Queue one owned reconciliation tick."""
         self._create_task(self.async_tick())
@@ -150,10 +165,7 @@ class FrigatePrivacyScheduler:
                     self._recovery_grace_until,
                 )
             if utc_now < self._recovery_grace_until:
-                if hasattr(self.hass, "data"):
-                    self.hass.data.setdefault(DOMAIN, {})[
-                        DATA_RECOVERY_READY
-                    ] = False
+                self._set_recovery_ready(False)
                 await self._async_refresh_override_watch()
                 await self._async_refresh_deadlines()
                 return
@@ -164,8 +176,7 @@ class FrigatePrivacyScheduler:
             pending = list(recovery.get("pending") or [])
         if not pending:
             self._cancel_recovery_grace()
-        if hasattr(self.hass, "data"):
-            self.hass.data.setdefault(DOMAIN, {})[DATA_RECOVERY_READY] = not pending
+        self._set_recovery_ready(not pending)
         if pending:
             await self._async_refresh_override_watch()
             await self._async_refresh_deadlines()
@@ -385,12 +396,23 @@ class FrigatePrivacyScheduler:
                 if state.get("camera_toggled")
                 else None
             )
-            if not switches and not camera_entity:
+            # An extra channel this pause confirmed off and that is back at its
+            # pre-pause value was turned on by someone else, like a switch.
+            channels_on = (
+                [
+                    name for name, item in (state.get("channel_set") or {}).items()
+                    if isinstance(item, dict) and item.get("confirmed")
+                    and current_value(self.hass, item, bridge) == item.get("previous")
+                ]
+                if (state.get("phase") or "paused") in {"paused", "partial"} else []
+            )
+            if not switches and not camera_entity and not channels_on:
                 continue
             switch_states = {
                 entity_id: (st.state if (st := self.hass.states.get(entity_id)) else None)
                 for entity_id in switches
             }
+            switch_states.update({f"channel:{name}": "on" for name in channels_on})
             decision = decide_manual_override(
                 started_at=_parse_datetime(state.get("started_at")),
                 now=datetime.now(timezone.utc),
@@ -414,20 +436,22 @@ class FrigatePrivacyScheduler:
             if not decision["override"]:
                 continue
 
-            on_list = decision["on_targets"]
+            on_list = [target for target in decision["on_targets"] if not target.startswith("channel:")]
+            on_channels = [target.split(":", 1)[1] for target in decision["on_targets"] if target.startswith("channel:")]
             _LOGGER.info(
                 "Frigate Privacy pause overridden manually (%s targets on)",
-                len(on_list),
+                len(on_list) + len(on_channels),
             )
             self.hass.bus.async_fire(
                 f"{DOMAIN}_pause_interrupted",
                 {
                     "reason": "managed_target_reenabled",
-                    "affected_target_count": len(on_list),
+                    "affected_target_count": len(on_list) + len(on_channels),
                 },
             )
             overridden = await self.storage.async_mark_overridden(
-                camera_id, on_switches=on_list
+                camera_id, on_switches=on_list,
+                **({"on_channels": on_channels} if on_channels else {}),
             )
             notify_record_changed(self.hass, camera_id)
             fire_public_event(

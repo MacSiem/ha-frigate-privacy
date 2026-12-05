@@ -91,7 +91,9 @@ def _verified_restore(record: dict[str, Any], ended: str | None) -> bool:
     if set(_targets(record.get('switches'))) & set(_targets(record.get('preexisting_off'))):
         return False
     expected = {target:'on' for target in _targets(record.get('switches'))}
-    expected.update({target:'off' for target in _targets(record.get('preexisting_off'))})
+    # A pre-existing-off switch someone else turned on during the pause is left on.
+    changed = set(_targets(record.get('preexisting_changed_externally')))
+    expected.update({target:'off' for target in _targets(record.get('preexisting_off')) if target not in changed})
     camera = record.get('camera_entity_id')
     if record.get('camera_toggled') and isinstance(camera, str) and TARGET.fullmatch(camera):
         if record.get('period_camera_restore_confirmed') is not True:
@@ -141,7 +143,8 @@ def project_record(record: dict[str, Any], now: datetime) -> dict[str, Any]:
             actual[target] = 'on' if target.startswith('switch.') else 'unknown'
     verified = _verified_restore(record, ended)
     proof = record.get('period_restore_proof') if verified else {}
-    managed = set(_targets(record.get('switches'))) | set(_targets(record.get('preexisting_off')))
+    changed = set(_targets(record.get('preexisting_changed_externally')))
+    managed = (set(_targets(record.get('switches'))) | set(_targets(record.get('preexisting_off')))) - changed
     if record.get('camera_toggled') and isinstance(record.get('camera_entity_id'), str):
         managed.add(record['camera_entity_id'])
     evidence = []
@@ -150,7 +153,7 @@ def project_record(record: dict[str, Any], now: datetime) -> dict[str, Any]:
         restore_outcome = restore.get(target, 'unknown')
         if verified and target in proof:
             restore_outcome = 'preexisting_off' if proof[target] == 'off' else 'active'
-        if target in _targets(record.get('preexisting_off')) and restore_outcome == 'active':
+        if target in _targets(record.get('preexisting_off')) and target not in changed and restore_outcome == 'active':
             restore_outcome = 'preexisting_off'
         state = actual.get(target)
         evidence.append({'channel':_channel(target), 'target':target,

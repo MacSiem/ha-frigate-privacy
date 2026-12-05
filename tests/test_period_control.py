@@ -229,3 +229,32 @@ def test_qualified_raw_name_stays_valid_after_second_instance_disappears(storage
         assert hass.states.get('switch.yard_a_detect').state == 'on'
         assert (await storage.async_get_periods())['status'] == 'ready'
     asyncio.run(scenario())
+
+
+def test_resume_leaves_preexisting_off_switch_that_someone_turned_on(storage_module):
+    """Only values the integration changed are restored, and only if nobody changed them."""
+    async def scenario():
+        hass = _Hass()
+        hass.states.values["camera.front"].attributes["supported_features"] = 0
+        hass.states.values["switch.front_motion"] = _State("off")
+        hass.entity_registry.platforms["switch.front_motion"] = "frigate"
+        hass.services.couple_detect_to_motion = True
+        storage = storage_module.FrigatePrivacyStorage(hass)
+        await storage.async_load()
+        paused = await control.async_pause_camera(hass, storage, "front", duration_minutes=30)
+        assert paused["phase"] == "paused"
+        assert (await storage.async_get_record("front"))["preexisting_off"] == ["switch.front_motion"]
+        # Someone else turns motion detection on during the pause.
+        hass.states.values["switch.front_motion"].state = "on"
+        hass.services.calls.clear()
+        resumed = await control.async_resume_camera(hass, storage, "front")
+        assert resumed["resumed"] is True and resumed["phase"] == "active"
+        assert hass.states.get("switch.front_motion").state == "on"
+        assert ("switch", "turn_off", "switch.front_motion") not in hass.services.calls
+        record = await storage.async_get_record("front")
+        assert record["preexisting_changed_externally"] == ["switch.front_motion"]
+        periods = (await storage.async_get_periods())["periods"]
+        assert len(periods) == 1 and periods[0]["verified_restore"] is True
+        motion = next(item for item in periods[0]["channels"] if item["target"] == "switch.front_motion")
+        assert motion["restore_expected"] is False and motion["observed_state"] == "on"
+    asyncio.run(scenario())

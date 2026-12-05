@@ -66,6 +66,8 @@ UNAVAILABLE_STATES = {"unavailable", "unknown"}
 # STREAM while on, and no features while off. Its HA state is streaming/idle.
 CAMERA_FEATURE_ON_OFF = 1
 MAX_OPERATION_HISTORY = 16
+# 0.1 s steps: about 2 s normally, about 20 s while the camera is unavailable.
+CAMERA_ENABLE_ATTEMPTS = 201
 
 
 async def _confirm_state(hass: HomeAssistant, entity_id: str, expected: str) -> bool:
@@ -79,12 +81,50 @@ async def _confirm_state(hass: HomeAssistant, entity_id: str, expected: str) -> 
     return False
 
 
-async def _confirm_camera_enabled(hass: HomeAssistant, entity_id: str) -> bool:
-    """Wait for Frigate's enabled MQTT state to reach Home Assistant."""
-    for attempt in range(21):
+def _camera_enabled_topic(hass: HomeAssistant, base: str, prefix: str | None = None) -> str | None:
+    """Return Frigate's ``<prefix>/<camera>/enabled/state`` topic for a camera id."""
+    try:
+        info = frigate_instance(hass, base)
+    except Exception:  # noqa: BLE001 - the HA entity state remains the fallback proof
+        return None
+    prefix = prefix or info.get("prefix")
+    camera = info.get("camera")
+    return f"{prefix}/{camera}/enabled/state" if prefix and camera else None
+
+
+def _fresh_mqtt_value(
+    hass: HomeAssistant, topic: str | None, since: int, bridge: Any = None
+) -> str | None:
+    """Return ``on``/``off`` from a Frigate MQTT message newer than ``since``."""
+    if not topic:
+        return None
+    bridge = bridge or channel_control.get_bridge(hass)
+    sequence = getattr(bridge, "sequence", None)
+    if sequence is None or sequence(topic) <= since:
+        return None
+    return channel_control.normalize(bridge.current(topic))
+
+
+async def _confirm_camera_enabled(
+    hass: HomeAssistant, entity_id: str, *, topic: str | None = None, since: int | None = None
+) -> bool:
+    """Wait for Frigate's enabled state to reach Home Assistant.
+
+    After a Frigate restart the HA Frigate camera stays unavailable until
+    Frigate reports frames again. A fresh Frigate MQTT ``enabled/state`` ON
+    (newer than ``since``) then confirms the camera, and the wait is extended
+    to about 20 seconds while the entity is unavailable.
+    """
+    for attempt in range(CAMERA_ENABLE_ATTEMPTS):
         if _camera_is_enabled(hass, entity_id):
             return True
-        if attempt < 20:
+        if since is not None and _fresh_mqtt_value(hass, topic, since) == "on":
+            return True
+        state = hass.states.get(entity_id)
+        unavailable = state is None or state.state in UNAVAILABLE_STATES
+        if attempt >= 20 and not unavailable:
+            return False
+        if attempt < CAMERA_ENABLE_ATTEMPTS - 1:
             await asyncio.sleep(0.1)
     return False
 
@@ -950,7 +990,9 @@ async def async_status(
     cameras: dict[str, Any] = {}
     for base in bases:
         key = await _existing_camera_record_key(hass, storage, base)
-        record = await storage.async_get_paused(key)
+        # Inactive records are read too, so a manual override is reported as
+        # overridden like privacy_state, not as active.
+        record = await storage.async_get_paused(key, include_inactive=True)
         state = privacy_state(record)
         channels = public_camera_channels(hass, base) if base in discovered else {}
         outcomes = (record or {}).get("channel_outcomes") or {}
@@ -1990,12 +2032,27 @@ async def _async_resume_camera_locked(
     resume_completed: list[str] = []
     reenabled_switches: list[str] = []
     camera_reenabled = False
+    # A switch that was already off before the pause and that someone turned
+    # on during the pause is theirs: resume leaves it on. Only switches still
+    # off now are turned off again if Frigate switches them on as a side effect.
+    preexisting_off = list(paused.get("preexisting_off") or [])
+    preexisting_changed = [
+        target for target in preexisting_off
+        if (state := hass.states.get(target)) is not None and state.state == "on"
+    ]
+    preexisting_guarded = [target for target in preexisting_off if target not in preexisting_changed]
     try:
         if paused.get("camera_toggled") and cam_entity:
             if _camera_is_enabled(hass, cam_entity):
                 camera_reenabled = True
                 resume_completed.append(cam_entity)
             else:
+                enabled_topic = _camera_enabled_topic(hass, base, paused.get("frigate_prefix"))
+                bridge = channel_control.get_bridge(hass)
+                enabled_since = (
+                    bridge.sequence(enabled_topic)
+                    if enabled_topic and hasattr(bridge, "sequence") else None
+                )
                 await hass.services.async_call(
                     "camera",
                     "turn_on",
@@ -2003,7 +2060,9 @@ async def _async_resume_camera_locked(
                     blocking=True,
                     context=context,
                 )
-                camera_turned_on = await _confirm_camera_enabled(hass, cam_entity)
+                camera_turned_on = await _confirm_camera_enabled(
+                    hass, cam_entity, topic=enabled_topic, since=enabled_since
+                )
                 camera_reenabled = camera_turned_on
                 if not camera_turned_on:
                     failed.append(cam_entity)
@@ -2044,9 +2103,9 @@ async def _async_resume_camera_locked(
                 failed.append(entity_id)
         # Frigate may turn on a related switch as a side effect of resuming
         # detection. Preserve the complete pre-pause off baseline as well.
-        if paused.get("preexisting_off"):
+        if preexisting_guarded:
             await asyncio.sleep(0.2)
-        for entity_id in paused.get("preexisting_off") or []:
+        for entity_id in preexisting_guarded:
             state = hass.states.get(entity_id)
             if state is None or state.state in UNAVAILABLE_STATES:
                 failed.append(entity_id)
@@ -2068,7 +2127,7 @@ async def _async_resume_camera_locked(
         # privacy/off state in a shielded task before propagating cancellation.
         restore_switches = [
             target
-            for target in [*expected, *(paused.get("preexisting_off") or [])]
+            for target in [*expected, *preexisting_guarded]
             if (state := hass.states.get(target)) is not None
             and state.state == "on"
         ]
@@ -2183,7 +2242,7 @@ async def _async_resume_camera_locked(
                 period_camera_restore_confirmed=camera_reenabled,
                 period_restore_proof={
                     **{target: "on" for target in expected},
-                    **{target: "off" for target in paused.get("preexisting_off") or []},
+                    **{target: "off" for target in preexisting_guarded},
                     **({cam_entity: actual.get(cam_entity)}
                        if paused.get("camera_toggled") and cam_entity else {}),
                 },
@@ -2194,6 +2253,7 @@ async def _async_resume_camera_locked(
                 reason=None,
                 operation_history=operation_history,
                 channel_resume_outcomes=dict(channel_resume),
+                preexisting_changed_externally=list(preexisting_changed),
                 interruption=None,
             )
         except Exception as err:  # noqa: BLE001 - restore privacy on uncertainty
@@ -2203,7 +2263,7 @@ async def _async_resume_camera_locked(
             )
             restored = await _restore_pause_after_failed_resume(
                 hass,
-                list(dict.fromkeys([*reenabled_switches, *(paused.get("preexisting_off") or [])])),
+                list(dict.fromkeys([*reenabled_switches, *preexisting_guarded])),
                 cam_entity if camera_reenabled else None,
                 context=context,
             )
@@ -2263,7 +2323,7 @@ async def _async_resume_camera_locked(
     # notify. We never clear paused state on uncertainty.
     restored = await _restore_pause_after_failed_resume(
         hass,
-        list(dict.fromkeys([*reenabled_switches, *(paused.get("preexisting_off") or [])])),
+        list(dict.fromkeys([*reenabled_switches, *preexisting_guarded])),
         cam_entity if camera_reenabled else None,
         context=context,
     )

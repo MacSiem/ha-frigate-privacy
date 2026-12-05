@@ -64,10 +64,17 @@ def _load_init():
         pass
 
     class HomeAssistantError(Exception):
+        def __init__(self, *args, translation_domain=None, translation_key=None, **_kwargs):
+            super().__init__(*args)
+            self.translation_domain = translation_domain
+            self.translation_key = translation_key
+
+    class ServiceValidationError(HomeAssistantError):
         pass
 
     exceptions.Unauthorized = Unauthorized
     exceptions.HomeAssistantError = HomeAssistantError
+    exceptions.ServiceValidationError = ServiceValidationError
 
     package = types.ModuleType("fpr_service_auth")
     package.__path__ = [str(PKG)]
@@ -311,8 +318,10 @@ def test_pause_features_and_optional_response_are_sanitized():
         pause = hass.services.handlers[key]
         try:
             await pause(_call("admin", camera="front", stream_type="all", features=["birdseye"]))
-        except HomeAssistantError:
-            pass
+        except init_module.ServiceValidationError as err:
+            # A validation error (HTTP 400, no ERROR log) with a translated message.
+            assert err.translation_domain == const_module.DOMAIN
+            assert err.translation_key == "stream_type_and_features"
         else:
             raise AssertionError("stream_type and features were both accepted")
         assert control_calls == []

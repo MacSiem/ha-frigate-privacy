@@ -470,3 +470,143 @@ def test_binary_sensor_has_no_name_override_and_keeps_unique_id():
     assert '"privacy_active"' in source
     manifest = json.loads((PKG / "manifest.json").read_text())
     assert "mqtt" in manifest["after_dependencies"] and manifest["version"] == const.VERSION
+
+
+def test_restart_with_unavailable_camera_converges_on_fresh_enabled_off_retry():
+    """After a Frigate restart the HA camera can stay unavailable; Frigate's own state proves it off."""
+    async def scenario():
+        hass, storage, broker, bridge = _setup()
+        guard = resilience.FrigateRestartGuard(hass, storage, bridge)
+        await bridge.async_ensure(PREFIX)
+        broker.emit(f"{PREFIX}/front/notifications/state", "ON")
+        await control.async_pause_camera(hass, storage, "front")
+        assert storage.paused["front"]["camera_toggled"] and storage.paused["front"]["phase"] == "paused"
+        delay = resilience.REAPPLY_RETRY_DELAY
+        resilience.REAPPLY_RETRY_DELAY = 0.01
+        try:
+            broker.emit(f"{PREFIX}/available", "offline")
+            await asyncio.gather(*guard._tasks)
+            # Retained from before the restart: not proof of the restarted Frigate.
+            broker.emit(f"{PREFIX}/front/enabled/state", "OFF")
+            hass.states.values["camera.front"].state = "unavailable"
+            broker.emit(f"{PREFIX}/available", "online")
+            await asyncio.gather(*guard._tasks)
+            first = json.loads(json.dumps(storage.paused["front"]))
+            pending_retry = PREFIX in guard._retries
+            # Frigate publishes its restored camera state right after "online".
+            broker.emit(f"{PREFIX}/front/enabled/state", "OFF")
+            for _ in range(20):
+                await asyncio.sleep(0.01)
+                await asyncio.gather(*guard._tasks)
+                if storage.paused["front"]["phase"] == "paused":
+                    break
+        finally:
+            resilience.REAPPLY_RETRY_DELAY = delay
+        retries_left = dict(guard._retries)
+        await guard.async_stop()
+        return first, pending_retry, storage.paused["front"], retries_left
+
+    first, pending_retry, record, retries_left = asyncio.run(scenario())
+    assert first["phase"] == "partial" and first["reapply_outcomes"]["camera.front"] == "unavailable"
+    assert status.privacy_enforced(first) is False and pending_retry is True
+    assert record["phase"] == "paused" and record["reapply_outcomes"]["camera.front"] == "verified"
+    assert not record.get("interrupted_from") and record["last_interruption"]["confirmed"] is True
+    assert status.privacy_enforced(record) is True
+    assert retries_left == {}
+
+
+def test_restart_reapply_retries_are_bounded_and_cancelled_on_stop():
+    async def scenario():
+        hass, storage, broker, bridge = _setup()
+        guard = resilience.FrigateRestartGuard(hass, storage, bridge)
+        await bridge.async_ensure(PREFIX)
+        broker.emit(f"{PREFIX}/front/notifications/state", "ON")
+        await control.async_pause_camera(hass, storage, "front")
+        calls = []
+        original = guard._reapply_record
+
+        async def counted(record, prefix=None):
+            calls.append(prefix)
+            return await original(record, prefix)
+
+        guard._reapply_record = counted
+        delay = resilience.REAPPLY_RETRY_DELAY
+        resilience.REAPPLY_RETRY_DELAY = 0.001
+        try:
+            broker.emit(f"{PREFIX}/available", "offline")
+            await asyncio.gather(*guard._tasks)
+            hass.states.values["camera.front"].state = "unavailable"
+            broker.emit(f"{PREFIX}/available", "online")
+            for _ in range(50):
+                await asyncio.sleep(0.01)
+                await asyncio.gather(*guard._tasks)
+        finally:
+            resilience.REAPPLY_RETRY_DELAY = delay
+        exhausted, attempts = dict(guard._retries), len(calls)
+        # A new failed re-apply arms a retry; stopping the integration cancels it.
+        resilience.REAPPLY_RETRY_DELAY = 60
+        try:
+            await guard.async_reapply(PREFIX, "frigate_restarted")
+            armed = dict(guard._retries)
+            await guard.async_stop()
+        finally:
+            resilience.REAPPLY_RETRY_DELAY = delay
+        return attempts, exhausted, armed, dict(guard._retries), storage.paused["front"]
+
+    attempts, exhausted, armed, after_stop, record = asyncio.run(scenario())
+    assert attempts == 1 + resilience.REAPPLY_RETRY_ATTEMPTS
+    assert exhausted == {} and PREFIX in armed and after_stop == {}
+    assert record["phase"] == "partial" and status.privacy_enforced(record) is False
+
+
+def test_resume_after_frigate_restart_confirms_camera_by_fresh_enabled_on():
+    async def scenario(fresh: bool):
+        hass, storage, broker, bridge = _setup()
+        await bridge.async_ensure(PREFIX)
+        await control.async_pause_camera(hass, storage, "front")
+        # Retained before resume: never accepted as proof that the camera is on.
+        broker.emit(f"{PREFIX}/front/enabled/state", "ON")
+        original = hass.services.async_call
+
+        async def call(domain, service, data, **kwargs):
+            await original(domain, service, data, **kwargs)
+            if (domain, service) == ("camera", "turn_on"):
+                # HA Frigate reports the camera unavailable until Frigate sees frames.
+                hass.states.values["camera.front"].state = "unavailable"
+                if fresh:
+                    asyncio.get_running_loop().call_later(
+                        0.05, broker.emit, f"{PREFIX}/front/enabled/state", "ON")
+
+        hass.services.async_call = call
+        attempts = control.CAMERA_ENABLE_ATTEMPTS
+        control.CAMERA_ENABLE_ATTEMPTS = 25
+        try:
+            return await control.async_resume_camera(hass, storage, "front")
+        finally:
+            control.CAMERA_ENABLE_ATTEMPTS = attempts
+
+    confirmed = asyncio.run(scenario(True))
+    stale = asyncio.run(scenario(False))
+    assert confirmed["resumed"] is True and confirmed["phase"] == "active"
+    assert stale["resumed"] is False and "camera.front" in stale["decision"]["failed"]
+
+
+def test_unknown_channel_keeps_enforced_off_and_status_reports_override():
+    async def scenario():
+        hass, storage, broker, bridge = _setup()
+        await bridge.async_ensure(PREFIX)
+        # Frigate publishes no per-camera notification state at startup.
+        paused = await control.async_pause_camera(hass, storage, "front")
+        during = await control.async_status(hass, storage, ["front"])
+        record = storage.paused["front"]
+        record.update(overridden=True, active=False, phase="active", reason="manual_override")
+        after = await control.async_status(hass, storage, ["front"])
+        return paused, during, after
+
+    paused, during, after = asyncio.run(scenario())
+    front = during["cameras"]["front"]
+    assert paused["phase"] == "paused" and front["state"] == "paused"
+    assert front["channels"]["notifications"]["outcome"] == "unknown"
+    assert front["enforced"] is False
+    assert after["cameras"]["front"]["state"] == "overridden"
+    assert after["cameras"]["front"]["enforced"] is False

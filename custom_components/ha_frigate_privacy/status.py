@@ -17,7 +17,9 @@ DEFAULT_SCOPE = "all"
 
 # Target outcomes that prove the target is in its private state.
 CONFIRMED_OUTCOMES = {"paused", "preexisting_off", "missing"}
-CHANNEL_CONFIRMED = {"paused", "preexisting_off", "unsupported", "unknown"}
+# An unknown channel (no Frigate state seen) may still be running, so it keeps
+# privacy_enforced off. An unsupported channel does not exist on that Frigate.
+CHANNEL_CONFIRMED = {"paused", "preexisting_off", "unsupported"}
 EVENT_SOURCES = {"manual", "schedule", "automation"}
 
 
@@ -36,8 +38,9 @@ def privacy_state(record: dict[str, Any] | None) -> str:
 def privacy_enforced(record: dict[str, Any] | None) -> bool:
     """On only while paused and every target the integration controls is confirmed.
 
-    Unsupported or unknown extra channels are not targets: they are never
-    reported as stopped, but they also cannot be confirmed by this integration.
+    Unsupported or unknown extra channels are never reported as stopped. An
+    unsupported channel does not exist on that Frigate; an unknown channel may
+    still be running, so it keeps enforced off.
     """
     if (privacy_state(record) != "paused" or record.get("interruption")
             or record.get("interrupted_from") or record.get("resume_blocked")):

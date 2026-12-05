@@ -143,18 +143,23 @@ back:
   are not supported. There is no HTTP fallback.
 - A channel counts as stopped only after a fresh state message or switch state
   confirms it. A timeout is reported as `readback_failed` and the pause as
-  partial. Not supported or unknown channels are never reported as stopped.
+  partial. Not supported or unknown channels are never reported as stopped, and
+  an unknown channel keeps `privacy_enforced` off.
 - Channels are switched off before the camera entity; on resume the camera is
   turned on first, then the channels. Resume restores only values this integration
-  changed, and only while they still have the value it set. A channel changed by
-  someone else during the pause is reported as `overridden` and left as it is.
+  changed, and only while they still have the value it set. A channel this
+  integration turned off and that someone turns back on during the pause ends the
+  pause as overridden, like a switch, and is left as it is.
 - Frigate restart (detected through Frigate's MQTT `available` topic, so only with
   MQTT): while Frigate is offline an active pause is reported as partial.
   When Frigate is back online the pause is re-applied (notifications and live
   audio transcription are always re-sent, because Frigate does not keep them
   across its restart) and read back. A Frigate profile change works the same way,
   with reason `profile_changed`. Only a complete readback returns the pause to
-  paused.
+  paused. An incomplete re-apply is retried a few times about 15 seconds apart.
+  While the Home Assistant camera entity is unavailable after a Frigate restart,
+  a camera state published by Frigate after it came back online counts as the
+  readback; resume uses the same evidence to confirm the camera is on again.
 
 ### Channel indicators and preview
 
@@ -194,7 +199,8 @@ its channel evidence: what the pause changed, what resume restored, and the last
 observed state. Larger histories have pages of 50 periods.
 
 A successful restoration requires evidence for every managed target, including
-channels that were already off before the pause. Those channels stay off. Pending,
+channels that were already off before the pause. Those channels stay off, unless
+someone turned one on during the pause: resume then leaves it on. Pending,
 partial, and unconfirmed results remain distinct. A planned deadline is not shown
 as an actual end, and a manual override does not count as a verified restoration.
 
@@ -487,7 +493,7 @@ names using the installation's language and existing registry entries. Existing
 | Entity | Meaning |
 |---|---|
 | `binary_sensor.<camera>_privacy_active` | `on` while a privacy transition record is active, including `pausing`, `paused`, `resuming`, `partial` and `error` |
-| `binary_sensor.<camera>_privacy_enforced` | `on` only while the pause is `paused` and every target the integration controls is confirmed; `off` during a Frigate restart or profile change until the re-apply is read back |
+| `binary_sensor.<camera>_privacy_enforced` | `on` only while the pause is `paused` and every target the integration controls is confirmed; `off` while any channel is unknown, and during a Frigate restart or profile change until the re-apply is read back |
 | `sensor.<camera>_privacy_state` | `active`, `pausing`, `paused`, `partial`, `resuming`, `error` or `overridden` |
 | `select.<camera>_privacy_scope` | Default scope for the privacy switch and timer buttons of this camera (default `all`); kept across restarts. Changing it does not touch the camera. |
 | `switch.<camera>_privacy` | Turn privacy on/off through the same guarded services, with the default scope; a partial or transitional pause is unknown, rather than a false confirmed ON. Turning on without a duration is indefinite. |

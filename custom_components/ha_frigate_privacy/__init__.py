@@ -9,7 +9,7 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
-from homeassistant.exceptions import HomeAssistantError, Unauthorized
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError, Unauthorized
 
 from .const import (
     DATA_CHANNELS,
@@ -187,7 +187,11 @@ def _async_register_services(hass: HomeAssistant) -> None:
         _require_recovery_ready(hass)
         features = call.data.get("features")
         if features and call.data.get("stream_type"):
-            raise HomeAssistantError("Use either stream_type or features, not both")
+            raise ServiceValidationError(
+                "Use either stream_type or features, not both",
+                translation_domain=DOMAIN,
+                translation_key="stream_type_and_features",
+            )
         result = await async_pause_cameras(
             hass,
             hass.data[DOMAIN][DATA_STORAGE],

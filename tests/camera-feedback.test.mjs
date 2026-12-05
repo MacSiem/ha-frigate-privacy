@@ -81,6 +81,17 @@ for(const path of ['ha-frigate-privacy.js','custom_components/ha_frigate_privacy
    assert.doesNotMatch(f.c.shadowRoot.querySelector('[data-camera-countdown="front"]').textContent,/00:00|NaN/);
   }finally{f.close();}
  });
+ test(path+': an indefinite pause states the missing deadline once, in EN and PL',async()=>{
+  const f=await fixture();try{
+   for(const [lang,text] of [['en','No automatic resume deadline'],['pl','Bez terminu automatycznego wznowienia']]){
+    f.c.hass={...f.hass,language:lang};
+    f.c._applyState({...f.state,paused:{front:{...f.state.paused.front,ends_at:null}}});await f.advance(1000);
+    const feedback=f.c.shadowRoot.querySelector('[data-camera-feedback="front"]').textContent;
+    assert.equal(feedback.split(text).length-1,1,lang+': deadline text must appear exactly once');
+    assert.equal(f.c.shadowRoot.querySelector('[data-camera-countdown="front"]').textContent,'');
+   }
+  }finally{f.close();}
+ });
  test(path+': preview expands inline on demand, switches camera and is revoked with authority',async()=>{
   const f=await fixture();try{
    assert.equal(f.created.length,0);let dialogs=0;f.c.addEventListener('hass-more-info',()=>dialogs++);

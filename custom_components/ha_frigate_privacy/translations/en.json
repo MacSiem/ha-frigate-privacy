@@ -249,5 +249,10 @@
       "failed": "Privacy action failed",
       "overridden": "Privacy pause overridden"
     }
+  },
+  "exceptions": {
+    "stream_type_and_features": {
+      "message": "Use either stream_type or features, not both."
+    }
   }
 }

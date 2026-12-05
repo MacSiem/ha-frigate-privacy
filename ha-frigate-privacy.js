@@ -765,7 +765,8 @@ function createCardUi() {
     }
     _countdownText(record) {
       const t=this._cameraStrings();
-      if(record?.ends_at===null)return t.untimed;
+      // The deadline line already says there is no automatic resume deadline.
+      if(record?.ends_at===null)return '';
       const end=typeof record?.ends_at==='string'?Date.parse(record.ends_at):NaN;
       if(!Number.isFinite(end))return t.invalid;
       const minutes=Math.ceil((end-Date.now())/60000);

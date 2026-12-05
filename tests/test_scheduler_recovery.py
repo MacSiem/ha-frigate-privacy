@@ -755,3 +755,75 @@ def test_schedule_windows_use_local_wall_time_across_dst_boundaries():
     assert scheduler_module.schedule_in_window(
         repeated_hour_schedule, second_230
     )
+
+
+def test_recovery_ready_change_refreshes_entities_once():
+    """Buttons do not poll: entities are told when recovery readiness flips."""
+    async def scenario():
+        storage = _Storage({})
+
+        async def recover(_hass, _storage):
+            return {"recovered": [], "held": [], "pending": []}
+
+        scheduler_module.async_recover_transitions = recover
+        scheduler_module.discover_frigate_cameras = lambda _hass: []
+        hass = _OverrideHass({})
+        hass.data = {scheduler_module.DOMAIN: {scheduler_module.DATA_RECOVERY_READY: False}}
+        scheduler = scheduler_module.FrigatePrivacyScheduler(hass, storage)
+        scheduler._async_handle_manual_overrides = lambda: asyncio.sleep(0)
+        scheduler._async_refresh_override_watch = lambda: asyncio.sleep(0)
+        await scheduler.async_tick(datetime.now().astimezone())
+        await scheduler.async_tick(datetime.now().astimezone())
+        return hass
+
+    hass = asyncio.run(scenario())
+    assert hass.data[scheduler_module.DOMAIN][scheduler_module.DATA_RECOVERY_READY] is True
+    refreshes = [event for event in hass.bus.events if event[0] == scheduler_module.EVENT_STATE_CHANGED]
+    assert refreshes == [(scheduler_module.EVENT_STATE_CHANGED, {})]
+
+
+def test_mqtt_channel_turned_back_on_marks_pause_overridden():
+    spec = importlib.util.spec_from_file_location(
+        "fpr_scheduler_recovery.real_failsafe", PKG / "failsafe.py"
+    )
+    real_failsafe = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    spec.loader.exec_module(real_failsafe)
+
+    class _ChannelStorage(_Storage):
+        async def async_mark_overridden(self, camera_id, *, on_switches, on_channels=None):
+            record = await super().async_mark_overridden(camera_id, on_switches=on_switches)
+            self.paused[camera_id]["overridden_channels"] = list(on_channels or [])
+            return record
+
+    async def scenario(channel_state):
+        now = datetime.now(timezone.utc)
+        storage = _ChannelStorage({"front": {
+            "camera_id": "front", "phase": "paused", "active": True, "source": "manual",
+            "switches": ["switch.front_detect"], "frigate_prefix": "frigate",
+            "started_at": (now - timedelta(minutes=10)).isoformat(),
+            "channel_set": {"birdseye": {
+                "via": "mqtt", "entity_id": None, "topic": "frigate/front/birdseye",
+                "set": "off", "previous": "on", "confirmed": True,
+            }},
+        }})
+        hass = _OverrideHass({"switch.front_detect": _State("off")})
+        bridge = types.SimpleNamespace(
+            current=lambda topic: channel_state if topic == "frigate/front/birdseye/state" else None,
+            recently_disturbed=lambda _prefix: False,
+        )
+        hass.data = {scheduler_module.DOMAIN: {"channels": bridge}}
+        await scheduler_module.FrigatePrivacyScheduler(hass, storage)._async_handle_manual_overrides()
+        return hass, storage.paused["front"]
+
+    previous = scheduler_module.decide_manual_override
+    scheduler_module.decide_manual_override = real_failsafe.decide_manual_override
+    try:
+        hass, record = asyncio.run(scenario("ON"))
+        _, unchanged = asyncio.run(scenario("OFF"))
+    finally:
+        scheduler_module.decide_manual_override = previous
+    assert record["overridden"] is True and record["overridden_channels"] == ["birdseye"]
+    assert record["overridden_switches"] == []
+    assert hass.bus.events[0][1] == {"reason": "managed_target_reenabled", "affected_target_count": 1}
+    assert not unchanged.get("overridden") and unchanged["active"] is True

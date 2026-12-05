@@ -10,6 +10,12 @@
 - `pause_camera` accepts a `features` list and can return per-camera results; new read-only `get_status` action; new events, device triggers and logbook entries for paused, resumed, partial, failed and overridden.
 - Fix: the privacy active sensor now uses its translated name and sits on the camera device. Its entity ID is unchanged.
 - Action names and fields are translated (English and Polish). The primary button and status dot follow your theme colors.
+- After a Frigate restart an incomplete re-apply is retried a few times, and Frigate's own camera state confirms the camera is still off while Home Assistant shows it as unavailable. Resume also accepts Frigate's camera state when the camera entity is briefly unavailable.
+- Resume leaves a switch that was already off before the pause on if someone turned it on during the pause.
+- A Frigate channel turned back on by someone during a pause ends the pause as overridden, like a switch.
+- Privacy enforced stays off while any channel is unknown. `get_status` reports an overridden camera as overridden.
+- Camera privacy switches and timer buttons become available after a Home Assistant restart without waiting for another privacy change.
+- Using `stream_type` and `features` together is rejected with a translated validation message. An indefinite pause shows "No automatic resume deadline" once.
 
 ## 6.7.0 (2026-12-04)
 

@@ -215,6 +215,8 @@ class ChannelBridge:
         self._subscriptions: dict[str, list[Callable[[], None]]] = {}
         self._listeners: list[Callable[..., None]] = []
         self._disturbed: dict[str, float] = {}
+        self._seq: dict[str, int] = {}
+        self._index = 0
         self._lock = asyncio.Lock()
 
     @staticmethod
@@ -329,6 +331,8 @@ class ChannelBridge:
             payload = str(payload).strip()
             previous = self._cache.get(topic)
             self._cache[topic] = payload
+            self._index += 1
+            self._seq[topic] = self._index
             remaining = []
             for expected, future in self._waiters.pop(topic, []):
                 if future.done():
@@ -360,6 +364,14 @@ class ChannelBridge:
 
     def current(self, topic: str) -> str | None:
         return self._cache.get(topic)
+
+    def sequence(self, topic: str) -> int:
+        """Arrival order of the latest message on ``topic`` (0 = none seen).
+
+        Comparable across topics: a value above another topic's value means the
+        message arrived later, e.g. after Frigate announced itself online.
+        """
+        return self._seq.get(topic, 0)
 
     def recently_disturbed(self, prefix: str | None, window: float = DISTURBANCE_WINDOW) -> bool:
         """True shortly after Frigate restarted or switched profile."""

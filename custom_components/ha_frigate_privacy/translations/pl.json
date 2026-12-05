@@ -249,5 +249,10 @@
       "failed": "Akcja prywatności nieudana",
       "overridden": "Pauza prywatności zmieniona poza integracją"
     }
+  },
+  "exceptions": {
+    "stream_type_and_features": {
+      "message": "Użyj stream_type albo features, nie obu naraz."
+    }
   }
 }

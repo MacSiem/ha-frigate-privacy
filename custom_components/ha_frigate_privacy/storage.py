@@ -484,8 +484,9 @@ class FrigatePrivacyStorage:
         camera_id: str,
         *,
         on_switches: list[str],
+        on_channels: list[str] | None = None,
     ) -> dict[str, Any] | None:
-        """Record that a pause was overridden manually (switches re-enabled).
+        """Record that a pause was overridden manually (switches or channels re-enabled).
 
         Used for schedule-sourced pauses: the entry is kept so the scheduler
         does not immediately re-apply the window against the user's explicit
@@ -500,6 +501,11 @@ class FrigatePrivacyStorage:
                 return None
             paused["overridden"] = True
             paused["overridden_switches"] = list(on_switches)
+            if on_channels:
+                paused["overridden_channels"] = list(on_channels)
+                outcomes = dict(paused.get("channel_outcomes") or {})
+                outcomes.update({name: "overridden" for name in on_channels})
+                paused["channel_outcomes"] = outcomes
             paused["override_active_schedule_ids"] = list(
                 paused.get("active_schedule_ids")
                 or (

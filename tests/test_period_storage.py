@@ -168,3 +168,15 @@ def test_first_capture_keeps_unchanged_legacy_camera_and_unknowns(storage_module
         await restarted.async_load()
         assert (await restarted.async_get_periods())['periods'] == rows
     asyncio.run(scenario())
+
+
+def test_channel_override_is_recorded_on_the_terminal_record(storage_module):
+    async def scenario():
+        storage = storage_module.FrigatePrivacyStorage(types.SimpleNamespace(state='running'))
+        await storage.async_load()
+        await storage.async_set_paused('front',{**start(),'phase':'paused','channel_outcomes':{'birdseye':'paused','notifications':'paused'}})
+        record = await storage.async_mark_overridden('front',on_switches=[],on_channels=['birdseye'])
+        assert record['overridden'] is True and record['active'] is False
+        assert record['overridden_channels'] == ['birdseye']
+        assert record['channel_outcomes'] == {'birdseye':'overridden','notifications':'paused'}
+    asyncio.run(scenario())
