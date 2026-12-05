@@ -16,8 +16,27 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
-from .const import DOMAIN, EVENT_STATE_CHANGED, FEATURE_SCOPES, STREAM_TYPES
+from . import channels as channel_control
+from .const import (
+    CUSTOM_SCOPE,
+    DOMAIN,
+    EVENT_STATE_CHANGED,
+    EXTRA_CHANNELS,
+    FEATURE_SCOPES,
+    FEATURES,
+    STREAM_TYPES,
+    SWITCH_CHANNELS,
+)
 from .failsafe import decide_resume_exit
+from .status import (
+    context_source,
+    default_scope,
+    fire_public_event,
+    privacy_enforced,
+    privacy_state,
+    record_scope,
+    record_source,
+)
 from .storage import FrigatePrivacyStorage
 from .stream_coverage import stream_coverage
 
@@ -612,6 +631,162 @@ def suffixes_for_stream_type(stream_type: str | None) -> tuple[str, ...]:
     return ALL_SUFFIXES
 
 
+def normalize_features(features: Any) -> list[str] | None:
+    """Return a de-duplicated valid feature list, or None when invalid/empty."""
+    if not isinstance(features, (list, tuple)) or not features:
+        return None
+    clean = list(dict.fromkeys(str(item) for item in features))
+    return clean if all(item in FEATURES for item in clean) else None
+
+
+def frigate_instance(hass: HomeAssistant, base: str) -> dict[str, Any]:
+    """Return the Frigate entry, logical camera name and config for a camera id."""
+    group = _identity_groups(hass).get(base)
+    if group:
+        return channel_control.instance_info(hass, group["entry"], group["logical"])
+    entry_id = None
+    cam = camera_entity_id(hass, base)
+    for entity_id in [cam, *(f"switch.{base}{suffix}" for suffix in DISCOVERY_SUFFIXES)]:
+        entry = er.async_get(hass).async_get(entity_id) if entity_id else None
+        if entry and entry.platform == "frigate" and getattr(entry, "config_entry_id", None):
+            entry_id = entry.config_entry_id
+            break
+    state = hass.states.get(cam) if cam else None
+    logical = state.attributes.get("camera_name") if state is not None else None
+    return channel_control.instance_info(hass, entry_id, logical)
+
+
+def _channel_switch_entity(hass: HomeAssistant, base: str, channel: str) -> str | None:
+    """Return the Frigate HA switch for a description channel when it belongs to base."""
+    group = _identity_groups(hass).get(base)
+    expected_uid = None
+    slug = base
+    if group:
+        anchor = next((group["switches"].get(suffix) for suffix in DISCOVERY_SUFFIXES if group["switches"].get(suffix)), None)
+        slug = camera_base(anchor) if anchor else None
+        expected_uid = f'{group["entry"]}:switch:{group["logical"]}_{channel}'
+    if not slug:
+        return None
+    entity_id = f"switch.{slug}_{channel}"
+    entry = er.async_get(hass).async_get(entity_id)
+    if not entry or entry.platform != "frigate":
+        return None
+    unique_id = getattr(entry, "unique_id", None)
+    if expected_uid and isinstance(unique_id, str) and unique_id != expected_uid:
+        return None
+    return entity_id
+
+
+def camera_channels(hass: HomeAssistant, base: str) -> dict[str, dict[str, Any]]:
+    """Return per-channel capability for one discovered camera."""
+    instance = frigate_instance(hass, base)
+    bridge = channel_control.get_bridge(hass)
+    return {
+        channel: channel_control.channel_capability(
+            hass, instance, channel,
+            _channel_switch_entity(hass, base, channel) if channel in SWITCH_CHANNELS else None,
+            bridge,
+        )
+        for channel in EXTRA_CHANNELS
+    }
+
+
+def public_camera_channels(hass: HomeAssistant, base: str) -> dict[str, dict[str, Any]]:
+    return {name: channel_control.public_capability(spec) for name, spec in camera_channels(hass, base).items()}
+
+
+async def _plan_channels(
+    hass: HomeAssistant,
+    base: str,
+    names: list[str],
+    existing: dict[str, Any] | None = None,
+) -> tuple[dict[str, str], dict[str, dict[str, Any]], dict[str, dict[str, Any]], str | None]:
+    """Decide which extra channels to switch off; unknown values are never touched."""
+    outcomes: dict[str, str] = {}
+    planned: dict[str, dict[str, Any]] = {}
+    capabilities: dict[str, dict[str, Any]] = {}
+    if not names:
+        return outcomes, planned, capabilities, None
+    instance = frigate_instance(hass, base)
+    bridge = channel_control.get_bridge(hass)
+    if bridge is not None and instance.get("prefix"):
+        await bridge.async_ensure(instance["prefix"])
+    specs = camera_channels(hass, base)
+    for name in names:
+        if existing and name in existing:
+            continue
+        spec = specs[name]
+        capabilities[name] = channel_control.public_capability(spec)
+        if spec["status"] != "supported":
+            outcomes[name] = spec["status"]
+        elif spec.get("state") == "off":
+            outcomes[name] = "preexisting_off"
+        elif spec.get("state") != "on":
+            outcomes[name] = "unknown"
+        else:
+            outcomes[name] = "pending"
+            planned[name] = {
+                "via": spec["via"], "entity_id": spec.get("entity_id"),
+                "topic": spec.get("topic"), "set": "off", "previous": "on",
+                "confirmed": False,
+            }
+    return outcomes, planned, capabilities, instance.get("prefix")
+
+
+async def _apply_channels(
+    hass: HomeAssistant,
+    storage: FrigatePrivacyStorage,
+    base: str,
+    channel_set: dict[str, dict[str, Any]],
+    outcomes: dict[str, str],
+    names: list[str],
+    *,
+    context: Any | None,
+) -> None:
+    """Switch planned channels off and persist each read-back outcome."""
+    bridge = channel_control.get_bridge(hass)
+    for name in names:
+        item = channel_set[name]
+        outcome = await channel_control.async_set_channel(hass, item, "off", bridge=bridge, context=context)
+        item["confirmed"] = outcome == "confirmed"
+        outcomes[name] = "paused" if outcome == "confirmed" else outcome
+        await _transition(
+            storage, base, "pausing",
+            channel_set=deepcopy(channel_set), channel_outcomes=dict(outcomes),
+            updated_at=datetime.now(timezone.utc).isoformat(),
+        )
+
+
+async def _restore_channels(
+    hass: HomeAssistant,
+    channel_set: dict[str, Any],
+    *,
+    context: Any | None,
+) -> dict[str, str]:
+    """Restore only values this integration changed and nobody changed since."""
+    bridge = channel_control.get_bridge(hass)
+    outcomes: dict[str, str] = {}
+    for name, item in (channel_set or {}).items():
+        if not isinstance(item, dict):
+            continue
+        current = channel_control.current_value(hass, item, bridge)
+        if current == item.get("previous"):
+            # Back at its pre-pause value: changed by someone else, or never
+            # changed because the pause could not confirm it. Never re-sent.
+            outcomes[name] = "overridden" if item.get("confirmed") else "not_changed"
+        elif current != item.get("set"):
+            outcomes[name] = "unknown"
+        else:
+            outcome = await channel_control.async_set_channel(
+                hass, item, str(item.get("previous")), bridge=bridge, context=context
+            )
+            outcomes[name] = "restored" if outcome == "confirmed" else f"restore_{outcome}"
+    return outcomes
+
+
+CHANNEL_FAILURES = {"readback_failed", "service_failed", "unavailable"}
+
+
 def discover_frigate_cameras(hass: HomeAssistant) -> list[dict[str, Any]]:
     """Discover Frigate cameras from switch.<cam>_detect/_recordings entities."""
     bases: set[str] = set()
@@ -718,7 +893,8 @@ async def _publish_outcome(hass, storage, result):
         values = result.get("results") or []
         successes = sum(bool(item.get("extended") or item.get("paused") or item.get("resumed"))
                         and item.get("phase") not in {"partial", "error"} for item in values)
-        outcome = "confirmed" if result.get("ok") and all(item.get("phase") != "partial" for item in values) else "partial" if successes or any(item.get("phase") == "partial" for item in values) else "error"
+        incomplete = any(item.get("phase") == "partial" or item.get("channel_restore_failed") for item in values)
+        outcome = "confirmed" if result.get("ok") and not incomplete else "partial" if successes or incomplete else "error"
         await recorder(outcome)
         hass.bus.async_fire(EVENT_STATE_CHANGED, {})
     return result
@@ -735,6 +911,7 @@ async def async_pause_cameras(
     schedule_id: str | None = None,
     context: Any | None = None,
     operation_id: str | None = None,
+    features: list[str] | None = None,
 ) -> dict[str, Any]:
     """Pause selected or all discovered Frigate cameras."""
     refs = camera_refs or [item["camera_id"] for item in discover_frigate_cameras(hass)]
@@ -751,6 +928,7 @@ async def async_pause_cameras(
                 schedule_id=schedule_id,
                 context=context,
                 operation_id=_scoped_operation_id(operation_id, ref),
+                features=features,
             )
         )
     ok = bool(results) and all(item["paused"] for item in results)
@@ -759,6 +937,41 @@ async def async_pause_cameras(
         "ok": ok,
         "phase": "paused" if ok else "partial" if results else "error",
     })
+
+
+async def async_status(
+    hass: HomeAssistant,
+    storage: FrigatePrivacyStorage,
+    camera_refs: list[str] | None,
+) -> dict[str, Any]:
+    """Read-only per-camera privacy status for the get_status service."""
+    discovered = [item["camera_id"] for item in discover_frigate_cameras(hass)]
+    bases = list(dict.fromkeys(_resolve_camera_ref(hass, ref) for ref in camera_refs)) if camera_refs else discovered
+    cameras: dict[str, Any] = {}
+    for base in bases:
+        key = await _existing_camera_record_key(hass, storage, base)
+        record = await storage.async_get_paused(key)
+        state = privacy_state(record)
+        channels = public_camera_channels(hass, base) if base in discovered else {}
+        outcomes = (record or {}).get("channel_outcomes") or {}
+        cameras[base] = {
+            "known": base in discovered,
+            "state": state,
+            "enforced": privacy_enforced(record),
+            "scope": record_scope(record) if state != "active" else None,
+            "features": list((record or {}).get("features") or []) or None,
+            "source": record_source(record) if state != "active" else None,
+            "ends_at": (record or {}).get("ends_at") if state != "active" else None,
+            "operation_id": (record or {}).get("operation_id") if state != "active" else None,
+            "reason": (record or {}).get("reason") if state != "active" else None,
+            "default_scope": default_scope(hass, base),
+            "targets": dict((record or {}).get("target_outcomes") or {}) if state != "active" else {},
+            "channels": {
+                name: {**capability, "outcome": outcomes.get(name) if state != "active" else None}
+                for name, capability in channels.items()
+            },
+        }
+    return {"cameras": cameras}
 
 
 async def async_extend_privacy(
@@ -867,11 +1080,17 @@ async def async_pause_camera(
     schedule_id: str | None = None,
     context: Any | None = None,
     operation_id: str | None = None,
+    features: list[str] | None = None,
 ) -> dict[str, Any]:
     """Pause one allowlisted camera and persist truthful transition evidence."""
     base = _resolve_camera_ref(hass, camera_ref)
     if stream_type not in STREAM_TYPES:
         return {"camera_id": base, "paused": False, "phase": "error", "reason": "invalid_stream_type"}
+    if features is not None:
+        features = normalize_features(features)
+        if features is None:
+            return {"camera_id": base, "paused": False, "phase": "error", "reason": "invalid_features"}
+        stream_type = CUSTOM_SCOPE
     if base not in _discovered_camera_ids(hass):
         return {
             "camera_id": base,
@@ -901,6 +1120,7 @@ async def async_pause_camera(
             schedule_id=schedule_id,
             context=context,
             operation_id=operation_id,
+            features=features,
         )
 
 
@@ -915,19 +1135,21 @@ async def _async_pause_camera_locked(
     schedule_id: str | None,
     context: Any | None,
     operation_id: str | None,
+    features: list[str] | None = None,
 ) -> dict[str, Any]:
     """Execute a pause while the camera transition lock is held."""
     record = await _latest_record(storage, base)
     current_generation = int((record or {}).get("generation") or 0)
-    request_fingerprint = _request_fingerprint(
-        {
-            "camera_id": base,
-            "duration_minutes": duration_minutes,
-            "stream_type": stream_type,
-            "source": source,
-            "schedule_id": schedule_id,
-        }
-    )
+    fingerprint_payload = {
+        "camera_id": base,
+        "duration_minutes": duration_minutes,
+        "stream_type": stream_type,
+        "source": source,
+        "schedule_id": schedule_id,
+    }
+    if features:
+        fingerprint_payload["features"] = list(features)
+    request_fingerprint = _request_fingerprint(fingerprint_payload)
     prior_operation = _find_operation(record, operation_id, "pause")
     if prior_operation:
         if prior_operation.get("request_fingerprint") not in {
@@ -1003,7 +1225,18 @@ async def _async_pause_camera_locked(
             "camera_failed": bool(existing.get("camera_failed")),
         }
     cam_entity = camera_entity_id(hass, base)
-    suffixes = suffixes_for_stream_type(stream_type)
+    if features:
+        switch_features = [item for item in features if item in FEATURE_SCOPES and item != "camera"]
+        suffixes = tuple(dict.fromkeys(
+            suffix for item in switch_features for suffix in suffixes_for_stream_type(item)
+        ))
+        want_camera = "camera" in features
+        explicit = True
+    else:
+        switch_features = []
+        suffixes = suffixes_for_stream_type(stream_type)
+        want_camera = stream_type in {"all", "camera"}
+        explicit = stream_type in FEATURE_SCOPES
     switches = _switches_for_base(hass, base, suffixes)
     missing = [
         f"switch.{base}{suffix}"
@@ -1020,6 +1253,15 @@ async def _async_pause_camera_locked(
     if stream_type != "camera" and _identity_groups(hass).get(base):
         available_suffixes = {item["suffix"] for item in switches}
         missing = [f"switch.{base}{suffix}" for suffix in suffixes if ("_audio_detection" if suffix == "_audio" else suffix) not in available_suffixes]
+    if features:
+        available_suffixes = {item["suffix"] for item in switches}
+        missing = [
+            f"switch.{base}_{item}" for item in switch_features
+            if not any(suffix in available_suffixes or ("_audio_detection" if suffix == "_audio" else suffix) in available_suffixes
+                       for suffix in suffixes_for_stream_type(item))
+        ]
+        if want_camera and not cam_entity:
+            missing.append(f"camera.{base}")
     skipped: list[str] = list(missing)
     failed: list[str] = []
     toggled: list[str] = []
@@ -1040,12 +1282,12 @@ async def _async_pause_camera_locked(
             planned_switches.append(entity_id)
 
     camera_planned = bool(
-        stream_type in {"all", "camera"}
+        want_camera
         and cam_entity
         and _is_frigate_entity(hass, cam_entity)
         and _camera_is_enabled(hass, cam_entity)
     )
-    if stream_type in {"all", "camera"} and cam_entity:
+    if want_camera and cam_entity:
         camera_state = hass.states.get(cam_entity)
         if camera_state is None or camera_state.state in UNAVAILABLE_STATES:
             unavailable.append(cam_entity)
@@ -1058,8 +1300,16 @@ async def _async_pause_camera_locked(
     }
     if camera_planned and cam_entity:
         target_outcomes[cam_entity] = "pending"
-    elif stream_type == "camera" and cam_entity and cam_entity not in unavailable:
+    elif explicit and want_camera and cam_entity and cam_entity not in unavailable:
         target_outcomes[cam_entity] = "preexisting_off"
+
+    channel_names = list(EXTRA_CHANNELS) if stream_type == "all" else [
+        item for item in (features or []) if item in EXTRA_CHANNELS
+    ]
+    channel_outcomes, channel_set, channel_capabilities, frigate_prefix = await _plan_channels(
+        hass, base, channel_names
+    )
+    initiator = "schedule" if source == "schedule" else context_source(context)
 
     target_identities = _target_identities(hass, [*planned_switches, *preexisting_off, *([cam_entity] if cam_entity else [])])
     now = datetime.now(timezone.utc)
@@ -1103,8 +1353,14 @@ async def _async_pause_camera_locked(
             "operation_history": operation_history,
             "request_user_id": getattr(context, "user_id", None),
             "stream_type": stream_type,
+            "features": list(features) if features else None,
             "source": source,
+            "initiator": initiator,
             "schedule_id": schedule_id,
+            "frigate_prefix": frigate_prefix,
+            "channel_capabilities": channel_capabilities,
+            "channel_outcomes": dict(channel_outcomes),
+            "channel_set": deepcopy(channel_set),
             "target_identities": target_identities,
             "planned_switches": planned_switches,
             "switches": [],
@@ -1154,6 +1410,10 @@ async def _async_pause_camera_locked(
             updated_at=datetime.now(timezone.utc).isoformat(),
         )
 
+    # Channels first, camera last: Frigate drops per-camera commands for a
+    # camera that is already disabled.
+    await _apply_channels(hass, storage, base, channel_set, channel_outcomes, list(channel_set), context=context)
+
     if camera_planned and cam_entity:
         try:
             await hass.services.async_call(
@@ -1185,7 +1445,9 @@ async def _async_pause_camera_locked(
             updated_at=datetime.now(timezone.utc).isoformat(),
         )
 
-    phase = "partial" if failed or unavailable or camera_failed or (stream_type in FEATURE_SCOPES and missing) else "paused"
+    channel_failed = any(value in CHANNEL_FAILURES for value in channel_outcomes.values())
+    channel_unconfirmed = explicit and any(value in {"unsupported", "unknown"} for value in channel_outcomes.values())
+    phase = "partial" if failed or unavailable or camera_failed or (explicit and missing) or channel_failed or channel_unconfirmed else "paused"
     paused = phase == "paused"
     observed_at = datetime.now(timezone.utc).isoformat()
     observed_targets = list(
@@ -1211,6 +1473,8 @@ async def _async_pause_camera_locked(
         "failed": failed,
         "camera_toggled": camera_toggled,
         "camera_failed": camera_failed,
+        "target_outcomes": dict(target_outcomes),
+        "channel_outcomes": dict(channel_outcomes),
     }
     operation_history = _upsert_operation(
         operation_history,
@@ -1236,8 +1500,18 @@ async def _async_pause_camera_locked(
         last_verified_state=phase,
         last_verified_actual_state=_actual_state_snapshot(hass, observed_targets),
         operation_history=operation_history,
+        channel_outcomes=dict(channel_outcomes),
+        channel_set=deepcopy(channel_set),
     )
     hass.bus.async_fire(EVENT_STATE_CHANGED, {"camera_id": base})
+    confirmed_any = bool(toggled or camera_toggled or "paused" in channel_outcomes.values())
+    planned_any = bool(planned_switches or camera_planned or channel_set)
+    kind = "paused" if paused else "failed" if planned_any and not confirmed_any else "partial"
+    fire_public_event(
+        hass, kind, base, await _latest_record(storage, base),
+        phase=phase, operation_id=operation_id,
+        reason=None if paused else "pause_incomplete",
+    )
     return result
 
 
@@ -1289,11 +1563,23 @@ async def _async_extend_schedule_pause_locked(
     if camera_planned and cam_entity:
         outcomes[cam_entity] = "pending"
 
+    channel_set = deepcopy(existing.get("channel_set") or {})
+    channel_outcomes = dict(existing.get("channel_outcomes") or {})
+    new_outcomes, new_set, new_capabilities, frigate_prefix = await _plan_channels(
+        hass, base, list(EXTRA_CHANNELS), channel_set
+    )
+    channel_outcomes.update(new_outcomes)
+    channel_set.update(new_set)
+
     source = existing.get("source") or "manual"
     await _transition(
         storage,
         base,
         "pausing",
+        channel_set=deepcopy(channel_set),
+        channel_outcomes=dict(channel_outcomes),
+        channel_capabilities={**(existing.get("channel_capabilities") or {}), **new_capabilities},
+        frigate_prefix=existing.get("frigate_prefix") or frigate_prefix,
         source=source,
         schedule_id=coverage[0],
         active_schedule_ids=coverage,
@@ -1342,6 +1628,8 @@ async def _async_extend_schedule_pause_locked(
             updated_at=datetime.now(timezone.utc).isoformat(),
         )
 
+    await _apply_channels(hass, storage, base, channel_set, channel_outcomes, list(new_set), context=context)
+
     if camera_planned and cam_entity:
         try:
             await hass.services.async_call(
@@ -1365,7 +1653,8 @@ async def _async_extend_schedule_pause_locked(
             failed.append(cam_entity)
             outcomes[cam_entity] = "service_failed"
 
-    phase = "partial" if failed or unavailable else "paused"
+    channel_failed = any(value in CHANNEL_FAILURES for value in channel_outcomes.values())
+    phase = "partial" if failed or unavailable or channel_failed else "paused"
     observed_at = datetime.now(timezone.utc).isoformat()
     targets = [
         *list(dict.fromkeys(toggled)),
@@ -1384,8 +1673,15 @@ async def _async_extend_schedule_pause_locked(
         last_verified_actual_state=_actual_state_snapshot(hass, targets),
         observed_at=observed_at,
         updated_at=observed_at,
+        channel_set=deepcopy(channel_set),
+        channel_outcomes=dict(channel_outcomes),
     )
     hass.bus.async_fire(EVENT_STATE_CHANGED, {"camera_id": base})
+    fire_public_event(
+        hass, "paused" if phase == "paused" else "partial", base,
+        await _latest_record(storage, base), phase=phase, source="schedule",
+        reason=None if phase == "paused" else "pause_incomplete",
+    )
     return {
         "camera_id": base,
         "camera_entity_id": cam_entity,
@@ -1399,6 +1695,8 @@ async def _async_extend_schedule_pause_locked(
         "failed": list(dict.fromkeys(failed)),
         "camera_toggled": camera_toggled,
         "camera_failed": cam_entity in failed if cam_entity else False,
+        "target_outcomes": dict(outcomes),
+        "channel_outcomes": dict(channel_outcomes),
     }
 
 
@@ -1571,6 +1869,7 @@ async def _async_resume_camera_locked(
             },
         }
 
+    event_source = _resume_source(authority, context, paused)
     expected_raw = paused.get("switches") or []
     cam_entity = paused.get("camera_entity_id") or camera_entity_id(hass, base)
     if not _persisted_targets_are_valid(
@@ -1595,6 +1894,8 @@ async def _async_resume_camera_locked(
             unavailable=[],
         )
         hass.bus.async_fire(EVENT_STATE_CHANGED, {"camera_id": base})
+        fire_public_event(hass, "failed", base, paused, phase="error",
+                          source=event_source, reason=decision["reason"])
         return _resume_result(base, False, decision, automatic, phase="error")
     generation = (
         current_generation if recovery_continuation else current_generation + 1
@@ -1679,6 +1980,7 @@ async def _async_resume_camera_locked(
             base,
             paused,
             preflight,
+            source=event_source,
             evidence={"operation_history": operation_history},
         )
         return result
@@ -1815,6 +2117,7 @@ async def _async_resume_camera_locked(
                 base,
                 paused,
                 cancellation_decision,
+                source=event_source,
                 evidence={
                     "resume_target_outcomes": restored["outcomes"],
                     "fail_safe_failed": restored["failed"],
@@ -1828,6 +2131,13 @@ async def _async_resume_camera_locked(
     except Exception as err:  # noqa: BLE001 - fail-safe branch
         failed.append(entity_id if "entity_id" in locals() else cam_entity or base)
         _LOGGER.warning("Resume target failed (%s)", type(err).__name__)
+
+    # Order: camera, Frigate switches, then extra channels. A channel that stays
+    # off is privacy-safe, so it is reported instead of re-pausing the camera.
+    channel_resume: dict[str, str] = {}
+    if not failed and paused.get("channel_set"):
+        channel_resume = await _restore_channels(hass, paused.get("channel_set"), context=context)
+    channel_restore_failed = any(value.startswith("restore_") for value in channel_resume.values())
 
     decision = decide_resume_exit(
         attempted=expected,
@@ -1850,6 +2160,9 @@ async def _async_resume_camera_locked(
             phase="active",
             operation_id=operation_id,
         )
+        result["channel_outcomes"] = dict(channel_resume)
+        if channel_restore_failed:
+            result["channel_restore_failed"] = True
         operation_history = _upsert_operation(
             operation_history,
             operation_id=operation_id,
@@ -1880,6 +2193,8 @@ async def _async_resume_camera_locked(
                 resume_blocked=False,
                 reason=None,
                 operation_history=operation_history,
+                channel_resume_outcomes=dict(channel_resume),
+                interruption=None,
             )
         except Exception as err:  # noqa: BLE001 - restore privacy on uncertainty
             _LOGGER.error(
@@ -1906,6 +2221,7 @@ async def _async_resume_camera_locked(
                 base,
                 paused,
                 persistence_decision,
+                source=event_source,
                 evidence={
                     "resume_target_outcomes": restored["outcomes"],
                     "last_verified_actual_state": restored["actual"],
@@ -1935,6 +2251,11 @@ async def _async_resume_camera_locked(
             )
             return result
         hass.bus.async_fire(EVENT_STATE_CHANGED, {"camera_id": base})
+        fire_public_event(
+            hass, "resumed", base, await _latest_record(storage, base),
+            phase="active", source=event_source, operation_id=operation_id,
+            reason="channel_restore_incomplete" if channel_restore_failed else None,
+        )
         return result
 
     # Explicit fail-safe: if a resume call fails after any successful turn_on,
@@ -1967,6 +2288,7 @@ async def _async_resume_camera_locked(
         base,
         paused,
         decision,
+        source=event_source,
         evidence={
             "resume_target_outcomes": restored["outcomes"],
             "fail_safe_failed": restored["failed"],
@@ -2416,6 +2738,7 @@ async def _hold_fail_safe(
     decision: dict[str, Any],
     *,
     evidence: dict[str, Any] | None = None,
+    source: str | None = None,
 ) -> None:
     try:
         await storage.async_mark_resume_blocked(
@@ -2430,6 +2753,8 @@ async def _hold_fail_safe(
         _LOGGER.error("Could not persist fail-safe evidence (%s)", type(err).__name__)
     await _notify_resume_failed(hass, paused, decision)
     hass.bus.async_fire(EVENT_STATE_CHANGED, {"camera_id": camera_id})
+    fire_public_event(hass, "failed", camera_id, paused, phase="error",
+                      source=source, reason=str(decision.get("reason")))
 
 
 async def _notify_resume_failed(
@@ -2460,6 +2785,15 @@ async def _notify_resume_failed(
         _LOGGER.warning(
             "Could not create fail-safe notification (%s)", type(err).__name__
         )
+
+
+def _resume_source(authority: ResumeAuthority, context: Any | None, record: dict[str, Any] | None) -> str:
+    """Who ended privacy: the schedule, the calling user/automation, or the pause owner."""
+    if authority is ResumeAuthority.SCHEDULE:
+        return "schedule"
+    if authority is ResumeAuthority.ADMIN:
+        return context_source(context)
+    return record_source(record)
 
 
 def _resume_result(

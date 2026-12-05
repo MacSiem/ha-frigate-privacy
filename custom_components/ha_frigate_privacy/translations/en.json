@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Frigate Privacy",
-        "description": "Registers the Frigate Privacy integration. Schedules and paused-camera state are stored server-side, and the bundled Lovelace card is loaded automatically. go2rtc may still transmit video and audio during a Frigate pause, including on existing connections."
+        "description": "Registers the Frigate Privacy integration. Schedules and paused-camera state are stored server-side, and the bundled Lovelace card is loaded automatically. A pause stops only the Frigate functions it confirms. The go2rtc restream (RTSP/WebRTC) and the camera's own stream or app may still send video and audio, including to clients that are already connected; Frigate cannot stop them."
       }
     },
     "abort": {
@@ -14,6 +14,9 @@
     "binary_sensor": {
       "privacy_active": {
         "name": "Privacy active"
+      },
+      "privacy_enforced": {
+        "name": "Privacy enforced"
       }
     },
     "switch": {
@@ -42,6 +45,36 @@
           "confirmed": "Confirmed",
           "partial": "Partial",
           "error": "Error"
+        }
+      },
+      "privacy_state": {
+        "name": "Privacy state",
+        "state": {
+          "active": "Not paused",
+          "pausing": "Pausing",
+          "paused": "Paused",
+          "partial": "Partial",
+          "resuming": "Resuming",
+          "error": "Error",
+          "overridden": "Overridden"
+        }
+      }
+    },
+    "select": {
+      "privacy_scope": {
+        "name": "Privacy scope",
+        "state": {
+          "all": "All supported functions",
+          "main": "Recording (main stream)",
+          "sub": "Detection (sub stream)",
+          "recordings": "Recordings",
+          "snapshots": "Snapshots",
+          "detect": "Detection",
+          "motion": "Motion",
+          "audio_detection": "Audio detection",
+          "review_alerts": "Review alerts",
+          "review_detections": "Review detections",
+          "camera": "HA camera entity (live view)"
         }
       }
     }
@@ -72,6 +105,149 @@
         "off": "Off",
         "home_assistant": "Notifications in Home Assistant"
       }
+    },
+    "stream_type": {
+      "options": {
+        "all": "All supported functions",
+        "main": "Recording (main stream)",
+        "sub": "Detection (sub stream)",
+        "recordings": "Recordings",
+        "snapshots": "Snapshots",
+        "detect": "Detection",
+        "motion": "Motion",
+        "audio_detection": "Audio detection",
+        "review_alerts": "Review alerts",
+        "review_detections": "Review detections",
+        "camera": "HA camera entity (live view)"
+      }
+    },
+    "features": {
+      "options": {
+        "recordings": "Recordings",
+        "snapshots": "Snapshots",
+        "detect": "Detection",
+        "motion": "Motion",
+        "audio_detection": "Audio detection",
+        "review_alerts": "Review alerts",
+        "review_detections": "Review detections",
+        "camera": "HA camera entity (live view)",
+        "object_descriptions": "Object descriptions (GenAI)",
+        "review_descriptions": "Review descriptions (GenAI)",
+        "birdseye": "Birdseye",
+        "notifications": "Frigate notifications",
+        "audio_transcription": "Live audio transcription"
+      }
+    }
+  },
+  "services": {
+    "pause_camera": {
+      "name": "Pause camera",
+      "description": "Pause the chosen Frigate functions for one camera, a list of cameras, or all discovered Frigate cameras when no camera is given. Only confirmed results are reported as paused. Optionally returns per-camera, per-target results.",
+      "fields": {
+        "camera": {
+          "name": "Camera",
+          "description": "Camera entity ID, Frigate camera ID, or a list of IDs."
+        },
+        "camera_entity_id": {
+          "name": "Camera entity ID",
+          "description": "Alias for camera. Kept for automations that prefer explicit naming."
+        },
+        "cameras": {
+          "name": "Cameras",
+          "description": "List of Frigate camera IDs or camera entity IDs."
+        },
+        "duration_minutes": {
+          "name": "Duration",
+          "description": "Optional duration in minutes before the server tries to resume."
+        },
+        "stream_type": {
+          "name": "Scope",
+          "description": "Which group of Frigate functions to pause. Defaults to all. Do not combine with features."
+        },
+        "features": {
+          "name": "Features",
+          "description": "Explicit list of Frigate functions to pause, as an alternative to scope."
+        },
+        "operation_id": {
+          "name": "Operation ID",
+          "description": "Optional idempotency key for safe retries (maximum 128 characters)."
+        }
+      }
+    },
+    "resume_camera": {
+      "name": "Resume camera",
+      "description": "Resume one camera, a list of cameras, or all paused cameras. Only values this integration changed, and only while they still match what it set, are restored. If a target cannot be restored, the camera stays paused and a notification is created.",
+      "fields": {
+        "camera": {
+          "name": "Camera",
+          "description": "Camera entity ID, Frigate camera ID, or a list of IDs."
+        },
+        "camera_entity_id": {
+          "name": "Camera entity ID",
+          "description": "Alias for camera. Kept for automations that prefer explicit naming."
+        },
+        "cameras": {
+          "name": "Cameras",
+          "description": "List of Frigate camera IDs or camera entity IDs."
+        },
+        "operation_id": {
+          "name": "Operation ID",
+          "description": "Optional idempotency key for safe retries (maximum 128 characters)."
+        }
+      }
+    },
+    "extend_privacy": {
+      "name": "Extend privacy",
+      "description": "Add minutes to an existing finite manual privacy deadline, preserving its original scope and restoration snapshot.",
+      "fields": {
+        "camera": {
+          "name": "Camera",
+          "description": "Camera entity ID, Frigate camera ID, or a list of IDs."
+        },
+        "camera_entity_id": {
+          "name": "Camera entity ID",
+          "description": "Alias for camera. Kept for automations that prefer explicit naming."
+        },
+        "cameras": {
+          "name": "Cameras",
+          "description": "List of Frigate camera IDs or camera entity IDs."
+        },
+        "duration_minutes": {
+          "name": "Additional minutes",
+          "description": "Minutes to add to the current deadline."
+        },
+        "operation_id": {
+          "name": "Operation ID",
+          "description": "Optional idempotency key for safe retries (maximum 128 characters)."
+        }
+      }
+    },
+    "get_status": {
+      "name": "Get status",
+      "description": "Return the privacy state, scope, per-target results and per-channel capability for each camera. Changes nothing.",
+      "fields": {
+        "camera": {
+          "name": "Camera",
+          "description": "Camera entity ID, Frigate camera ID, or a list of IDs."
+        },
+        "camera_entity_id": {
+          "name": "Camera entity ID",
+          "description": "Alias for camera. Kept for automations that prefer explicit naming."
+        },
+        "cameras": {
+          "name": "Cameras",
+          "description": "List of Frigate camera IDs or camera entity IDs."
+        }
+      }
+    }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "paused": "Privacy pause confirmed",
+      "resumed": "Privacy pause ended",
+      "partial": "Privacy pause incomplete",
+      "failed": "Privacy action failed",
+      "overridden": "Privacy pause overridden"
     }
   }
 }

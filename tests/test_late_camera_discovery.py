@@ -37,6 +37,8 @@ def _load():
     core.HomeAssistant = object
     helpers = types.ModuleType("homeassistant.helpers")
     helpers.__path__ = []  # mark as package so submodule imports resolve
+    entity_h = types.ModuleType("homeassistant.helpers.entity")
+    entity_h.Entity = type("Entity", (), {})
     ep = types.ModuleType("homeassistant.helpers.entity_platform")
     ep.AddEntitiesCallback = object
     storage_h = types.ModuleType("homeassistant.helpers.storage")
@@ -62,6 +64,7 @@ def _load():
         "homeassistant.const": const,
         "homeassistant.core": core,
         "homeassistant.helpers": helpers,
+        "homeassistant.helpers.entity": entity_h,
         "homeassistant.helpers.entity_platform": ep,
         "homeassistant.helpers.entity_registry": registry_h,
         "homeassistant.helpers.storage": storage_h,
@@ -71,7 +74,7 @@ def _load():
     pkg = types.ModuleType("fp")
     pkg.__path__ = [str(PKG)]
     sys.modules["fp"] = pkg
-    for name in ("const", "control", "storage", "failsafe"):
+    for name in ("const", "status", "channels", "stream_coverage", "storage", "failsafe", "control", "entity"):
         spec = importlib.util.spec_from_file_location(f"fp.{name}", PKG / f"{name}.py")
         mod = importlib.util.module_from_spec(spec)
         sys.modules[f"fp.{name}"] = mod
@@ -84,6 +87,7 @@ def _load():
 
 
 binary_sensor = _load()
+CONST = sys.modules["fp.const"]
 
 
 class _States:
@@ -145,11 +149,11 @@ class LateCameraDiscoveryTest(unittest.TestCase):
             hass.states = _States()
             hass.entity_registry = _Registry()
             hass.bus = _Bus()
-            hass.data = {binary_sensor.DOMAIN: {}}
+            hass.data = {CONST.DOMAIN: {}}
             # one camera exists at setup
             hass.states.add("switch.front_door_detect")
             hass.states.add("switch.front_door_recordings")
-            hass.data[binary_sensor.DOMAIN][binary_sensor.DATA_STORAGE] = _Storage()
+            hass.data[CONST.DOMAIN][CONST.DATA_STORAGE] = _Storage()
 
             added = []
 
@@ -176,7 +180,7 @@ class LateCameraDiscoveryTest(unittest.TestCase):
                 "entity_id": "switch.kitchen_light",
                 "new_state": object(),
             })
-            return first, [e._camera_id for e in added]
+            return first, [e._camera_id for e in added if e._attr_translation_key == "privacy_active"]
 
         first, all_ids = asyncio.run(scenario())
         self.assertIn("front_door", first)

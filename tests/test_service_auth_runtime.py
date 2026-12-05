@@ -46,12 +46,15 @@ def _load_init():
     ha_const = sys.modules.setdefault(
         "homeassistant.const", types.ModuleType("homeassistant.const")
     )
-    ha_const.Platform = types.SimpleNamespace(BINARY_SENSOR="binary_sensor", SWITCH="switch", BUTTON="button", SENSOR="sensor")
+    ha_const.Platform = types.SimpleNamespace(BINARY_SENSOR="binary_sensor", SWITCH="switch", BUTTON="button", SENSOR="sensor", SELECT="select")
     core = sys.modules.setdefault(
         "homeassistant.core", types.ModuleType("homeassistant.core")
     )
     core.HomeAssistant = getattr(core, "HomeAssistant", object)
     core.ServiceCall = getattr(core, "ServiceCall", object)
+    core.SupportsResponse = getattr(
+        core, "SupportsResponse", types.SimpleNamespace(NONE="none", OPTIONAL="optional", ONLY="only")
+    )
     exceptions = sys.modules.setdefault(
         "homeassistant.exceptions",
         types.ModuleType("homeassistant.exceptions"),
@@ -83,6 +86,16 @@ def _load_init():
 
     async def pause(*args, **kwargs):
         calls.append(("pause", args, kwargs))
+        return {"ok": False, "phase": "partial", "results": [{
+            "camera_id": "front", "phase": "partial", "paused": False, "reason": "channel_unsupported",
+            "operation_id": "op", "target_outcomes": {"switch.front_detect": "paused"},
+            "channel_outcomes": {"birdseye": "unsupported"}, "camera_entity_id": "camera.front",
+            "restore_snapshot": {"private": True},
+        }]}
+
+    async def status(*args, **kwargs):
+        calls.append(("status", args, kwargs))
+        return {"cameras": {"front": {"state": "active"}}}
 
     async def resume(*args, **kwargs):
         calls.append(("resume", args, kwargs))
@@ -93,6 +106,7 @@ def _load_init():
     control.async_extend_privacy = extend
     control.async_pause_cameras = pause
     control.async_resume_cameras = resume
+    control.async_status = status
     sys.modules["fpr_service_auth.control"] = control
 
     scheduler = types.ModuleType("fpr_service_auth.scheduler")
@@ -134,9 +148,11 @@ init_module, const_module, control_calls, Unauthorized, HomeAssistantError = (
 class _Services:
     def __init__(self):
         self.handlers = {}
+        self.options = {}
 
-    def async_register(self, domain, service, handler, **_kwargs):
+    def async_register(self, domain, service, handler, **kwargs):
         self.handlers[(domain, service)] = handler
+        self.options[(domain, service)] = kwargs
 
 
 class _Auth:
@@ -282,4 +298,57 @@ def test_extend_service_accepts_only_configured_running_system_context():
             pass
         else:
             raise AssertionError('stopped script accepted')
+    asyncio.run(scenario())
+
+
+def test_pause_features_and_optional_response_are_sanitized():
+    async def scenario():
+        control_calls.clear()
+        hass = _Hass(ready=True, users={"admin": types.SimpleNamespace(is_admin=True)})
+        init_module._async_register_services(hass)
+        key = (const_module.DOMAIN, const_module.SERVICE_PAUSE_CAMERA)
+        assert hass.services.options[key]["supports_response"] == init_module.SupportsResponse.OPTIONAL
+        pause = hass.services.handlers[key]
+        try:
+            await pause(_call("admin", camera="front", stream_type="all", features=["birdseye"]))
+        except HomeAssistantError:
+            pass
+        else:
+            raise AssertionError("stream_type and features were both accepted")
+        assert control_calls == []
+        call = _call("admin", camera="front", features=["birdseye", "detect"])
+        call.return_response = True
+        response = await pause(call)
+        kwargs = control_calls[-1][2]
+        assert kwargs["features"] == ["birdseye", "detect"] and kwargs["stream_type"] == "all"
+        assert response["ok"] is False and response["phase"] == "partial"
+        item = response["results"][0]
+        assert item["targets"] == {"switch.front_detect": "paused"}
+        assert item["channels"] == {"birdseye": "unsupported"}
+        assert "restore_snapshot" not in item and "camera_entity_id" not in item
+        no_response = await pause(_call("admin", camera="front"))
+        assert no_response is None
+        assert "features" not in control_calls[-1][2]
+    asyncio.run(scenario())
+
+
+def test_get_status_is_response_only_and_admin_guarded():
+    async def scenario():
+        control_calls.clear()
+        hass = _Hass(ready=False, users={"admin": types.SimpleNamespace(is_admin=True), "member": types.SimpleNamespace(is_admin=False)})
+        init_module._async_register_services(hass)
+        key = (const_module.DOMAIN, const_module.SERVICE_GET_STATUS)
+        assert hass.services.options[key]["supports_response"] == init_module.SupportsResponse.ONLY
+        handler = hass.services.handlers[key]
+        for user in ("member", None):
+            try:
+                await handler(_call(user, camera="front"))
+            except Unauthorized:
+                pass
+            else:
+                raise AssertionError("status guard bypassed")
+        assert control_calls == []
+        result = await handler(_call("admin", cameras=["front"]))
+        assert result == {"cameras": {"front": {"state": "active"}}}
+        assert control_calls[-1][0] == "status" and control_calls[-1][1][2] == ["front"]
     asyncio.run(scenario())

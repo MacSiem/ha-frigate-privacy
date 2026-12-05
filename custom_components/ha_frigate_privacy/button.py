@@ -18,4 +18,4 @@ class FrigatePrivacyTimerButton(FrigatePrivacyEntity, ButtonEntity):
         self._minutes = minutes
 
     async def async_press(self):
-        await self._call(SERVICE_PAUSE_CAMERA, duration_minutes=self._minutes)
+        await self._call(SERVICE_PAUSE_CAMERA, duration_minutes=self._minutes, **self._scope_data())

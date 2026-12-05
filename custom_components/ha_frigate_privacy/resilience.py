@@ -1,0 +1,190 @@
+"""Keep an active pause honest across Frigate restarts and profile changes.
+
+Frigate does not persist runtime notifications or live audio transcription
+across its own restart, and a Frigate restart or profile switch can re-enable
+the camera or its features. While Frigate is unavailable the pause is reported
+as partial. When Frigate is back online (or after a profile change) the pause
+is re-applied and read back; only a complete readback returns it to paused.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import datetime, timezone
+from typing import Any
+
+from .channels import async_set_channel, current_value, get_bridge
+from .const import EVENT_STATE_CHANGED, NON_PERSISTENT_CHANNELS
+from .control import (
+    UNAVAILABLE_STATES,
+    _camera_is_enabled,
+    _camera_lock,
+    _confirm_camera_disabled,
+    _confirm_state,
+    _transition,
+    frigate_instance,
+)
+from .status import fire_public_event
+
+_LOGGER = logging.getLogger(__name__)
+
+INTERRUPTIBLE_PHASES = {"paused", "partial"}
+
+
+class FrigateRestartGuard:
+    """React to ``<prefix>/available`` and ``<prefix>/profile/state`` changes."""
+
+    def __init__(self, hass: Any, storage: Any, bridge: Any) -> None:
+        self.hass = hass
+        self.storage = storage
+        self.bridge = bridge
+        self._tasks: set[asyncio.Task] = set()
+        self._remove = bridge.add_listener(self._on_message)
+
+    def _on_message(self, prefix: str, kind: str, value: str, previous: str | None, first: bool) -> None:
+        coro = None
+        if kind == "available":
+            if first:
+                # Startup: finish a re-apply that an HA restart interrupted.
+                if value == "online":
+                    coro = self.async_reapply(prefix, "frigate_restarted", only_interrupted=True)
+            elif value != previous:
+                coro = (self.async_reapply(prefix, "frigate_restarted") if value == "online"
+                        else self.async_interrupt(prefix, "frigate_unavailable"))
+        elif kind == "profile" and not first and value != previous:
+            coro = self._async_profile_changed(prefix)
+        if coro is None:
+            return
+        task = asyncio.ensure_future(coro)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _async_profile_changed(self, prefix: str) -> None:
+        await self.async_interrupt(prefix, "profile_changed")
+        await self.async_reapply(prefix, "profile_changed")
+
+    async def _records(self, prefix: str) -> list[str]:
+        records = await self.storage.async_get_paused(None) or {}
+        matches = []
+        for camera_id, record in records.items():
+            if (record.get("phase") or "paused") not in INTERRUPTIBLE_PHASES or record.get("resume_blocked"):
+                continue
+            record_prefix = record.get("frigate_prefix") or frigate_instance(self.hass, camera_id).get("prefix")
+            if record_prefix == prefix:
+                matches.append(camera_id)
+        return matches
+
+    async def async_interrupt(self, prefix: str, reason: str) -> list[str]:
+        """Report every active pause of this Frigate instance as partial."""
+        interrupted = []
+        for camera_id in await self._records(prefix):
+            async with _camera_lock(self.storage, camera_id):
+                record = await self.storage.async_get_paused(camera_id)
+                if not record or (record.get("phase") or "paused") not in INTERRUPTIBLE_PHASES:
+                    continue
+                now = datetime.now(timezone.utc).isoformat()
+                updated = await _transition(
+                    self.storage, camera_id, "partial",
+                    reason=reason, interruption=reason, interrupted_at=now,
+                    interrupted_from=record.get("interrupted_from") or record.get("phase") or "paused",
+                    reason_before_interruption=(record.get("reason_before_interruption")
+                                                if record.get("interrupted_from") else record.get("reason")),
+                    updated_at=now,
+                )
+            self.hass.bus.async_fire(EVENT_STATE_CHANGED, {"camera_id": camera_id})
+            fire_public_event(self.hass, "partial", camera_id, updated or record, phase="partial", reason=reason)
+            interrupted.append(camera_id)
+        return interrupted
+
+    async def async_reapply(self, prefix: str, reason: str, *, only_interrupted: bool = False) -> dict[str, str]:
+        """Re-apply and read back every target of active pauses on this instance."""
+        phases: dict[str, str] = {}
+        for camera_id in await self._records(prefix):
+            async with _camera_lock(self.storage, camera_id):
+                record = await self.storage.async_get_paused(camera_id)
+                if not record or (record.get("phase") or "paused") not in INTERRUPTIBLE_PHASES:
+                    continue
+                if only_interrupted and not (record.get("interruption") or record.get("interrupted_from")):
+                    continue
+                outcomes, channel_outcomes, ok = await self._reapply_record(record)
+                prior = record.get("interrupted_from") or record.get("phase") or "paused"
+                kept = record.get("reason_before_interruption") if record.get("interrupted_from") else record.get("reason")
+                phase = "paused" if ok and prior == "paused" else "partial"
+                now = datetime.now(timezone.utc).isoformat()
+                # A failed re-apply keeps the pre-interruption facts so a later
+                # complete readback can return the pause to its earlier phase.
+                updated = await _transition(
+                    self.storage, camera_id, phase,
+                    reason=None if phase == "paused" else (kept or "pause_incomplete") if ok else reason,
+                    interruption=None,
+                    interrupted_from=None if ok else prior,
+                    reason_before_interruption=None if ok else kept,
+                    last_interruption={"reason": reason, "at": now, "confirmed": ok},
+                    reapply_outcomes=outcomes,
+                    channel_outcomes={**(record.get("channel_outcomes") or {}), **channel_outcomes},
+                    last_verified_state=phase,
+                    observed_at=now, updated_at=now,
+                )
+            self.hass.bus.async_fire(EVENT_STATE_CHANGED, {"camera_id": camera_id})
+            fire_public_event(self.hass, "paused" if phase == "paused" else "partial", camera_id,
+                              updated or record, phase=phase,
+                              reason=None if phase == "paused" else reason)
+            phases[camera_id] = phase
+        return phases
+
+    async def _reapply_record(self, record: dict[str, Any]) -> tuple[dict[str, str], dict[str, str], bool]:
+        hass = self.hass
+        outcomes: dict[str, str] = {}
+        channel_outcomes: dict[str, str] = {}
+        camera = record.get("camera_entity_id")
+        if record.get("camera_toggled") and camera:
+            state = hass.states.get(camera)
+            if state is None or state.state in UNAVAILABLE_STATES:
+                outcomes[camera] = "unavailable"
+            elif _camera_is_enabled(hass, camera):
+                try:
+                    await hass.services.async_call("camera", "turn_off", {"entity_id": camera}, blocking=True)
+                    outcomes[camera] = "reapplied" if await _confirm_camera_disabled(hass, camera) else "readback_failed"
+                except Exception as err:  # noqa: BLE001 - reported as partial
+                    _LOGGER.warning("Re-apply of a managed camera failed (%s)", type(err).__name__)
+                    outcomes[camera] = "service_failed"
+            else:
+                outcomes[camera] = "verified"
+        for entity_id in record.get("switches") or []:
+            state = hass.states.get(entity_id)
+            if state is None or state.state in UNAVAILABLE_STATES:
+                outcomes[entity_id] = "unavailable"
+            elif state.state == "off":
+                outcomes[entity_id] = "verified"
+            else:
+                try:
+                    await hass.services.async_call("switch", "turn_off", {"entity_id": entity_id}, blocking=True)
+                    outcomes[entity_id] = "reapplied" if await _confirm_state(hass, entity_id, "off") else "readback_failed"
+                except Exception as err:  # noqa: BLE001
+                    _LOGGER.warning("Re-apply of a managed target failed (%s)", type(err).__name__)
+                    outcomes[entity_id] = "service_failed"
+        bridge = get_bridge(hass)
+        for name, item in (record.get("channel_set") or {}).items():
+            if not isinstance(item, dict):
+                continue
+            # Non-persistent channels revert on a Frigate restart while their
+            # retained MQTT state may still show the old value: always re-send.
+            if name not in NON_PERSISTENT_CHANNELS and current_value(hass, item, bridge) == item.get("set"):
+                channel_outcomes[name] = "paused"
+                continue
+            result = await async_set_channel(hass, item, str(item.get("set")), bridge=bridge)
+            channel_outcomes[name] = "paused" if result == "confirmed" else result
+        ok = all(value in {"verified", "reapplied"} for value in outcomes.values()) and all(
+            value == "paused" for value in channel_outcomes.values()
+        )
+        return outcomes, channel_outcomes, ok
+
+    async def async_stop(self) -> None:
+        self._remove()
+        tasks = list(self._tasks)
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        self._tasks.clear()

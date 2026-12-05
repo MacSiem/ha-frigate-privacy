@@ -1,24 +1,18 @@
 pause_camera:
-  name: Pause camera
-  description: >-
-    Pause Frigate privacy switches for one camera, a list of cameras, or all
-    discovered Frigate cameras when no camera is provided.
   fields:
     camera:
-      name: Camera
-      description: Camera entity ID, Frigate camera ID, or a list of IDs.
       example: camera.front_door
       selector:
         text:
     camera_entity_id:
-      name: Camera entity ID
-      description: Alias for camera. Kept for automations that prefer explicit naming.
       example: camera.front_door
       selector:
         text:
+    cameras:
+      example: [front_door, camera.garden]
+      selector:
+        object:
     duration_minutes:
-      name: Duration
-      description: Optional duration in minutes before the server tries to resume.
       example: 30
       selector:
         number:
@@ -27,11 +21,9 @@ pause_camera:
           mode: box
           unit_of_measurement: min
     stream_type:
-      name: Stream type
-      description: Which Frigate switch group to pause.
-      default: all
       selector:
         select:
+          translation_key: stream_type
           options:
             - all
             - main
@@ -44,61 +36,62 @@ pause_camera:
             - review_alerts
             - review_detections
             - camera
+    features:
+      selector:
+        select:
+          multiple: true
+          translation_key: features
+          options:
+            - recordings
+            - snapshots
+            - detect
+            - motion
+            - audio_detection
+            - review_alerts
+            - review_detections
+            - camera
+            - object_descriptions
+            - review_descriptions
+            - birdseye
+            - notifications
+            - audio_transcription
     operation_id:
-      name: Operation ID
-      description: Optional idempotency key for safe retries (maximum 128 characters).
       example: pause-front-door-20260831T120000Z
       selector:
         text:
 
 resume_camera:
-  name: Resume camera
-  description: >-
-    Resume one camera, a list of cameras, or all paused cameras. If any expected
-    switch is unavailable or a resume call fails, the camera remains paused and a
-    persistent notification is created.
   fields:
     camera:
-      name: Camera
-      description: Camera entity ID, Frigate camera ID, or a list of IDs.
       example: camera.front_door
       selector:
         text:
     camera_entity_id:
-      name: Camera entity ID
-      description: Alias for camera. Kept for automations that prefer explicit naming.
       example: camera.front_door
       selector:
         text:
+    cameras:
+      example: [front_door, camera.garden]
+      selector:
+        object:
     operation_id:
-      name: Operation ID
-      description: Optional idempotency key for safe retries (maximum 128 characters).
       example: resume-front-door-20260831T123000Z
       selector:
         text:
 
 extend_privacy:
-  name: Extend privacy
-  description: Add minutes to an existing finite manual privacy deadline, preserving its original scope and restoration snapshot.
   fields:
     camera:
-      name: Camera
-      description: Camera entity ID, Frigate camera ID, or a list of IDs; omit to select all discovered cameras.
       selector:
         text:
     camera_entity_id:
-      name: Camera entity ID
-      description: Alias for camera.
       selector:
         text:
     cameras:
-      name: Cameras
-      description: List of Frigate camera IDs or camera entity IDs.
       example: [front_door, camera.garden]
       selector:
         object:
     duration_minutes:
-      name: Additional minutes
       required: true
       selector:
         number:
@@ -107,7 +100,20 @@ extend_privacy:
           mode: box
           unit_of_measurement: min
     operation_id:
-      name: Operation ID
-      description: Optional idempotency key for safe retries (maximum 128 characters).
       selector:
         text:
+
+get_status:
+  fields:
+    camera:
+      example: camera.front_door
+      selector:
+        text:
+    camera_entity_id:
+      example: camera.front_door
+      selector:
+        text:
+    cameras:
+      example: [front_door, camera.garden]
+      selector:
+        object:

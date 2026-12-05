@@ -8,31 +8,97 @@ from homeassistant.const import EVENT_STATE_CHANGED as HA_EVENT_STATE_CHANGED
 from homeassistant.core import callback
 from homeassistant.helpers.entity import Entity
 
-from .const import DATA_RECOVERY_READY, DATA_STORAGE, DOMAIN, EVENT_STATE_CHANGED
-from .control import discover_frigate_cameras
+from .const import (
+    DATA_ENTITY_HUB, DATA_RECOVERY_READY, DATA_STORAGE, DOMAIN, EVENT_STATE_CHANGED,
+)
+from .control import ALL_SUFFIXES, DISCOVERY_SUFFIXES, UNAVAILABLE_STATES, discover_frigate_cameras
+
+
+def _unavailable(state) -> bool:
+    return state is None or getattr(state, "state", None) in UNAVAILABLE_STATES
+
+
+class _EntityHub:
+    """One HA state listener per config entry for discovery and availability.
+
+    Platforms register their factories; entities register for availability.
+    Unrelated state changes return before any registry or discovery scan.
+    """
+
+    def __init__(self, hass, entry):
+        self.hass = hass
+        self.entry = entry
+        self.platforms: list[tuple[object, set[str], object, object]] = []
+        self.entities: set = set()
+        self._unsubscribe = hass.bus.async_listen(HA_EVENT_STATE_CHANGED, self._handle)
+
+    @staticmethod
+    def relevant(entity_id: str) -> tuple[bool, bool]:
+        """Return (availability-relevant, discovery-relevant) for an entity id."""
+        if entity_id.startswith("camera."):
+            return True, True
+        if not entity_id.startswith("switch."):
+            return False, False
+        name = entity_id.split(".", 1)[1]
+        if not any(name.endswith(suffix) for suffix in ALL_SUFFIXES):
+            return False, False
+        return True, any(name.endswith(suffix) for suffix in DISCOVERY_SUFFIXES)
+
+    @callback
+    def _handle(self, event) -> None:
+        entity_id = event.data.get("entity_id", "")
+        relevant, discovery = self.relevant(entity_id)
+        if not relevant:
+            return
+        new_state, old_state = event.data.get("new_state"), event.data.get("old_state")
+        if discovery and new_state is not None and old_state is None:
+            self.discover()
+        if _unavailable(old_state) != _unavailable(new_state):
+            for entity in list(self.entities):
+                entity.async_schedule_update_ha_state(True)
+
+    def discover(self) -> None:
+        cameras = None
+        for add_entities, known, factory, storage in list(self.platforms):
+            cameras = cameras if cameras is not None else discover_frigate_cameras(self.hass)
+            for camera in cameras:
+                cid = camera["camera_id"]
+                if cid not in known:
+                    known.add(cid)
+                    add_entities(factory(storage, cid, camera.get("name")), True)
+
+    def close(self) -> None:
+        if self._unsubscribe:
+            self._unsubscribe()
+            self._unsubscribe = None
+        self.platforms.clear()
+        self.entities.clear()
+        bucket = self.hass.data.get(DOMAIN, {})
+        if bucket.get(DATA_ENTITY_HUB) is self:
+            bucket.pop(DATA_ENTITY_HUB, None)
+
+
+def _entity_hub(hass, entry) -> _EntityHub:
+    bucket = hass.data.setdefault(DOMAIN, {})
+    hub = bucket.get(DATA_ENTITY_HUB)
+    if hub is None or hub.entry is not entry:
+        if hub is not None:
+            hub.close()
+        hub = _EntityHub(hass, entry)
+        bucket[DATA_ENTITY_HUB] = hub
+        entry.async_on_unload(hub.close)
+    return hub
 
 
 async def async_setup_camera_entities(hass, entry, async_add_entities, factory):
-    """Add persisted/discovered cameras once, and subscribe until entry unload."""
+    """Add persisted/discovered cameras once; one shared listener adds late cameras."""
     storage = hass.data[DOMAIN][DATA_STORAGE]
     records = await storage.async_get_paused(None) or {}
     cameras = {item['camera_id']: item for item in discover_frigate_cameras(hass)}
     known = set(records) | set(cameras)
     async_add_entities([entity for cid in sorted(known)
                         for entity in factory(storage, cid, cameras.get(cid, {}).get('name'))], True)
-
-    @callback
-    def discover(event):
-        entity_id = event.data.get('entity_id', '')
-        if not entity_id.startswith(('switch.', 'camera.')) or event.data.get('new_state') is None:
-            return
-        for camera in discover_frigate_cameras(hass):
-            cid = camera['camera_id']
-            if cid not in known:
-                known.add(cid)
-                async_add_entities(factory(storage, cid, camera.get('name')), True)
-
-    entry.async_on_unload(hass.bus.async_listen(HA_EVENT_STATE_CHANGED, discover))
+    _entity_hub(hass, entry).platforms.append((async_add_entities, known, factory, storage))
 
 
 class FrigatePrivacyEntity(Entity):
@@ -72,7 +138,11 @@ class FrigatePrivacyEntity(Entity):
 
     async def async_added_to_hass(self):
         self.async_on_remove(self.hass.bus.async_listen(EVENT_STATE_CHANGED, self._changed))
-        self.async_on_remove(self.hass.bus.async_listen(HA_EVENT_STATE_CHANGED, self._targets_changed))
+        # Availability follows Frigate targets through the shared entry listener.
+        hub = (getattr(self.hass, 'data', {}) or {}).get(DOMAIN, {}).get(DATA_ENTITY_HUB)
+        if hub is not None:
+            hub.entities.add(self)
+            self.async_on_remove(lambda: hub.entities.discard(self))
         await self.async_update()
 
     @callback
@@ -80,17 +150,17 @@ class FrigatePrivacyEntity(Entity):
         if event.data.get('camera_id') in {None, self._camera_id}:
             self.async_schedule_update_ha_state(True)
 
-    @callback
-    def _targets_changed(self, event):
-        # Discovery and availability can change without an integration mutation.
-        if event.data.get('entity_id', '').startswith(('switch.', 'camera.')):
-            self.async_schedule_update_ha_state(True)
-
     async def _call(self, service, **data):
         await self.hass.services.async_call(
             DOMAIN, service, {'camera': self._camera_id, **data},
             blocking=True, context=self._context,
         )
+
+    def _scope_data(self):
+        """Default scope chosen in select.<cam>_privacy_scope (omitted while it is ``all``)."""
+        from .status import default_scope  # noqa: PLC0415
+        scope = default_scope(self.hass, self._camera_id)
+        return {'stream_type': scope} if scope != 'all' else {}
 
 
 def finite_deadline(record):

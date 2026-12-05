@@ -16,6 +16,7 @@ from homeassistant.helpers.event import (
     async_track_time_change,
 )
 
+from .channels import get_bridge
 from .const import DATA_RECOVERY_READY, DOMAIN
 from .control import (
     ResumeAuthority,
@@ -26,6 +27,7 @@ from .control import (
     discover_frigate_cameras,
 )
 from .failsafe import decide_manual_override
+from .status import fire_public_event, notify_record_changed
 from .storage import FrigatePrivacyStorage
 
 _LOGGER = logging.getLogger(__name__)
@@ -367,8 +369,15 @@ class FrigatePrivacyScheduler:
         ``manual_override`` record without additional control side effects.
         """
         paused_all = await self.storage.async_get_paused(None) or {}
+        bridge = get_bridge(self.hass)
         for camera_id, state in paused_all.items():
             if state.get("resume_blocked") or state.get("overridden"):
+                continue
+            # A Frigate restart or profile switch re-enables targets by itself;
+            # the restart guard re-applies the pause instead of ending it.
+            if state.get("interruption") or state.get("interrupted_from") or (
+                bridge is not None and bridge.recently_disturbed(state.get("frigate_prefix"))
+            ):
                 continue
             switches = list(state.get("switches") or [])
             camera_entity = (
@@ -417,8 +426,13 @@ class FrigatePrivacyScheduler:
                     "affected_target_count": len(on_list),
                 },
             )
-            await self.storage.async_mark_overridden(
+            overridden = await self.storage.async_mark_overridden(
                 camera_id, on_switches=on_list
+            )
+            notify_record_changed(self.hass, camera_id)
+            fire_public_event(
+                self.hass, "overridden", camera_id, overridden or state,
+                phase="overridden", reason="managed_target_reenabled",
             )
             message = (
                 "A Frigate Privacy window was interrupted because one or more "

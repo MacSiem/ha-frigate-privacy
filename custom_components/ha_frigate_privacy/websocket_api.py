@@ -66,6 +66,18 @@ def _storage(hass: HomeAssistant) -> FrigatePrivacyStorage:
 # Camera topology, privacy schedules, and paused-state evidence reveal household
 # routines. Keep every command admin-only rather than bypassing HA entity-level
 # visibility through a custom aggregate endpoint.
+def _cameras_with_channels(hass: HomeAssistant) -> list[dict[str, Any]]:
+    """Discovered cameras plus per-channel capability (no topics or entity ids)."""
+    cameras = discover_frigate_cameras(hass)
+    for camera in cameras:
+        try:
+            from .control import public_camera_channels  # noqa: PLC0415
+            camera["channels"] = public_camera_channels(hass, camera["camera_id"])
+        except Exception:  # noqa: BLE001 - capability is optional UI detail
+            camera["channels"] = {}
+    return cameras
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/list_cameras"})
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -75,7 +87,7 @@ async def _ws_list_cameras(
     msg: dict[str, Any],
 ) -> None:
     """Return Frigate cameras discovered from switch.<cam>_detect/_recordings."""
-    connection.send_result(msg["id"], {"cameras": discover_frigate_cameras(hass)})
+    connection.send_result(msg["id"], {"cameras": _cameras_with_channels(hass)})
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/get_schedules"})
@@ -393,7 +405,7 @@ async def _ws_get_state(
         return
     state = project_camera_records(hass, state)
     state["recovery_ready"] = bucket.get(DATA_RECOVERY_READY, False)
-    state["cameras"] = discover_frigate_cameras(hass)
+    state["cameras"] = _cameras_with_channels(hass)
     state["notifications"] = notifier.snapshot()
     connection.send_result(msg["id"], state)
 

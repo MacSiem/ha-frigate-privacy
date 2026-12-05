@@ -43,7 +43,7 @@ for(const path of ['ha-frigate-privacy.js','custom_components/ha_frigate_privacy
  }
  test(path+': PL and EN disclose go2rtc before quick actions, schedules and after a real backend pause',async()=>{
   const f=await fixture();try{
-   for(const [lang,scope,warning] of [['en','Frigate processing',/go2rtc.*video and audio.*existing connections/i],['pl','Przetwarzanie we Frigate',/go2rtc.*obraz(?:em)? i dźwięk(?:iem)?.*otwartych połączeniach/i]]){
+   for(const [lang,scope,warning] of [['en','Frigate processing',/go2rtc restream \(RTSP\/WebRTC\).*camera's own stream or app.*video and audio.*already connected.*Frigate cannot stop them/i],['pl','Przetwarzanie we Frigate',/go2rtc \(RTSP\/WebRTC\).*aplikacja kamery.*obraz i dźwięk.*już połączonych klientów.*Frigate nie może ich zatrzymać/i]]){
     f.c.hass={...f.hass,language:lang}; f.c._applyState({...schedulePauses.toggled,paused:{}});
     let root=f.c.shadowRoot;
     assert.equal(root.querySelector('[data-scope="all"]').textContent,scope);
@@ -192,7 +192,7 @@ for(const path of ['ha-frigate-privacy.js','custom_components/ha_frigate_privacy
    f.c._applyState(state);
    const tile=f.c.shadowRoot.querySelector('[data-camera-feedback="front"]');
    assert.match(tile.querySelector('[data-video-stop-unconfirmed]').textContent,/external video stopped/i);
-   assert.match(tile.textContent,/Pausing Frigate processing may leave the go2rtc restream available with video and audio/i);
+   assert.match(tile.textContent,/go2rtc restream \(RTSP\/WebRTC\).*may still send video and audio/i);
    assert.match(tile.textContent,/Pause.*camera.front: paused/s);
    // Missing evidence or a newly streaming camera cannot inherit the prior entity-state evidence.
    for(const invalid of [
@@ -223,7 +223,7 @@ for(const path of ['ha-frigate-privacy.js','custom_components/ha_frigate_privacy
    f.c._applyState({...f.state,cameras:[{...camera,stream_coverage:{status:'best_effort',count:'<img src=x onerror=alert(1)>'}}]});
    assert.match(f.c.shadowRoot.querySelector('[data-stream-boundary]').textContent,/unknown/);
    assert.equal(f.c.shadowRoot.querySelector('[data-stream-boundary] img'),null);
-   assert.match(f.c._buildStateTab(),/Pausing Frigate processing may leave the go2rtc restream available with video and audio/);
+   assert.match(f.c._buildStateTab(),/go2rtc restream \(RTSP\/WebRTC\).*may still send video and audio/);
   }finally{f.close();}
  });
  test(path+': unrecognized channel states cannot inherit Object prototype entries',async()=>{

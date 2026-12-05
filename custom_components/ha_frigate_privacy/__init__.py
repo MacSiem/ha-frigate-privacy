@@ -8,10 +8,11 @@ import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError, Unauthorized
 
 from .const import (
+    DATA_CHANNELS,
     DATA_FRONTEND_REGISTERED,
     DATA_PANEL_REGISTERED,
     DATA_RECOVERY_READY,
@@ -20,6 +21,8 @@ from .const import (
     DATA_STORAGE,
     DATA_WS_REGISTERED,
     DOMAIN,
+    FEATURES,
+    SERVICE_GET_STATUS,
     SERVICE_PAUSE_CAMERA,
     SERVICE_EXTEND_PRIVACY,
     SERVICE_RESUME_CAMERA,
@@ -37,7 +40,7 @@ from .websocket_api import async_register_commands
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = [Platform.BINARY_SENSOR, Platform.SWITCH, Platform.BUTTON, Platform.SENSOR]
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.SWITCH, Platform.BUTTON, Platform.SENSOR, Platform.SELECT]
 
 _CAMERA_REF = vol.All(str, vol.Length(min=1, max=255))
 _CAMERA_FIELD = vol.Any(
@@ -52,10 +55,19 @@ _SERVICE_PAUSE_SCHEMA = vol.Schema(
         vol.Optional("duration_minutes"): vol.All(
             vol.Coerce(int), vol.Range(min=1, max=1440)
         ),
-        vol.Optional("stream_type", default="all"): vol.In(STREAM_TYPES),
+        # No schema default: ``features`` is an alternative to ``stream_type``.
+        vol.Optional("stream_type"): vol.In(STREAM_TYPES),
+        vol.Optional("features"): vol.All([vol.In(FEATURES)], vol.Length(min=1, max=len(FEATURES))),
         vol.Optional("operation_id"): vol.All(
             str, vol.Length(min=1, max=128)
         ),
+    }
+)
+_SERVICE_STATUS_SCHEMA = vol.Schema(
+    {
+        vol.Optional("cameras"): vol.All([_CAMERA_REF], vol.Length(min=1, max=64)),
+        vol.Optional("camera"): _CAMERA_FIELD,
+        vol.Optional("camera_entity_id"): _CAMERA_FIELD,
     }
 )
 _SERVICE_RESUME_SCHEMA = vol.Schema(
@@ -112,6 +124,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     scheduler.async_start()
 
+    # Optional MQTT bridge for extra Frigate channels; without MQTT those
+    # channels are reported as unsupported and never as stopped.
+    from .channels import ChannelBridge
+    from .resilience import FrigateRestartGuard
+    bridge = ChannelBridge(hass)
+    bucket[DATA_CHANNELS] = bridge
+    bucket["restart_guard"] = FrigateRestartGuard(hass, storage, bridge)
+    try:
+        await bridge.async_start()
+    except Exception as err:  # noqa: BLE001 - channels stay unsupported
+        _LOGGER.warning("Frigate MQTT channels unavailable (%s)", type(err).__name__)
+
     from .notifications import FrigatePrivacyNotifications
     notifier = FrigatePrivacyNotifications(hass, entry, storage)
     bucket["notifications"] = notifier
@@ -134,6 +158,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     bucket.pop("config_entry", None)
     if scheduler := bucket.pop(DATA_SCHEDULER, None):
         await scheduler.async_stop()
+    if guard := bucket.pop("restart_guard", None):
+        await guard.async_stop()
+    if bridge := bucket.pop(DATA_CHANNELS, None):
+        await bridge.async_stop()
     bucket.pop(DATA_STORAGE, None)
     if bucket.pop(DATA_PANEL_REGISTERED, False):
         async_unregister_panel(hass)
@@ -143,6 +171,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.services.async_remove(DOMAIN, SERVICE_PAUSE_CAMERA)
         hass.services.async_remove(DOMAIN, SERVICE_RESUME_CAMERA)
         hass.services.async_remove(DOMAIN, SERVICE_EXTEND_PRIVACY)
+        hass.services.async_remove(DOMAIN, SERVICE_GET_STATUS)
     _LOGGER.debug("Frigate Privacy unloaded (entry_id=%s)", entry.entry_id)
     return unload_ok
 
@@ -153,21 +182,33 @@ def _async_register_services(hass: HomeAssistant) -> None:
     if bucket.get(DATA_SERVICES_REGISTERED):
         return
 
-    async def _handle_pause(call: ServiceCall) -> None:
+    async def _handle_pause(call: ServiceCall):
         await _async_require_admin(hass, call)
         _require_recovery_ready(hass)
-        await async_pause_cameras(
+        features = call.data.get("features")
+        if features and call.data.get("stream_type"):
+            raise HomeAssistantError("Use either stream_type or features, not both")
+        result = await async_pause_cameras(
             hass,
             hass.data[DOMAIN][DATA_STORAGE],
             _service_camera_refs(call),
             duration_minutes=call.data.get("duration_minutes"),
-            stream_type=call.data.get("stream_type", "all"),
+            stream_type=call.data.get("stream_type") or "all",
             source="manual",
             context=call.context,
             operation_id=call.data.get("operation_id"),
+            **({"features": list(features)} if features else {}),
         )
         from .websocket_api import _kick_scheduler_watch
         _kick_scheduler_watch(hass)
+        if getattr(call, "return_response", False):
+            return _pause_response(result)
+        return None
+
+    async def _handle_status(call: ServiceCall):
+        await _async_require_admin(hass, call)
+        from .control import async_status
+        return await async_status(hass, hass.data[DOMAIN][DATA_STORAGE], _service_camera_refs(call))
 
     async def _handle_resume(call: ServiceCall) -> None:
         await _async_require_admin(hass, call)
@@ -197,7 +238,12 @@ def _async_register_services(hass: HomeAssistant) -> None:
         DOMAIN, SERVICE_EXTEND_PRIVACY, _handle_extend, schema=_SERVICE_EXTEND_SCHEMA
     )
     hass.services.async_register(
-        DOMAIN, SERVICE_PAUSE_CAMERA, _handle_pause, schema=_SERVICE_PAUSE_SCHEMA
+        DOMAIN, SERVICE_PAUSE_CAMERA, _handle_pause, schema=_SERVICE_PAUSE_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN, SERVICE_GET_STATUS, _handle_status, schema=_SERVICE_STATUS_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
     )
     hass.services.async_register(
         DOMAIN, SERVICE_RESUME_CAMERA, _handle_resume, schema=_SERVICE_RESUME_SCHEMA
@@ -243,6 +289,25 @@ def _require_recovery_ready(hass: HomeAssistant) -> None:
         raise HomeAssistantError(
             "Frigate Privacy is still reconciling persisted privacy state"
         )
+
+
+def _pause_response(result) -> dict:
+    """Per-camera, per-target pause results for service responses."""
+    result = result if isinstance(result, dict) else {}
+    cameras = []
+    for item in result.get("results") or []:
+        if not isinstance(item, dict):
+            continue
+        cameras.append({
+            "camera_id": item.get("camera_id"),
+            "phase": item.get("phase"),
+            "paused": bool(item.get("paused")),
+            "reason": item.get("reason"),
+            "operation_id": item.get("operation_id"),
+            "targets": dict(item.get("target_outcomes") or {}),
+            "channels": dict(item.get("channel_outcomes") or {}),
+        })
+    return {"ok": bool(result.get("ok")), "phase": result.get("phase"), "results": cameras}
 
 
 def _service_camera_refs(call: ServiceCall) -> list[str] | None:

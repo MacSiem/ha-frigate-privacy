@@ -1,6 +1,6 @@
 # Frigate Privacy
 
-> **Limitation:** Pausing Frigate processing does not stop go2rtc. Video and audio may remain available to new and already connected clients; neither a confirmed pause nor this card’s blocked preview proves that external streams stopped.
+> **Limitation:** Frigate Privacy stops only the Frigate functions it confirms. The go2rtc restream (RTSP/WebRTC) and the camera's own stream or app may still send video and audio, including to clients that are already connected; Frigate cannot stop them. The latest snapshot may remain visible. Neither a confirmed pause nor this card’s blocked preview proves that external streams stopped.
 
 ![Preview](banner.png)
 
@@ -47,9 +47,10 @@ created.
    as evidence of a manual override—not permission to enable any other target. The
    record becomes terminal and the card stops claiming privacy is enforced.
 5. **Entities for automations.** Each camera gets
-   `binary_sensor.<camera>_privacy_active` indicating an active privacy transition
-   record. Check its `phase` attribute before using it as a pause indicator;
-   `on` alone does not confirm that every target is off.
+   `binary_sensor.<camera>_privacy_active` (an active privacy record exists),
+   `binary_sensor.<camera>_privacy_enforced` (on only while paused and every
+   controlled target is confirmed), `sensor.<camera>_privacy_state` and
+   `select.<camera>_privacy_scope`. See [Entities for automations](#entities-for-automations).
 
 ### Quick timers and extension
 
@@ -95,7 +96,7 @@ A manual pause extended by a schedule retains its original requested scope. The 
 
 | Scope | Targets requested off |
 |---|---|
-| Frigate processing (`all`) | Camera, when controllable, and recognized Frigate switches |
+| Frigate processing (`all`) | Camera, when controllable, recognized Frigate switches and the supported [extra Frigate channels](#extra-frigate-channels) |
 | Recording (`main`) | Recording and snapshot switches |
 | Detection (`sub`) | Detection, motion and audio-detection switches |
 | Recordings only (`recordings`) | Recording switch |
@@ -121,11 +122,48 @@ existing clients. A camera without working HA turn-on/turn-off actions can also
 keep streaming in Frigate processing scope. Check the video and per-target evidence rather
 than assuming that the live feed or physical camera is off.
 
+### Extra Frigate channels
+
+In the Frigate processing scope (or when listed in `features`), the pause also
+turns off these per-camera Frigate functions when they can be controlled and read
+back:
+
+| Channel | How it is controlled | Needs |
+|---|---|---|
+| Object descriptions (GenAI) | Frigate's `switch.<camera>_object_descriptions` when enabled, otherwise MQTT | Frigate 0.17+ |
+| Review descriptions (GenAI) | Frigate's `switch.<camera>_review_descriptions` when enabled, otherwise MQTT | Frigate 0.17+ |
+| Birdseye | MQTT `<prefix>/<camera>/birdseye/set` | Birdseye enabled in Frigate |
+| Frigate notifications | MQTT `<prefix>/<camera>/notifications/set` | Frigate 0.14+ |
+| Live audio transcription | MQTT `<prefix>/<camera>/audio_transcription/set` | Frigate 0.17+ |
+
+- Capability is detected per Frigate instance and camera from the Frigate
+  integration's configuration data (version, MQTT topic prefix, camera config).
+  Each channel is shown as supported, **not supported** or **unknown**. Without
+  the Home Assistant MQTT integration connected to Frigate's broker, MQTT channels
+  are not supported. There is no HTTP fallback.
+- A channel counts as stopped only after a fresh state message or switch state
+  confirms it. A timeout is reported as `readback_failed` and the pause as
+  partial. Not supported or unknown channels are never reported as stopped.
+- Channels are switched off before the camera entity; on resume the camera is
+  turned on first, then the channels. Resume restores only values this integration
+  changed, and only while they still have the value it set. A channel changed by
+  someone else during the pause is reported as `overridden` and left as it is.
+- Frigate restart (detected through Frigate's MQTT `available` topic, so only with
+  MQTT): while Frigate is offline an active pause is reported as partial.
+  When Frigate is back online the pause is re-applied (notifications and live
+  audio transcription are always re-sent, because Frigate does not keep them
+  across its restart) and read back. A Frigate profile change works the same way,
+  with reason `profile_changed`. Only a complete readback returns the pause to
+  paused.
+
 ### Channel indicators and preview
 
 The card shows the HA camera entity, recording, snapshots, object detection,
-motion, review alerts, review detections and sound detection separately, with state
-colors and explicit on/off, unknown and unavailable labels. Green means a channel
+motion, review alerts, review detections, sound detection and the extra Frigate
+channels separately, with state colors and explicit on/off, unknown, unavailable
+and not supported labels. During a pause each camera lists the functions confirmed
+as stopped, the ones not confirmed, and **HA live view blocked** when this card
+blocks its preview. Green means a channel
 is on; it does not mean privacy is enforced. Listening via go2rtc and audio in
 recordings are shown separately as unknown when there is no evidence for them.
 Sound detection does not confirm microphone capture, listening, or whether
@@ -393,7 +431,10 @@ Full and compact cards support Sections (including 3 columns), Masonry and Panel
 
 Use Home Assistant actions `ha_frigate_privacy.pause_camera` and
 `ha_frigate_privacy.resume_camera`. The pause action accepts the `stream_type`
-values listed above; omitting it defaults to `all`. For example:
+values listed above; omitting it defaults to `all`. Instead of `stream_type` you can
+pass `features`, a list of individual functions (the individual scopes above plus
+`object_descriptions`, `review_descriptions`, `birdseye`, `notifications`,
+`audio_transcription`). Using both is rejected. For example:
 
 ```yaml
 action: ha_frigate_privacy.pause_camera
@@ -402,6 +443,21 @@ data:
   stream_type: audio_detection
   duration_minutes: 30
 ```
+
+```yaml
+action: ha_frigate_privacy.pause_camera
+data:
+  camera: front_door
+  features: [birdseye, notifications, recordings]
+response_variable: privacy
+```
+
+With `response_variable`, the action returns per-camera results:
+`results[].targets` (per Frigate entity) and `results[].channels` (per extra
+channel) with values such as `paused`, `preexisting_off`, `missing`,
+`unsupported`, `unknown` or `readback_failed`. `ha_frigate_privacy.get_status`
+returns the current state of each camera (state, enforced, scope, features,
+source, deadline, per-target results and channel capability) and changes nothing.
 
 Resume with `ha_frigate_privacy.resume_camera` and the same `camera` identifier.
 The backend uses the existing Frigate HA entities and their `switch.turn_off` /
@@ -431,14 +487,94 @@ names using the installation's language and existing registry entries. Existing
 | Entity | Meaning |
 |---|---|
 | `binary_sensor.<camera>_privacy_active` | `on` while a privacy transition record is active, including `pausing`, `paused`, `resuming`, `partial` and `error` |
-| `switch.<camera>_privacy` | Turn privacy on/off through the same guarded services; a partial or transitional pause is unknown, rather than a false confirmed ON. Turning on without a duration is indefinite. |
-| `button.<camera>_privacy_15_minutes` / `_30_minutes` / `_60_minutes` | Start the corresponding timer with Frigate processing scope for this camera. |
+| `binary_sensor.<camera>_privacy_enforced` | `on` only while the pause is `paused` and every target the integration controls is confirmed; `off` during a Frigate restart or profile change until the re-apply is read back |
+| `sensor.<camera>_privacy_state` | `active`, `pausing`, `paused`, `partial`, `resuming`, `error` or `overridden` |
+| `select.<camera>_privacy_scope` | Default scope for the privacy switch and timer buttons of this camera (default `all`); kept across restarts. Changing it does not touch the camera. |
+| `switch.<camera>_privacy` | Turn privacy on/off through the same guarded services, with the default scope; a partial or transitional pause is unknown, rather than a false confirmed ON. Turning on without a duration is indefinite. |
+| `button.<camera>_privacy_15_minutes` / `_30_minutes` / `_60_minutes` | Start the corresponding timer for this camera with its default scope. |
 | `sensor.<camera>_privacy_until` | Backend deadline as an aware timestamp; unknown for inactive or indefinite privacy. |
 | `sensor.frigate_privacy_last_outcome` | Confirmed, partial or error for the latest completed control outcome; unknown before evidence exists. |
 
 The `phase` attribute distinguishes a confirmed selected-scope pause from a
 pending or failed transition. Even `paused` does not guarantee that an unsupported
 camera stopped streaming. Use the card's video status and target evidence too.
+
+### Actions
+
+| Action | Purpose |
+|---|---|
+| `ha_frigate_privacy.pause_camera` | Pause with `stream_type` or `features`; optional `duration_minutes`, `operation_id`; optional response with per-target results |
+| `ha_frigate_privacy.resume_camera` | Resume and restore only values this integration changed |
+| `ha_frigate_privacy.extend_privacy` | Add minutes to a finite manual pause |
+| `ha_frigate_privacy.get_status` | Read-only status per camera (response only) |
+
+All actions require an administrator or an explicitly trusted running automation
+or script.
+
+### Events and device triggers
+
+| Event | When |
+|---|---|
+| `ha_frigate_privacy_paused` | A pause (or a re-apply after a Frigate restart or profile change) was confirmed |
+| `ha_frigate_privacy_resumed` | A pause ended and its targets were restored |
+| `ha_frigate_privacy_partial` | A pause is incomplete, including while Frigate is offline or after a profile change |
+| `ha_frigate_privacy_failed` | A pause or resume failed and privacy is held |
+| `ha_frigate_privacy_overridden` | A managed target was re-enabled outside the integration |
+
+Event data: `camera_id`, `scope`, `phase`, `source` (`manual`, `schedule` or
+`automation`), `ends_at`, `operation_id`, and `reason` or `features` when present.
+Each camera device offers the same five device triggers in the automation editor,
+and the events appear in the logbook.
+
+**Example — pause all cameras when everyone is home:**
+
+```yaml
+alias: Privacy when everyone is home
+triggers:
+  - trigger: state
+    entity_id: zone.home
+    to: "2"
+actions:
+  - action: ha_frigate_privacy.pause_camera
+    data:
+      stream_type: all
+mode: single
+```
+
+Select this automation under **Trusted automations and scripts** first. Use your
+own household size in `to:`.
+
+**Example — a physical button toggles one camera:**
+
+```yaml
+alias: Privacy button
+triggers:
+  - trigger: state
+    entity_id: event.hallway_button
+actions:
+  - action: switch.toggle
+    target:
+      entity_id: switch.front_door_privacy
+mode: single
+```
+
+The switch uses the scope chosen in `select.front_door_privacy_scope`.
+
+**Example — notify when privacy is incomplete:**
+
+```yaml
+alias: Privacy incomplete
+triggers:
+  - trigger: event
+    event_type: ha_frigate_privacy_partial
+actions:
+  - action: notify.notify
+    data:
+      message: >-
+        Privacy for {{ trigger.event.data.camera_id }} is incomplete
+        ({{ trigger.event.data.reason | default('check the card') }}).
+mode: queued
+```
 
 **Example — indicate a confirmed selected-scope pause:**
 

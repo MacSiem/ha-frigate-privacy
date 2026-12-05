@@ -19,7 +19,7 @@ class FrigatePrivacySwitch(FrigatePrivacyEntity, SwitchEntity):
         return False
 
     async def async_turn_on(self, **kwargs):
-        await self._call(SERVICE_PAUSE_CAMERA)
+        await self._call(SERVICE_PAUSE_CAMERA, **self._scope_data())
 
     async def async_turn_off(self, **kwargs):
         await self._call(SERVICE_RESUME_CAMERA)

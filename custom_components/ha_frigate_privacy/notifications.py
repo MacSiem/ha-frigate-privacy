@@ -41,7 +41,7 @@ class FrigatePrivacyNotifications:
             if phase in {'partial', 'error'} and options.get('notify_errors', True):
                 message = 'Privacy is not fully confirmed. An administrator should review the target evidence in Frigate Privacy.'
             elif phase == 'paused' and options.get('notify_scheduled' if scheduled else 'notify_paused', False):
-                message = ('The scheduled Frigate scope is paused.' if scheduled else 'The selected Frigate scope is paused.') + ' go2rtc may still transmit video and audio, including on existing connections. Check target evidence.'
+                message = ('The scheduled Frigate scope is paused.' if scheduled else 'The selected Frigate scope is paused.') + " Only the Frigate functions listed as stopped in Frigate Privacy are confirmed. The go2rtc restream (RTSP/WebRTC) and the camera's own stream or app may still send video and audio, including to clients that are already connected; Frigate cannot stop them."
             elif phase == 'active' and options.get('notify_scheduled' if scheduled else 'notify_resumed', False) and record.get('reason') != 'manual_override':
                 message = ('The scheduled privacy window ended' if scheduled else 'The privacy window ended') + ' and the saved targets were restored after verification.'
             else:

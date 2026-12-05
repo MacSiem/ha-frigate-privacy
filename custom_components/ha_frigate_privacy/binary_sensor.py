@@ -1,4 +1,4 @@
-"""Binary sensors for Frigate Privacy paused state."""
+"""Binary sensors for Frigate Privacy paused and enforced state."""
 
 from __future__ import annotations
 
@@ -6,13 +6,11 @@ from typing import Any
 
 from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EVENT_STATE_CHANGED as HA_EVENT_STATE_CHANGED
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DATA_STORAGE, DOMAIN, EVENT_STATE_CHANGED
-from .control import DISCOVERY_SUFFIXES, discover_frigate_cameras
-from .storage import FrigatePrivacyStorage
+from .entity import FrigatePrivacyEntity, async_setup_camera_entities
+from .status import privacy_enforced
 
 
 async def async_setup_entry(
@@ -20,104 +18,47 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up binary_sensor.<cam>_privacy_active entities.
+    """Set up binary_sensor.<cam>_privacy_active and _privacy_enforced.
 
-    Cameras added to Frigate after this integration loads (Frigate booted
-    later, or a camera was added) create their switch.<cam>_detect entities
-    afterwards. A one-shot discovery at setup would miss them, so we also
-    listen for new Frigate switches and add the missing sensors on the fly.
+    Cameras added to Frigate after this integration loads are picked up by the
+    shared entry listener in entity.py.
     """
-    storage: FrigatePrivacyStorage = hass.data[DOMAIN][DATA_STORAGE]
-    paused = await storage.async_get_paused(None) or {}
-    discovered = discover_frigate_cameras(hass)
-    names = {item["camera_id"]: item["name"] for item in discovered}
-    camera_ids = sorted(set(names) | set(paused))
-    known: set[str] = set(camera_ids)
-    async_add_entities(
-        [
-            FrigatePrivacyActiveSensor(storage, camera_id, names.get(camera_id))
-            for camera_id in camera_ids
+    await async_setup_camera_entities(
+        hass, entry, async_add_entities,
+        lambda storage, cid, name: [
+            FrigatePrivacyActiveSensor(storage, cid, name, "privacy_active"),
+            FrigatePrivacyEnforcedSensor(storage, cid, name, "privacy_enforced"),
         ],
-        True,
-    )
-
-    @callback
-    def _async_add_new_cameras(event: Event) -> None:
-        """Create sensors for cameras discovered after setup."""
-        entity_id = event.data.get("entity_id", "")
-        if not entity_id.startswith("switch.") or event.data.get("new_state") is None:
-            return
-        name = entity_id.split(".", 1)[1]
-        if not any(name.endswith(suffix) for suffix in DISCOVERY_SUFFIXES):
-            return
-        current = {item["camera_id"]: item["name"] for item in discover_frigate_cameras(hass)}
-        new_ids = [cid for cid in current if cid not in known]
-        if not new_ids:
-            return
-        known.update(new_ids)
-        async_add_entities(
-            [
-                FrigatePrivacyActiveSensor(storage, cid, current.get(cid))
-                for cid in sorted(new_ids)
-            ],
-            True,
-        )
-
-    # We cannot know the future switch entity ids, so listen on the state bus
-    # and filter for newly-created Frigate switches inside the callback.
-    entry.async_on_unload(
-        hass.bus.async_listen(HA_EVENT_STATE_CHANGED, _async_add_new_cameras)
     )
 
 
-class FrigatePrivacyActiveSensor(BinarySensorEntity):
-    """Binary sensor indicating an active per-camera privacy transition record."""
+class FrigatePrivacyActiveSensor(FrigatePrivacyEntity, BinarySensorEntity):
+    """On while a per-camera privacy transition record, including errors, is active."""
 
-    _attr_translation_key = "privacy_active"
-
-    def __init__(
-        self,
-        storage: FrigatePrivacyStorage,
-        camera_id: str,
-        name: str | None,
-    ) -> None:
-        """Initialize sensor."""
-        self._storage = storage
-        self._camera_id = camera_id
-        self._paused: dict[str, Any] | None = None
-        self._attr_unique_id = f"ha_frigate_privacy_{camera_id}_privacy_active"
-        self._attr_suggested_object_id = f"{camera_id}_privacy_active"
-        self._attr_name = f"{name or camera_id} Privacy Active"
+    @property
+    def available(self) -> bool:
+        """Stay readable while Frigate is unavailable: the record is durable."""
+        return True
 
     @property
     def is_on(self) -> bool:
         """Return true while a privacy transition, including errors, remains active."""
-        return bool(self._paused and self._paused.get("active"))
+        return bool(self._record and self._record.get("active"))
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return the minimum non-sensitive state needed for automation."""
-        if not self._paused or not self._paused.get("active"):
+        if not self._record or not self._record.get("active"):
             return {"phase": "active"}
         return {
-            "phase": self._paused.get("phase", "paused"),
-            "resume_blocked": bool(self._paused.get("resume_blocked")),
+            "phase": self._record.get("phase", "paused"),
+            "resume_blocked": bool(self._record.get("resume_blocked")),
         }
 
-    async def async_added_to_hass(self) -> None:
-        """Update when integration state changes."""
-        self.async_on_remove(
-            self.hass.bus.async_listen(EVENT_STATE_CHANGED, self._handle_event)
-        )
 
-    async def async_update(self) -> None:
-        """Refresh paused state from storage."""
-        self._paused = await self._storage.async_get_paused(
-            self._camera_id, include_inactive=True
-        )
+class FrigatePrivacyEnforcedSensor(FrigatePrivacyActiveSensor):
+    """On only while paused and every controlled target is confirmed."""
 
-    @callback
-    def _handle_event(self, event: Event) -> None:
-        camera_id = event.data.get("camera_id")
-        if camera_id is None or camera_id == self._camera_id:
-            self.async_schedule_update_ha_state(True)
+    @property
+    def is_on(self) -> bool:
+        return privacy_enforced(self._record)

@@ -1,5 +1,16 @@
 # Changelog
 
+## 6.8.0 (Unreleased)
+
+- The Frigate processing scope also turns off supported GenAI object and review descriptions, Birdseye, Frigate notifications and live audio transcription. Each channel is shown per camera as supported, not supported or unknown, and counts as stopped only after Frigate confirms it.
+- Resume restores only values the integration changed, and only if nobody changed them during the pause.
+- After a Frigate restart or profile change an active pause is shown as partial, re-applied and checked again.
+- Clearer wording per camera: which functions are confirmed stopped, when HA live view is blocked, and that the go2rtc restream and the camera's own stream or app may still send video and audio.
+- New entities per camera: privacy enforced, privacy state and a default privacy scope used by the privacy switch and timer buttons.
+- `pause_camera` accepts a `features` list and can return per-camera results; new read-only `get_status` action; new events, device triggers and logbook entries for paused, resumed, partial, failed and overridden.
+- Fix: the privacy active sensor now uses its translated name and sits on the camera device. Its entity ID is unchanged.
+- Action names and fields are translated (English and Polish). The primary button and status dot follow your theme colors.
+
 ## 6.7.0 (2026-12-04)
 
 - New "Privacy for all" row at the top of the card, also in compact view: one tap pauses every camera shown by the card for 15 min, 30 min or 1 h (Frigate processing scope). Cameras that are already private keep their timer. "Resume all" asks for confirmation first.

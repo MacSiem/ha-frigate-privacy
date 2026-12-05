@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Frigate Privacy",
-        "description": "Rejestruje integrację Frigate Privacy. Harmonogramy i stan zapauzowanych kamer są zapisywane na serwerze, a wbudowana karta Lovelace ładuje się automatycznie. Podczas pauzy we Frigate go2rtc może nadal przesyłać obraz i dźwięk, także w otwartych połączeniach."
+        "description": "Rejestruje integrację Frigate Privacy. Harmonogramy i stan zapauzowanych kamer są zapisywane na serwerze, a wbudowana karta Lovelace ładuje się automatycznie. Pauza zatrzymuje tylko te funkcje Frigate, które potwierdzi. Restream go2rtc (RTSP/WebRTC) oraz własny strumień lub aplikacja kamery mogą nadal przesyłać obraz i dźwięk, także do już połączonych klientów; Frigate nie może ich zatrzymać."
       }
     },
     "abort": {
@@ -14,6 +14,9 @@
     "binary_sensor": {
       "privacy_active": {
         "name": "Prywatność aktywna"
+      },
+      "privacy_enforced": {
+        "name": "Prywatność potwierdzona"
       }
     },
     "switch": {
@@ -42,6 +45,36 @@
           "confirmed": "Potwierdzony",
           "partial": "Częściowy",
           "error": "Błąd"
+        }
+      },
+      "privacy_state": {
+        "name": "Stan prywatności",
+        "state": {
+          "active": "Bez pauzy",
+          "pausing": "Pauzowanie",
+          "paused": "Wstrzymano",
+          "partial": "Częściowo",
+          "resuming": "Wznawianie",
+          "error": "Błąd",
+          "overridden": "Zmieniono poza integracją"
+        }
+      }
+    },
+    "select": {
+      "privacy_scope": {
+        "name": "Zakres prywatności",
+        "state": {
+          "all": "Wszystkie obsługiwane funkcje",
+          "main": "Nagrywanie (strumień główny)",
+          "sub": "Detekcja (strumień pomocniczy)",
+          "recordings": "Nagrania",
+          "snapshots": "Zrzuty",
+          "detect": "Detekcja",
+          "motion": "Ruch",
+          "audio_detection": "Detekcja dźwięku",
+          "review_alerts": "Alerty przeglądu",
+          "review_detections": "Detekcje przeglądu",
+          "camera": "Encja kamery HA (podgląd na żywo)"
         }
       }
     }
@@ -72,6 +105,149 @@
         "off": "Wyłączone",
         "home_assistant": "Powiadomienia w Home Assistant"
       }
+    },
+    "stream_type": {
+      "options": {
+        "all": "Wszystkie obsługiwane funkcje",
+        "main": "Nagrywanie (strumień główny)",
+        "sub": "Detekcja (strumień pomocniczy)",
+        "recordings": "Nagrania",
+        "snapshots": "Zrzuty",
+        "detect": "Detekcja",
+        "motion": "Ruch",
+        "audio_detection": "Detekcja dźwięku",
+        "review_alerts": "Alerty przeglądu",
+        "review_detections": "Detekcje przeglądu",
+        "camera": "Encja kamery HA (podgląd na żywo)"
+      }
+    },
+    "features": {
+      "options": {
+        "recordings": "Nagrania",
+        "snapshots": "Zrzuty",
+        "detect": "Detekcja",
+        "motion": "Ruch",
+        "audio_detection": "Detekcja dźwięku",
+        "review_alerts": "Alerty przeglądu",
+        "review_detections": "Detekcje przeglądu",
+        "camera": "Encja kamery HA (podgląd na żywo)",
+        "object_descriptions": "Opisy obiektów (GenAI)",
+        "review_descriptions": "Opisy przeglądu (GenAI)",
+        "birdseye": "Birdseye",
+        "notifications": "Powiadomienia Frigate",
+        "audio_transcription": "Transkrypcja dźwięku na żywo"
+      }
+    }
+  },
+  "services": {
+    "pause_camera": {
+      "name": "Wstrzymaj kamerę",
+      "description": "Wstrzymuje wybrane funkcje Frigate dla jednej kamery, listy kamer albo wszystkich wykrytych kamer Frigate, gdy kamera nie jest podana. Jako wstrzymane raportowane są tylko potwierdzone wyniki. Opcjonalnie zwraca wyniki dla każdej kamery i każdego celu.",
+      "fields": {
+        "camera": {
+          "name": "Kamera",
+          "description": "ID encji kamery, ID kamery Frigate albo lista ID."
+        },
+        "camera_entity_id": {
+          "name": "ID encji kamery",
+          "description": "Alias pola Kamera, dla automatyzacji z jawnym nazewnictwem."
+        },
+        "cameras": {
+          "name": "Kamery",
+          "description": "Lista ID kamer Frigate albo ID encji kamer."
+        },
+        "duration_minutes": {
+          "name": "Czas",
+          "description": "Opcjonalny czas w minutach, po którym serwer spróbuje wznowić."
+        },
+        "stream_type": {
+          "name": "Zakres",
+          "description": "Która grupa funkcji Frigate ma zostać wstrzymana. Domyślnie wszystkie. Nie łącz z polem Funkcje."
+        },
+        "features": {
+          "name": "Funkcje",
+          "description": "Jawna lista funkcji Frigate do wstrzymania, zamiast zakresu."
+        },
+        "operation_id": {
+          "name": "ID operacji",
+          "description": "Opcjonalny klucz idempotencji do bezpiecznych powtórzeń (maksymalnie 128 znaków)."
+        }
+      }
+    },
+    "resume_camera": {
+      "name": "Wznów kamerę",
+      "description": "Wznawia jedną kamerę, listę kamer albo wszystkie wstrzymane kamery. Przywracane są tylko wartości zmienione przez integrację i tylko wtedy, gdy nadal są takie, jak je ustawiła. Jeśli celu nie da się przywrócić, kamera pozostaje wstrzymana i powstaje powiadomienie.",
+      "fields": {
+        "camera": {
+          "name": "Kamera",
+          "description": "ID encji kamery, ID kamery Frigate albo lista ID."
+        },
+        "camera_entity_id": {
+          "name": "ID encji kamery",
+          "description": "Alias pola Kamera, dla automatyzacji z jawnym nazewnictwem."
+        },
+        "cameras": {
+          "name": "Kamery",
+          "description": "Lista ID kamer Frigate albo ID encji kamer."
+        },
+        "operation_id": {
+          "name": "ID operacji",
+          "description": "Opcjonalny klucz idempotencji do bezpiecznych powtórzeń (maksymalnie 128 znaków)."
+        }
+      }
+    },
+    "extend_privacy": {
+      "name": "Przedłuż prywatność",
+      "description": "Dodaje minuty do istniejącego, skończonego terminu ręcznej prywatności, zachowując jej zakres i zapisany stan do przywrócenia.",
+      "fields": {
+        "camera": {
+          "name": "Kamera",
+          "description": "ID encji kamery, ID kamery Frigate albo lista ID."
+        },
+        "camera_entity_id": {
+          "name": "ID encji kamery",
+          "description": "Alias pola Kamera, dla automatyzacji z jawnym nazewnictwem."
+        },
+        "cameras": {
+          "name": "Kamery",
+          "description": "Lista ID kamer Frigate albo ID encji kamer."
+        },
+        "duration_minutes": {
+          "name": "Dodatkowe minuty",
+          "description": "Minuty dodawane do obecnego terminu."
+        },
+        "operation_id": {
+          "name": "ID operacji",
+          "description": "Opcjonalny klucz idempotencji do bezpiecznych powtórzeń (maksymalnie 128 znaków)."
+        }
+      }
+    },
+    "get_status": {
+      "name": "Pobierz stan",
+      "description": "Zwraca stan prywatności, zakres, wyniki dla celów i obsługę kanałów dla każdej kamery. Niczego nie zmienia.",
+      "fields": {
+        "camera": {
+          "name": "Kamera",
+          "description": "ID encji kamery, ID kamery Frigate albo lista ID."
+        },
+        "camera_entity_id": {
+          "name": "ID encji kamery",
+          "description": "Alias pola Kamera, dla automatyzacji z jawnym nazewnictwem."
+        },
+        "cameras": {
+          "name": "Kamery",
+          "description": "Lista ID kamer Frigate albo ID encji kamer."
+        }
+      }
+    }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "paused": "Pauza prywatności potwierdzona",
+      "resumed": "Pauza prywatności zakończona",
+      "partial": "Pauza prywatności niepełna",
+      "failed": "Akcja prywatności nieudana",
+      "overridden": "Pauza prywatności zmieniona poza integracją"
     }
   }
 }
