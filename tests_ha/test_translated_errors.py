@@ -25,4 +25,5 @@ async def test_hard_stop_without_supervisor_returns_translated_message(hass: Hom
     with pytest.raises(ServiceValidationError) as err:
         await hass.services.async_call(DOMAIN, service, {}, blocking=True, context=Context(user_id=hass_admin_user.id))
     assert err.value.translation_key == "hard_stop_not_supervisor"
-    assert str(err.value) == _message("hard_stop_not_supervisor")
+    # Home Assistant drops the trailing full stop of a translated exception message.
+    assert str(err.value) == _message("hard_stop_not_supervisor").rstrip(".")
