@@ -98,8 +98,13 @@ async def test_default_scope_device_triggers_and_logbook(hass: HomeAssistant, ha
     assert calls[1]["duration_minutes"]==15
     # Device triggers exist only on per-camera devices, not on the hub device.
     devices=dr.async_get(hass)
-    camera_device=devices.async_get_device(identifiers={(DOMAIN,"synthetic_front")})
-    hub=devices.async_get_device(identifiers={(DOMAIN,DOMAIN)})
+    def device(identifier):
+        # HA 2026.10 deprecates async_get_device; keep older cores working.
+        if hasattr(devices,"async_get_device_by_identifier"):
+            return devices.async_get_device_by_identifier(identifier,entry.entry_id)
+        return devices.async_get_device(identifiers={identifier})
+    camera_device=device((DOMAIN,"synthetic_front"))
+    hub=device((DOMAIN,DOMAIN))
     triggers=await device_trigger.async_get_triggers(hass,camera_device.id)
     assert sorted(item["type"] for item in triggers)==sorted(PUBLIC_EVENTS)
     assert hub is None or await device_trigger.async_get_triggers(hass,hub.id)==[]
