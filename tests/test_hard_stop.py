@@ -68,7 +68,7 @@ class Clock:
 class Supervisor:
     """Fake Supervisor: add-on list, state readback and stop/start effects."""
 
-    def __init__(self, addons=None, state="started"):
+    def __init__(self, addons=None, state="started", stop_state="stopped"):
         self.addons = addons if addons is not None else [
             {"slug": SLUG, "name": "Frigate (Full Access)", "state": state},
             {"slug": "core_mosquitto", "name": "Mosquitto broker", "state": "started"},
@@ -76,6 +76,7 @@ class Supervisor:
         self.states = {item["slug"]: item.get("state", "started") for item in self.addons}
         self.ignore: set[str] = set()
         self.fail: set[str] = set()
+        self.stop_state = stop_state
         self.reads = 0
 
     async def state(self, slug):
@@ -87,7 +88,7 @@ class Supervisor:
             raise RuntimeError("supervisor refused")
         if service in self.ignore:
             return
-        self.states[slug] = "stopped" if service == "addon_stop" else "started"
+        self.states[slug] = self.stop_state if service == "addon_stop" else "started"
 
 
 class Services:
@@ -248,6 +249,42 @@ def test_stop_confirmed_by_supervisor_readback():
         assert stopped == [{"addon": SLUG, "ends_at": storage.record["ends_at"], "source": "manual"}]
         assert not hass.bus.of(const.EVENT_HARD_STOP_FAILED)
         await manager.async_unload()
+    asyncio.run(scenario())
+
+
+def test_stop_ending_in_supervisor_error_state_is_a_confirmed_stop():
+    # Frigate 0.18 exits non-zero on SIGTERM; the Supervisor then reports "error".
+    async def scenario():
+        hass, manager, storage, supervisor = _setup(options=ENABLED, supervisor=Supervisor(stop_state="error"))
+        result = await manager.async_stop(5)
+        assert result["ok"] is True and result["addon_state"] == "error"
+        assert storage.record["phase"] == "stopped" and storage.record.get("reason") is None
+        assert manager.status()["frigate_stopped"] is True and manager.status()["problem"] is False
+        assert hass.bus.of(const.EVENT_FRIGATE_STOPPED) and not hass.bus.of(const.EVENT_HARD_STOP_FAILED)
+        await _handler(hass, "start_frigate")(_call())
+        assert supervisor.states[SLUG] == "started" and storage.record["phase"] == "idle"
+        await manager.async_unload()
+
+        # A stop recorded as failed earlier is corrected by readback of the error state.
+        supervisor2 = Supervisor(state="error")
+        hass2, manager2, storage2, _ = _setup(options=ENABLED, supervisor=supervisor2,
+                                              record={"phase": "stop_failed", "addon": SLUG,
+                                                      "reason": "stop_not_confirmed"})
+        hass2.is_running = False  # load the saved record without running recovery
+        await manager2.async_setup()
+        await manager2.async_reconcile()
+        assert storage2.record["phase"] == "stopped" and storage2.record.get("reason") is None
+        await manager2.async_unload()
+
+        # A restart in the middle of a stop that ended in the error state recovers as stopped.
+        hass3, manager3, storage3, _ = _setup(options=ENABLED, supervisor=Supervisor(state="error"),
+                                              record={"phase": "stopping", "addon": SLUG,
+                                                      "ends_at": (T0 + timedelta(minutes=10)).isoformat()})
+        hass3.is_running = False
+        await manager3.async_setup()
+        await manager3.async_recover()
+        assert storage3.record["phase"] == "stopped"
+        await manager3.async_unload()
     asyncio.run(scenario())
 
 

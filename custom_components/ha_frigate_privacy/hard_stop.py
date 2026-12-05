@@ -60,6 +60,10 @@ RECONCILE_INTERVAL = 60.0
 # Frigate needs time to load its cameras after the add-on reports started.
 SETTLE_AFTER_START = timedelta(seconds=120)
 MAX_DURATION_MINUTES = 1440
+# After a requested stop the Supervisor reports "stopped", or "error" when the
+# container exits with a non-zero code (Frigate 0.18 does on SIGTERM). Both mean
+# the add-on is not running, so both confirm a stop.
+ADDON_DOWN_STATES = frozenset({"stopped", "error"})
 
 NOTIFICATION_ID = f"{DOMAIN}_frigate_hard_stop"
 
@@ -338,7 +342,7 @@ class HardStopManager:
             async with self._lock:
                 slug = self._record.get("addon")
                 observed = await self._addon_state(slug) if slug else None
-                if observed == "stopped":
+                if observed in ADDON_DOWN_STATES:
                     await self._save({**self._record, "phase": PHASE_STOPPED, "addon_state": observed,
                                       "stopped_at": self._iso(), "reason": None})
                 else:
@@ -390,8 +394,8 @@ class HardStopManager:
             observed = await self._addon_state(slug)
             if observed != "stopped":
                 error = await self._call("addon_stop", slug, context)
-                observed = await self._wait_for(slug, "stopped", attempts=1 if error else VERIFY_ATTEMPTS)
-            if observed == "stopped":
+                observed = await self._wait_for(slug, ADDON_DOWN_STATES, attempts=1 if error else VERIFY_ATTEMPTS)
+            if observed in ADDON_DOWN_STATES:
                 record = await self._save({**self._record, "phase": PHASE_STOPPED, "addon_state": observed,
                                            "stopped_at": self._record.get("stopped_at") or self._iso(),
                                            "reason": None})
@@ -500,7 +504,7 @@ class HardStopManager:
                 self._cancel_timers()
                 self._fire(EVENT_FRIGATE_STARTED, {"addon": slug, "source": "external"})
                 self._kick_scheduler_after_settle()
-            elif phase == PHASE_STOP_FAILED and observed == "stopped":
+            elif phase == PHASE_STOP_FAILED and observed in ADDON_DOWN_STATES:
                 await self._save({**self._record, "phase": PHASE_STOPPED, "addon_state": observed,
                                   "stopped_at": self._iso(), "reason": None})
                 self._fire(EVENT_FRIGATE_STOPPED, {"addon": slug, "ends_at": self._record.get("ends_at"),
@@ -551,11 +555,12 @@ class HardStopManager:
             return "supervisor_error"
         return None
 
-    async def _wait_for(self, slug: str, wanted: str, *, attempts: int) -> str | None:
+    async def _wait_for(self, slug: str, wanted: str | frozenset[str], *, attempts: int) -> str | None:
+        accepted = {wanted} if isinstance(wanted, str) else wanted
         observed = None
         for attempt in range(max(1, attempts)):
             observed = await self._addon_state(slug)
-            if observed == wanted:
+            if observed in accepted:
                 return observed
             if attempt + 1 < attempts:
                 await asyncio.sleep(VERIFY_DELAY)

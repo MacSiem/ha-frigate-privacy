@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.8.1 (2026-12-05)
+
+- Fix: "Stop Frigate completely" now confirms the stop when the Supervisor reports the Frigate add-on as `error` after stopping it. Frigate 0.18 exits with a non-zero code when it is stopped, so the stop was shown as failed although Frigate was down. A stop saved as failed this way is corrected on the next readback and after a Home Assistant restart.
+
 ## 6.8.0 (2026-12-05)
 
 - The Frigate processing scope also turns off supported GenAI object and review descriptions, Birdseye, Frigate notifications and live audio transcription. Each channel is shown per camera as supported, not supported or unknown, and counts as stopped only after Frigate confirms it.
