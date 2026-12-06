@@ -45,10 +45,16 @@ test('camera filter scopes bulk actions and compact uses narrow grid without exp
 });
 test('visual editor saves all applicable options, preserves unknown keys, rejects hidden default',async()=>{
  const f=await fixture();try{
-  const e=f.w.document.createElement('ha-frigate-privacy-editor');e.hass=f.hass;e.setConfig({title:'Example',future:{keep:true}});f.w.document.body.append(e);let config;e.addEventListener('config-changed',v=>{config=v.detail.config;e.setConfig(config);});
-  const compact=e.shadowRoot.querySelector('[data-config="compact"]');assert.ok(compact);compact.checked=true;compact.dispatchEvent(new f.w.Event('change'));assert.equal(config.compact,true);assert.equal(config.future.keep,true);
-  const cameras=e.shadowRoot.querySelector('[data-config="cameras"]');assert.ok(cameras);cameras.value='front, garden';cameras.dispatchEvent(new f.w.Event('change'));assert.deepEqual(Array.from(config.cameras),['front','garden']);
-  assert.ok(e.shadowRoot.querySelector('[data-config="default_tab"]'));assert.ok(e.shadowRoot.querySelector('[data-config="show_help"]'));assert.ok(e.shadowRoot.querySelector('[data-config="show_support"]'));
+  const e=f.w.document.createElement('ha-frigate-privacy-editor');e.hass=f.hass;e.setConfig({title:'Example',compact:true,future:{keep:true}});f.w.document.body.append(e);let config;e.addEventListener('config-changed',v=>{config=v.detail.config;e.setConfig(config);});
+  const form=e.shadowRoot.querySelector('ha-form');const change=value=>form.dispatchEvent(new f.w.CustomEvent('value-changed',{detail:{value}}));
+  const names=[];const walk=items=>items.forEach(item=>item.schema?walk(item.schema):names.push(item.name));walk(form.schema);
+  for(const name of ['variant','title','tabs','default_tab','cameras','quick_actions','show_header','show_help','show_support','appearance','tap_target'])assert.ok(names.includes(name),name);
+  const cameras=form.schema.flatMap(item=>item.schema||[item]).find(item=>item.name==='cameras');assert.deepEqual(JSON.parse(JSON.stringify(cameras.selector)),{entity:{multiple:true,filter:{domain:'camera'}}});
+  change({...form.data,cameras:['camera.front','camera.garden']});assert.deepEqual(Array.from(config.cameras),['camera.front','camera.garden']);assert.equal(config.compact,true,'legacy compact stays until a size is chosen');assert.equal(config.future.keep,true);
+  change({...form.data,variant:'tile',show_help:false});assert.equal(config.variant,'tile');assert.equal('compact' in config,false);assert.equal(config.show_help,false);
+  change({...form.data,tabs:['schedule','state'],default_tab:'control'});assert.deepEqual(Array.from(config.tabs),['schedule','state']);assert.equal('default_tab' in config,false,'a hidden default tab is not saved');
+  change({...form.data,tabs:['control','schedule','state','history','actions','info'],default_tab:'control',cameras:[],show_help:true});
+  assert.deepEqual(JSON.parse(JSON.stringify(config)),{title:'Example',future:{keep:true},variant:'tile'});
  }finally{f.close();}
 });
 
@@ -121,12 +127,12 @@ test('camera-filtered history retains only matching validated producer rows and 
 test('visual editor gives the default-tab and camera fields localized accessible names',async()=>{
  const f=await fixture();try{
   const e=f.w.document.createElement('ha-frigate-privacy-editor');e.hass=f.hass;e.setConfig({future:{keep:true}});f.w.document.body.append(e);
-  const name=field=>field.getAttribute('aria-label')||Array.from(field.labels||[],l=>l.textContent).join(' ');
-  assert.match(name(e.shadowRoot.querySelector('[data-config="default_tab"]')),/Default tab/);
-  assert.match(name(e.shadowRoot.querySelector('[data-config="cameras"]')),/Cameras/);
+  const form=e.shadowRoot.querySelector('ha-form');
+  assert.equal(form.computeLabel({name:'default_tab'}),'First tab');assert.match(form.computeLabel({name:'cameras'}),/Cameras/);
+  const tabs=form.schema.flatMap(item=>item.schema||[item]).find(item=>item.name==='tabs');assert.equal(tabs.selector.select.options.find(o=>o.value==='actions').label,'Notifications and actions');
   e.hass={...f.hass,language:'pl'};
-  assert.match(name(e.shadowRoot.querySelector('[data-config="default_tab"]')),/Domyślna zakładka/);
-  assert.match(name(e.shadowRoot.querySelector('[data-config="cameras"]')),/Kamery/);
+  assert.equal(form.computeLabel({name:'default_tab'}),'Pierwsza zakładka');assert.match(form.computeLabel({name:'cameras'}),/Kamery/);
+  const plTabs=form.schema.flatMap(item=>item.schema||[item]).find(item=>item.name==='tabs');assert.equal(plTabs.selector.select.options.find(o=>o.value==='control').label,'Sterowanie');
  }finally{f.close();}
 });
 

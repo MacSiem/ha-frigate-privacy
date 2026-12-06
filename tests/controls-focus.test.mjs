@@ -32,10 +32,14 @@ for(const sourcePath of ['ha-frigate-privacy.js','custom_components/ha_frigate_p
   b=f.r.querySelector('[data-schedule-delete="0"]');b.focus();b.click();f.state.schedules=[{...f.state.schedules[0],id:'stable-b'}];f.resolve({deleted:true});await tick();assert.ok(f.r.activeElement?.matches('[data-tab="schedule"],[data-tab-picker]'));assert.notEqual(f.r.activeElement?.dataset.scheduleDelete,'0');
  }finally{f.close();}});
  test(sourcePath+': switching tabs while pending preserves the new focus',async()=>{const f=await fixture();try{f.r.querySelector('[data-action="pause-custom"]').focus();f.r.querySelector('[data-action="pause-custom"]').click();const tab=f.r.querySelector('[data-tab="info"]');tab.focus();tab.click();f.resolve();await tick();assert.equal(f.r.activeElement?.dataset.tab,'info');}finally{f.close();}});
- test(sourcePath+': editor echo, hass, empty title and reconnect keep node and backward selection',async()=>{const f=await fixture();try{
-  const e=f.w.document.createElement('ha-frigate-privacy-editor');e.setConfig({title:'Example',future:{keep:true}});f.w.document.body.append(e);let count=0;e.addEventListener('config-changed',event=>{count++;e.setConfig(event.detail.config);});
-  const input=e.shadowRoot.querySelector('input');input.focus();input.value='A & <B>';input.setSelectionRange(1,5,'backward');input.dispatchEvent(new f.w.Event('input'));assert.equal(e.shadowRoot.querySelector('input'),input);assert.equal(e.shadowRoot.activeElement,input);assert.equal(input.selectionDirection,'backward');
-  e.hass={language:'pl'};assert.equal(e.shadowRoot.activeElement,input);assert.equal(input.selectionStart,1);assert.equal(input.selectionDirection,'backward');assert.ok(e.shadowRoot.textContent.includes('Tytuł'));
-  input.value='';input.dispatchEvent(new f.w.Event('input'));assert.equal(input.value,'');e.setConfig({...e._config,title:'External'});assert.equal(input.value,'External');e.remove();f.w.document.body.append(e);input.value='Once';input.dispatchEvent(new f.w.Event('input'));assert.equal(count,3);assert.equal(e._config.future.keep,true);
+ test(sourcePath+': editor keeps one ha-form through echo, hass, empty title and reconnect',async()=>{const f=await fixture();try{
+  const e=f.w.document.createElement('ha-frigate-privacy-editor');e.setConfig({title:'Example',future:{keep:true}});f.w.document.body.append(e);let count=0,last;e.addEventListener('config-changed',event=>{count++;last=event.detail.config;e.setConfig(event.detail.config);});
+  const form=e.shadowRoot.querySelector('ha-form');assert.ok(form);assert.equal(form.data.title,'Example');assert.equal(form.data.show_header,true);
+  const change=value=>form.dispatchEvent(new f.w.CustomEvent('value-changed',{detail:{value}}));
+  change({...form.data,title:'A & <B>'});assert.equal(e.shadowRoot.querySelector('ha-form'),form);assert.equal(last.title,'A & <B>');assert.equal(form.data.title,'A & <B>');
+  e.hass={language:'pl'};assert.equal(e.shadowRoot.querySelector('ha-form'),form);assert.equal(form.computeLabel({name:'title'}),'Tytuł');assert.equal(form.computeLabel({name:'cameras'}),'Kamery (puste = wszystkie)');
+  change({...form.data,title:''});assert.equal('title' in last,false);e.setConfig({...e._config,title:'External'});assert.equal(form.data.title,'External');
+  e.remove();f.w.document.body.append(e);assert.equal(e.shadowRoot.querySelector('ha-form'),form);change({...form.data,title:'Once'});assert.equal(count,3);assert.equal(e._config.future.keep,true);
+  assert.deepEqual(Object.keys(last).sort(),['future','title']);
  }finally{f.close();}});
 }

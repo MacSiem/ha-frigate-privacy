@@ -902,6 +902,172 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
     @media (max-width: 620px) { .header, .body { padding-left: 16px; padding-right: 16px; } .header { align-items: flex-start; flex-wrap: wrap; } .brand { width: 100%; } .status-pill { max-width: 100%; margin-left: 57px; } .tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; } .camera-grid, .form-grid, .state-row, .schedule-item { grid-template-columns: 1fr; } .phase { justify-self: start; } .field-wide { grid-column: auto; } .days { grid-template-columns: repeat(4, minmax(0, 1fr)); } .donate-section { flex-direction: row; align-items: center; } .donate-buttons { flex-direction: column; } .duration-row { grid-template-columns: 1fr; } }
   `;
 
+  // Card sizes (button / tile / compact / full) from the shared layout module.
+  // No `variant` keeps the 6.8 full card; `compact: true` keeps its own 6.8 look.
+  const LAYOUT = createCardLayoutV1();
+  const FP_TAG = 'ha-frigate-privacy';
+  const FP_DOMAIN = 'ha_frigate_privacy';
+  const FP_LAYOUT = {
+    tabs: ['control','schedule','state','history','actions','info'], defaultTab: 'control',
+    tabLabels: {control:{en:'Control',pl:'Sterowanie'},schedule:{en:'Schedule',pl:'Harmonogram'},state:{en:'State',pl:'Stan'},history:{en:'History',pl:'Historia'},actions:{en:'Notifications and actions',pl:'Powiadomienia i akcje'},info:{en:'Information',pl:'Informacje'}},
+    quickActions: [
+      {id:'pause_all_15', label:{en:'Pause all 15 min',pl:'Wstrzymaj wszystkie 15 min'}, default:true},
+      {id:'resume_all', label:{en:'Resume all',pl:'Wznów wszystkie'}, default:true},
+      {id:'extend_15', label:{en:'Extend +15 min',pl:'Przedłuż +15 min'}, default:true},
+      {id:'pause_all_30', label:{en:'Pause all 30 min',pl:'Wstrzymaj wszystkie 30 min'}},
+    ],
+    scope: {cameras:{selector:'entity', domain:'camera', multiple:true}},
+    // Keys read before 6.9 never start throwing; their own checks stay in setConfig.
+    lenientKeys: ['title','compact','tabs','default_tab','cameras','show_help','show_support'],
+    legacyCompact: {grid:{columns:6, min_rows:2, min_columns:3}, cardSize:3},
+    fullGrid: {columns:12, min_rows:4, min_columns:3}, fullCardSize:7, compactCardSize:3,
+    summary: (hass, config) => fpSummary(hass, config, null),
+  };
+  const FP_SMALL_VARIANTS = ['button','tile','compact'];
+  // Short text for the pill sub-buttons of a wide button; the full label stays the accessible name.
+  const FP_SHORT_LABELS = {pause_all_15:{en:'15 min',pl:'15 min'}, pause_all_30:{en:'30 min',pl:'30 min'}, resume_all:{en:'Resume',pl:'Wznów'}, extend_15:{en:'+15 min',pl:'+15 min'}};
+  const fpShortLabels = (html, pl) => html.replace(/ data-hat-action="([a-z0-9_]+)"/g, (match, id) => FP_SHORT_LABELS[id] ? `${match} data-fp-short="${_esc(FP_SHORT_LABELS[id][pl ? 'pl' : 'en'])}"` : match);
+  const FP_RECORD_PHASES = ['pausing','paused','partial','resuming','error'];
+  const fpIsoTime = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value) && Number.isFinite(Date.parse(value)) ? value : null;
+  const fpCameraFilter = config => Array.isArray(config?.cameras) && config.cameras.length ? config.cameras : null;
+  const fpInScope = (filter, id, entityId) => !filter || filter.includes(id) || filter.includes(`camera.${id}`) || (!!entityId && filter.includes(entityId));
+
+  // Read-only state from the integration's own entities (household members, or
+  // before the admin-only state has loaded). Cached per entity registry object.
+  const fpEntityIndex = new WeakMap();
+  function fpEntities(hass) {
+    const registry = hass?.entities;
+    if (!registry || typeof registry !== 'object') return null;
+    let index = fpEntityIndex.get(registry);
+    if (!index) {
+      const own = Object.values(registry).filter(item => item && item.platform === FP_DOMAIN && typeof item.entity_id === 'string');
+      index = {
+        cameras: own.filter(item => item.translation_key === 'privacy_state' && item.entity_id.startsWith('sensor.')),
+        until: own.filter(item => item.translation_key === 'privacy_until' && item.entity_id.startsWith('sensor.')),
+        hardStop: own.find(item => item.translation_key === 'frigate_hard_stop')?.entity_id || null,
+        hardStopProblem: own.find(item => item.translation_key === 'frigate_hard_stop_problem')?.entity_id || null,
+        any: own.length > 0,
+      };
+      fpEntityIndex.set(registry, index);
+    }
+    return index;
+  }
+  function fpEntitySnapshot(hass, config) {
+    const index = fpEntities(hass);
+    if (!index || !index.any) return {available:false};
+    const filter = fpCameraFilter(config), states = hass.states || {};
+    const cameraId = item => {
+      const identifiers = hass.devices?.[item.device_id]?.identifiers;
+      const match = Array.isArray(identifiers) ? identifiers.find(pair => Array.isArray(pair) && pair[0] === FP_DOMAIN && pair[1] !== FP_DOMAIN) : null;
+      return match ? String(match[1]) : item.entity_id.slice(7).replace(/_privacy_state$/, '');
+    };
+    const cameras = [], records = {};
+    let unavailable = 0;
+    for (const item of index.cameras) {
+      const id = cameraId(item);
+      if (!fpInScope(filter, id)) continue;
+      const state = states[item.entity_id], device = hass.devices?.[item.device_id];
+      cameras.push({id, name:device?.name_by_user || device?.name || id});
+      if (!state || state.state === 'unavailable' || state.state === 'unknown') { unavailable += 1; continue; }
+      if (!FP_RECORD_PHASES.includes(state.state)) continue;
+      const until = index.until.find(other => other.device_id && other.device_id === item.device_id);
+      records[id] = {phase:state.state, ends_at:fpIsoTime(states[until?.entity_id]?.state), resume_blocked:state.attributes?.resume_blocked === true};
+    }
+    const on = entityId => !!entityId && states[entityId]?.state === 'on';
+    return {available:true, recovering:cameras.length > 0 && unavailable === cameras.length, cameras, records,
+      hardStop:index.hardStop ? {active:on(index.hardStop), problem:on(index.hardStopProblem), endsAt:fpIsoTime(states[index.hardStop]?.attributes?.ends_at)} : null,
+      schedules:null, actions:[]};
+  }
+  // Next start of an enabled schedule (days 1 = Monday … 7 = Sunday) in HA's time zone.
+  function fpNextSchedule(schedules, timeZone, now = Date.now()) {
+    if (!Array.isArray(schedules) || !schedules.length) return null;
+    let parts;
+    try { parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {timeZone, weekday:'short', hour:'2-digit', minute:'2-digit', hourCycle:'h23'}).formatToParts(now).map(part => [part.type, part.value])); } catch (_) { return null; }
+    const today = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].indexOf(parts.weekday) + 1, minute = Number(parts.hour) * 60 + Number(parts.minute);
+    if (!today) return null;
+    let best = null;
+    for (const item of schedules) {
+      if (!item || item.enabled === false || !Array.isArray(item.days)) continue;
+      const start = (Number(item.startHour) || 0) * 60 + (Number(item.startMin) || 0);
+      for (let offset = 0; offset < 8; offset += 1) {
+        const day = (today - 1 + offset) % 7 + 1;
+        if (!item.days.includes(day) || (offset === 0 && start <= minute)) continue;
+        const delta = offset * 1440 + start - minute;
+        if (!best || delta < best.delta) best = {delta, offset, day, start};
+        break;
+      }
+    }
+    return best;
+  }
+  // One summary for the button, tile and compact sizes. `snapshot` is the
+  // administrator's integration state; without it the entities are used.
+  function fpSummary(hass, config = {}, snapshot = null) {
+    const pl = String(hass?.language || hass?.locale?.language || '').startsWith('pl');
+    const title = typeof config?.title === 'number' ? String(config.title) : typeof config?.title === 'string' ? config.title.trim() : '';
+    const name = title || (pl ? 'Prywatność kamer' : 'Camera privacy');
+    const data = snapshot || fpEntitySnapshot(hass, config);
+    const format = createFormatUi.forHass(hass);
+    const actions = Array.isArray(data.actions) ? data.actions : [];
+    if (!data.available) return {icon:'mdi:shield-off-outline', name, value:pl ? 'Niedostępna' : 'Unavailable', secondary:pl ? 'Integracja Frigate Privacy nie odpowiada' : 'Frigate Privacy integration is not available', state:'error', actions:[]};
+    const until = value => {
+      const time = Date.parse(value), text = format.clock(value);
+      if (!text) return '';
+      const day = time - Date.now() > 20 * 3600000 ? `${format.date(value, true)} ` : '';
+      return `${pl ? 'Do' : 'Until'} ${day}${text}`;
+    };
+    if (data.hardStop?.active || data.hardStop?.problem) {
+      return {icon:'mdi:shield-lock', name, value:data.hardStop.problem ? (pl ? 'Problem z zatrzymaniem Frigate' : 'Frigate stop problem') : (pl ? 'Frigate zatrzymany' : 'Frigate stopped'),
+        secondary:data.hardStop.endsAt ? until(data.hardStop.endsAt) : '', state:data.hardStop.problem ? 'error' : 'ok', actions:[]};
+    }
+    if (data.recovering) return {icon:'mdi:shield-sync-outline', name, value:pl ? 'Odzyskiwanie stanu' : 'Recovering state', secondary:'', state:'warn', actions:[]};
+    const cameras = data.cameras || [], records = data.records || {};
+    const phaseOf = id => records[id]?.phase || null;
+    const total = cameras.length;
+    const paused = cameras.filter(camera => phaseOf(camera.id) === 'paused').length;
+    const moving = cameras.filter(camera => ['pausing','resuming'].includes(phaseOf(camera.id))).length;
+    const failing = cameras.filter(camera => ['partial','error'].includes(phaseOf(camera.id)) || records[camera.id]?.resume_blocked).length;
+    const anyPrivate = cameras.some(camera => phaseOf(camera.id));
+    let value;
+    if (failing) value = format.count(failing, pl ? {one:'kamera z problemem', few:'kamery z problemem', many:'kamer z problemem', other:'kamery z problemem'} : {one:'camera with a problem', other:'cameras with a problem'});
+    else if (!total) value = pl ? 'Brak kamer' : 'No cameras';
+    else if (moving) value = pl ? 'Trwa zmiana' : 'Applying';
+    else if (!paused) value = pl ? 'Wszystkie nagrywają' : 'All recording';
+    else if (paused === total) value = pl ? 'Wszystkie wstrzymane' : 'All paused';
+    else value = pl ? `${format.number(paused)} z ${format.number(total)} wstrzymane` : `${format.number(paused)} of ${format.number(total)} paused`;
+    const ends = cameras.map(camera => fpIsoTime(records[camera.id]?.ends_at)).filter(Boolean).filter(value => Date.parse(value) > Date.now()).sort((a, b) => Date.parse(a) - Date.parse(b));
+    let secondary = '';
+    if (ends.length) secondary = until(ends[0]);
+    else if (anyPrivate) secondary = pl ? 'Bez terminu' : 'No end time';
+    else {
+      const next = fpNextSchedule(data.schedules, format.timeZone);
+      if (next) {
+        const clock = `${String(Math.floor(next.start / 60)).padStart(2, '0')}:${String(next.start % 60).padStart(2, '0')}`;
+        const days = pl ? ['pn','wt','śr','cz','pt','so','nd'] : ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+        secondary = `${pl ? 'Harmonogram' : 'Schedule'} ${next.offset ? days[next.day - 1] + ' ' : ''}${clock}`;
+      }
+    }
+    return {icon:anyPrivate ? 'mdi:shield-lock' : 'mdi:shield-lock-outline', name, value, secondary,
+      state:failing ? 'error' : moving ? 'warn' : paused ? 'ok' : 'idle', actions};
+  }
+  // Consumer styles for the small sizes: state tint like the owner's dashboard
+  // buttons, the resume confirmation and the result toast.
+  const FP_SMALL_CSS = `:host{display:block;block-size:100%;font-family:var(--ha-font-family-body,var(--paper-font-body1_-_font-family,inherit))}
+[data-fp-small]{block-size:100%}
+.hat-l[data-variant=button] .hat-l-name{font-weight:600}
+@container (min-width:300px){.hat-l[data-variant=button] .hat-l-actions button[data-fp-short]{inline-size:auto;block-size:30px;min-inline-size:44px;padding:0 10px;gap:4px;border-radius:var(--ha-tools-action-radius,999px);font-size:12px;font-weight:600;--mdc-icon-size:16px}.hat-l[data-variant=button] .hat-l-actions button[data-fp-short]::after{content:attr(data-fp-short)}}
+.hat-l[data-state=warn]:not([style*="--hat-l-accent"]),.hat-l[data-state=error]:not([style*="--hat-l-accent"]){background:color-mix(in srgb,var(--hat-l-state) 22%,var(--hat-l-bg))}
+dialog[data-resume-confirm]{box-sizing:border-box;inline-size:min(calc(100vw - 32px),420px);padding:20px;border:1px solid var(--divider-color,#e0e0e0);border-radius:var(--ha-dialog-border-radius,16px);background:var(--ha-dialog-surface-background,var(--card-background-color,#fff));color:var(--primary-text-color,#212121);font:inherit}
+dialog[data-resume-confirm]::backdrop{background:var(--ha-dialog-scrim-color,rgba(0,0,0,.32))}
+dialog[data-resume-confirm] h3{margin:0 0 8px;font-size:18px;line-height:1.3}
+dialog[data-resume-confirm] p,dialog[data-resume-confirm] ul{margin:0 0 8px;color:var(--secondary-text-color,#727272);font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+dialog[data-resume-confirm] .form-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:12px}
+dialog[data-resume-confirm] .btn{min-block-size:44px;min-inline-size:44px;padding:10px 16px;border:1px solid var(--divider-color,#e0e0e0);border-radius:12px;background:var(--card-background-color,#fff);color:var(--primary-text-color,#212121);font:inherit;font-weight:700;cursor:pointer}
+dialog[data-resume-confirm] .btn-danger{border-color:transparent;background:var(--error-color,#db4437);color:var(--text-primary-color,#fff)}
+dialog[data-resume-confirm] .btn:focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offset:2px}
+.toast{position:fixed;inset-inline-start:50%;inset-block-end:24px;z-index:10;max-inline-size:min(calc(100vw - 32px),520px);box-sizing:border-box;transform:translate(-50%,90px);opacity:0;pointer-events:none;padding:12px 16px;border-radius:12px;background:#101828;color:#fff;font-size:14px;line-height:1.45;overflow-wrap:anywhere;transition:.22s}
+.toast.show{transform:translate(-50%,0);opacity:1}.toast.error{background:var(--error-color,#db4437)}
+@media (prefers-reduced-motion:reduce){.toast{transition:none}}`;
+
   class HaFrigatePrivacy extends HTMLElement {
     constructor() {
       super(); this.attachShadow({ mode: 'open' }); this._config = {}; this._hass = null; this._helpOpen = null;
@@ -945,8 +1111,74 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
 
     static getConfigElement() { return document.createElement('ha-frigate-privacy-editor'); }
     static getStubConfig() { return { type: 'custom:ha-frigate-privacy', title: 'Frigate Privacy' }; }
-    getCardSize() { return this._config.compact ? 3 : 7; }
-    getGridOptions() { return { columns:this._config.compact ? 6 : 12, min_rows:this._config.compact ? 2 : 4, min_columns:3 }; }
+    getCardSize() { return LAYOUT.cardSize(this._layout || {variant:null, compact:this._config.compact === true}, FP_LAYOUT); }
+    getGridOptions() { return LAYOUT.cardGridOptions(this._layout || {variant:null, compact:this._config.compact === true}, FP_LAYOUT); }
+    _isSmall() { return FP_SMALL_VARIANTS.includes(this._layout?.variant); }
+    // Integration state for the small sizes; null until the admin-only state is loaded.
+    _smallSnapshot() {
+      if (this._permissionDenied || !this._integrationChecked || !this._integrationAvailable || !this._periodAuthority()) return null;
+      const cameras = this._visibleCameras().map(camera => ({id:camera.camera_id, name:camera.name}));
+      const records = Object.fromEntries(Object.entries(this._visibleRecords(this._paused)).map(([id, record]) => [id, {phase:FP_RECORD_PHASES.includes(record?.phase) ? record.phase : 'paused', ends_at:fpIsoTime(record?.ends_at), resume_blocked:record?.resume_blocked === true}]));
+      return {available:true, recovering:!this._recoveryReady, cameras, records, schedules:this._schedules,
+        hardStop:this._hardStop ? {active:this._hardStop.active, problem:this._hardStop.problem, endsAt:this._hardStop.endsAt} : null,
+        actions:this._smallActions()};
+    }
+    _extendTargets() { return this._visibleCameras().filter(camera => { const record = this._ownCameraRecord(this._paused, camera.camera_id); return record?.active !== false && record?.phase === 'paused' && !!fpIsoTime(record?.ends_at); }).map(camera => camera.camera_id); }
+    // Same requests, confirmation and readback as the full card's buttons.
+    _smallActions() {
+      const pl = this._lang === 'pl', disabled = !!(this._busy || this._mutationWire || !this._recoveryReady || this._hardStopBlocks());
+      const actions = [];
+      if (this._quickAllTargets().length) actions.push({id:'pause_all_15', label:pl ? 'Wstrzymaj wszystkie 15 min' : 'Pause all 15 min', icon:'mdi:timer-lock-outline', disabled}, {id:'pause_all_30', label:pl ? 'Wstrzymaj wszystkie 30 min' : 'Pause all 30 min', icon:'mdi:timer-lock-outline', disabled});
+      if (this._quickAllPaused().length) actions.push({id:'resume_all', label:pl ? 'Wznów wszystkie' : 'Resume all', icon:'mdi:play-circle-outline', disabled});
+      if (this._extendTargets().length) actions.push({id:'extend_15', label:pl ? 'Przedłuż +15 min' : 'Extend +15 min', icon:'mdi:timer-plus-outline', disabled});
+      return actions;
+    }
+    _runSmallAction(id) {
+      if (id === 'pause_all_15') return this._quickPauseAll(15);
+      if (id === 'pause_all_30') return this._quickPauseAll(30);
+      if (id === 'resume_all') return this._resume(this._quickAllPaused());
+      if (id === 'extend_15') {
+        const cameras = this._extendTargets();
+        if (!cameras.length) return false;
+        return this._runMutation('extend_privacy', {cameras, duration_minutes:15, operation_id:this._newOperationId('extend-all')});
+      }
+      return false;
+    }
+    _smallGesture(which) {
+      const descriptor = LAYOUT.tapAction(this._layout, which);
+      if (descriptor.kind === 'open-full') {
+        const title = fpSummary(this._hass, this._config, {available:true, cameras:[]}).name;
+        this._fullDialog = LAYOUT.openFullCardDialog(this, FP_TAG, LAYOUT.fullConfigFor(this._raw), {hass:this._hass, title, language:this._hass?.language});
+        return true;
+      }
+      return LAYOUT.fireTapAction(this, descriptor, null);
+    }
+    _renderSmall() {
+      const root = this.shadowRoot;
+      if (this._renderedMode !== 'small' || !root.querySelector('[data-fp-small]')) {
+        this._unbindSmall?.(); this._unbindSmall = null;
+        root.innerHTML = `<style>${LAYOUT.layoutCss}${FP_SMALL_CSS}</style><div data-fp-small></div><div class="toast" role="status" aria-live="polite"></div>`;
+        this._renderedMode = 'small'; this._lastSmallHtml = null; this._lastHtml = '';
+      }
+      const host = root.querySelector('[data-fp-small]');
+      const summary = fpSummary(this._hass, this._config, this._smallSnapshot());
+      const html = fpShortLabels(LAYOUT.renderSummary(this._layout, summary, _esc), this._lang === 'pl') + this._resumeDialog();
+      if (html === this._lastSmallHtml) { this._showResumeDialog(); return; }
+      const active = root.activeElement, focusAction = active?.dataset?.hatAction, focusOpen = active?.hasAttribute?.('data-hat-open');
+      this._unbindSmall?.();
+      this._lastSmallHtml = html; host.innerHTML = html;
+      const open = host.querySelector('[data-hat-open]');
+      const gesture = which => LAYOUT.tapAction(this._layout, which).kind !== 'none' ? () => this._smallGesture(which) : undefined;
+      this._unbindSmall = open ? LAYOUT.bindCardActions(open, {tap:() => this._smallGesture('tap'), hold:gesture('hold'), doubleTap:gesture('double_tap')}) : null;
+      host.querySelectorAll('[data-hat-action]').forEach(button => button.addEventListener('click', event => { event.stopPropagation(); this._runSmallAction(button.dataset.hatAction); }));
+      host.querySelector('[data-resume-cancel]')?.addEventListener('click', () => { this._cancelResume(); if (!root.activeElement) root.querySelector('[data-hat-action="resume_all"]:not([disabled])')?.focus({preventScroll:true}); });
+      host.querySelector('[data-resume-accept]')?.addEventListener('click', () => this._acceptResume());
+      host.querySelector('[data-resume-confirm]')?.addEventListener('cancel', event => { event.preventDefault(); host.querySelector('[data-resume-cancel]')?.click(); });
+      this._showResumeDialog();
+      const refocus = focusAction ? host.querySelector(`[data-hat-action="${CSS.escape ? CSS.escape(focusAction) : focusAction}"]:not([disabled])`) : focusOpen ? open : null;
+      if (refocus && !host.querySelector('dialog[open]')) refocus.focus({preventScroll:true});
+      else if ((focusAction || focusOpen) && !root.activeElement && !host.querySelector('dialog[open]')) open?.focus({preventScroll:true});
+    }
     _repairMojibake(str) { if (!str) return str; try { return decodeURIComponent(escape(str)); } catch (_) { return str; } }
 
     get _t() {
@@ -966,11 +1198,13 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
       if(config.tabs!==undefined&&(!Array.isArray(config.tabs)||!config.tabs.length||new Set(config.tabs).size!==config.tabs.length||config.tabs.some(tab=>!known.includes(tab))))throw new Error('tabs: choose at least one valid, unique tab');
       if(config.default_tab!==undefined&&(!known.includes(config.default_tab)||config.tabs&&!config.tabs.includes(config.default_tab)))throw new Error('default_tab must be a visible tab');
       if(config.cameras!==undefined&&(!Array.isArray(config.cameras)||config.cameras.some(id=>typeof id!=='string'||!id.trim())))throw new Error('cameras must contain camera IDs');
-      const previous=this._config;this._config={...config};
+      const layout=LAYOUT.normalizeCardLayoutConfig(config,FP_LAYOUT);
+      const previous=this._config;this._raw=config;this._layout=layout;this._config={...config};if(layout.variant!==null)delete this._config.compact;
       if(!this._configured||previous.default_tab!==config.default_tab||!this._visibleTabs().some(([id])=>id===this._activeTab))this._activeTab=config.default_tab||this._visibleTabs()[0][0];
       this._configured=true;this._resumeRequest=null;this._invalidatePeriods('discarded');this._periodContextKey=this._periodContext(this._hass);this._updateUI();
     }
     set hass(hass) {
+      if (this._fullDialog?.isConnected) this._fullDialog.hass = hass; else this._fullDialog = null;
       const identityChanged = !!this._hass && (this._connection !== (hass?.connection || null) || this._userId !== (hass?.user?.id || null) || this._declaredAdmin !== (hass?.user?.is_admin === true) || this._instanceId !== (hass?.config?.instance_id || null));
       const context = this._periodContext(hass);
       const changed = context !== this._periodContextKey || this._periodCallWS !== hass?.callWS || this._periodContextConnection !== hass?.connection;
@@ -1956,7 +2190,7 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
       const navigation=`<select class="tab-picker" data-tab-picker aria-label="${_esc(this._lang==='pl'?'Sekcje karty':'Card sections')}" hidden>${this._visibleTabs().map(([id,label])=>`<option value="${id}" ${this._activeTab===id?'selected':''}>${_esc(label)}</option>`).join('')}</select><div class="tabs" role="tablist" aria-label="${_esc(this._lang==='pl'?'Sekcje karty':'Card sections')}">${this._visibleTabs().map(([id,label])=>`<button class="tab-btn ${this._activeTab===id?'active':''}" data-tab="${id}" role="tab" tabindex="${this._activeTab===id?0:-1}" aria-selected="${this._activeTab===id}">${_esc(label)}</button>`).join('')}</div>`;
       const content=this._activeTab==='control'?this._buildControlTab():this._activeTab==='schedule'?this._buildScheduleTab():this._activeTab==='state'?this._buildStateTab():this._activeTab==='history'?this._buildHistoryTab():this._activeTab==='actions'?this._buildActionsTab():this._buildInfoTab();
       const main=gate||(compact?this._buildCompactTab():`${this._config.compact?`<button class="btn btn-secondary" data-close-full>${this._lang==='pl'?'Wróć do kafelka':'Back to compact'}</button>`:''}${navigation}${this._buildIntroBanner()}${content}`);
-      return `<style>${CSS}${createUiV3({language:this._lang}).css}${createCardUi().css}</style><div class="card ${this._config.compact?'compact':''}"><div class="header"><div class="brand"><div class="brand-mark"><ha-icon icon="mdi:shield-lock-outline"></ha-icon></div><div><h2>${_esc(title)}</h2><p class="subtitle">${_esc(t.subtitle)}</p></div></div>${summary.camera?`<button type="button" class="status-pill ${_esc(summary.phase)}" data-camera-summary="${_esc(summary.camera)}"><span class="status-dot" aria-hidden="true"></span>${_esc(summary.label)}</button>`:`<div class="status-pill ${_esc(summary.phase)}"><span class="status-dot"></span>${_esc(this._integrationChecked?summary.label:t.connecting)}</div>`}</div><div class="body">${gate?'':this._buildQuickAll()+this._buildHardStop()}${this._buildMutationResult()}${this._error&&!this._mutationOutcome?`<div class="notice error" style="margin-bottom:16px"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><div><h3>${_esc(t.failed)}</h3><p>${_esc(this._error)}</p></div></div>`:''}${main}${this._buildDonateFooter()}${this._resumeDialog()}${this._hardStopDialog()}</div><div class="toast"></div></div>`;
+      return `<style>${CSS}${createUiV3({language:this._lang}).css}${createCardUi().css}</style><div class="card ${this._config.compact?'compact':''}">${this._layout?.show_header===false?'':`<div class="header"><div class="brand"><div class="brand-mark"><ha-icon icon="mdi:shield-lock-outline"></ha-icon></div><div><h2>${_esc(title)}</h2><p class="subtitle">${_esc(t.subtitle)}</p></div></div>${summary.camera?`<button type="button" class="status-pill ${_esc(summary.phase)}" data-camera-summary="${_esc(summary.camera)}"><span class="status-dot" aria-hidden="true"></span>${_esc(summary.label)}</button>`:`<div class="status-pill ${_esc(summary.phase)}"><span class="status-dot"></span>${_esc(this._integrationChecked?summary.label:t.connecting)}</div>`}</div>`}<div class="body">${gate?'':this._buildQuickAll()+this._buildHardStop()}${this._buildMutationResult()}${this._error&&!this._mutationOutcome?`<div class="notice error" style="margin-bottom:16px"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><div><h3>${_esc(t.failed)}</h3><p>${_esc(this._error)}</p></div></div>`:''}${main}${this._buildDonateFooter()}${this._resumeDialog()}${this._hardStopDialog()}</div><div class="toast"></div></div>`;
     }
     _syncNavigation() {
       if (!this._navigationObserver && this.isConnected && typeof ResizeObserver === 'function') {
@@ -2011,6 +2245,9 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
       this._lastHtml = this._buildHTML();
     }
     _updateUI() {
+      if (this._isSmall()) { this._renderSmall(); return; }
+      if (this._renderedMode === 'small') { this._unbindSmall?.(); this._unbindSmall = null; this._lastSmallHtml = null; this._lastHtml = ''; }
+      this._renderedMode = 'full';
       if (this._previewCamera && !this._previewAllowed(this._previewCamera)) this._closePreview();
       const html = this._buildHTML();
       if (html === this._lastHtml) { this._tickCountdowns(); this._syncPreview(); this._syncNavigation(); if (!this._busy) this._pendingControlFocus = null; return; }
@@ -2107,56 +2344,41 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
     setActiveTab(tabId) { if(this._visibleTabs().some(([id])=>id===tabId)){if(tabId!=='control')this._closePreview();this._activeTab=tabId;this._updateUI();} }
   }
 
-  if (!customElements.get('ha-frigate-privacy')) customElements.define('ha-frigate-privacy', HaFrigatePrivacy);
+  LAYOUT.registerCardOnce(window, 'ha-frigate-privacy', HaFrigatePrivacy, { type: 'ha-frigate-privacy', name: 'Frigate Privacy', description: 'Admin-only, integration-owned Frigate camera privacy controls', preview: false });
+  // Visual editor: Home Assistant's own form with the shared layout schema.
   class HaFrigatePrivacyEditor extends HTMLElement {
     constructor(){super();this.attachShadow({mode:'open'});this._config={};}
     set hass(hass){this._hass=hass;this._render();}
-    setConfig(config){this._config={...config};this._render();}
+    setConfig(config){this._config={...(config||{})};this._render();}
     connectedCallback(){this._render();}
-    _render(){
-      let input=this.shadowRoot.querySelector('#cf_title');
-      if(!input){
-        this.shadowRoot.innerHTML=`<style>:host{display:block;padding:16px;font-size:15px;line-height:1.5}label{display:block;margin-bottom:7px;font-size:14px;color:var(--secondary-text-color)}input{width:100%;box-sizing:border-box;min-height:44px;padding:10px 12px;border:1px solid var(--divider-color);border-radius:10px;background:var(--card-background-color);color:var(--primary-text-color)}input:focus-visible{outline:3px solid var(--primary-color,#3b82f6);outline-offset:2px}</style><label for="cf_title"></label><input id="cf_title" maxlength="80">`;
-        input=this.shadowRoot.querySelector('#cf_title');
-        input.addEventListener('input',event=>{this._config={...this._config,title:event.target.value};this.dispatchEvent(new CustomEvent('config-changed',{detail:{config:this._config},bubbles:true,composed:true}));});
-      }
-      const pl=String(this._hass?.language||navigator.language||'').startsWith('pl');
-      this.shadowRoot.querySelector('label').textContent=pl?'Tytuł':'Title';
-      const value=String(this._config.title??'Frigate Privacy');if(input.value!==value)input.value=value;
-      this._renderOptions(pl);
+    _language(){return String(this._hass?.language||navigator.language||'en').startsWith('pl')?'pl':'en';}
+    // Defaults are shown as values so toggles and lists start in their real state;
+    // mergeEditorValue removes them again, so saved YAML stays minimal.
+    _formData(){
+      let normalized={};try{normalized=LAYOUT.normalizeCardLayoutConfig(this._config,FP_LAYOUT);}catch(_){}
+      const data={...this._config};
+      for(const key of ['show_header','show_help','show_support','show_icon','show_name','show_state','appearance','accent','tabs','default_tab','quick_actions'])if(data[key]===undefined&&normalized[key]!==undefined)data[key]=normalized[key];
+      for(const key of ['tap_target','hold_action','double_tap_action'])if(data[key]===undefined&&typeof normalized[key]==='string')data[key]=normalized[key];
+      return data;
     }
-    _renderOptions(pl) {
-      const tabs=['control','schedule','state','history','actions','info'];
-      const labels=pl?['Sterowanie','Harmonogram','Stan','Historia','Powiadomienia i akcje','Informacje']:['Control','Schedule','State','History','Notifications and actions','Information'];
-      if(!this.shadowRoot.querySelector('[data-config="default_tab"]')) {
-        const fields=document.createElement('div');
-        fields.innerHTML=`<style>select,input[type=text]{width:100%;min-height:44px;box-sizing:border-box;background:var(--card-background-color);color:var(--primary-text-color);border:1px solid var(--divider-color);border-radius:8px;padding:8px}fieldset{border:1px solid var(--divider-color);margin-block:12px}fieldset label,.toggle-option{display:flex;align-items:center;gap:8px;min-height:44px}input[type=checkbox]{width:24px;min-height:24px;accent-color:var(--primary-color)}.toggle-option input{width:24px}p[role=alert]{color:var(--error-color,#b42318)}</style><label data-label="default_tab"></label><select data-config="default_tab">${tabs.map(id=>`<option value="${id}"></option>`).join('')}</select><fieldset><legend data-label="tabs"></legend>${tabs.map(id=>`<label><input type="checkbox" data-tab-option="${id}"><span data-tab-label="${id}"></span></label>`).join('')}</fieldset><label data-label="cameras"></label><input type="text" data-config="cameras">${['compact','show_help','show_support'].map(key=>`<label class="toggle-option"><input type="checkbox" data-config="${key}"><span data-label="${key}"></span></label>`).join('')}<p role="alert" data-config-error></p>`;
-        this.shadowRoot.append(fields);
-        fields.querySelectorAll('[data-config],[data-tab-option]').forEach(field=>field.addEventListener('change',()=>{
-          const candidate={...this._config};
-          if(field.dataset.tabOption)candidate.tabs=[...fields.querySelectorAll('[data-tab-option]:checked')].map(node=>node.dataset.tabOption);
-          else {const key=field.dataset.config;candidate[key]=field.type==='checkbox'?field.checked:key==='cameras'?field.value.split(',').map(id=>id.trim()).filter(Boolean):field.value;}
-          const error=fields.querySelector('[data-config-error]');
-          if(candidate.tabs&&(!candidate.tabs.length||!candidate.tabs.includes(candidate.default_tab||'control'))){error.textContent=String(this._hass?.language||'').startsWith('pl')?'Domyślna zakładka musi być widoczna.':'The default tab must remain visible.';this._renderOptions(String(this._hass?.language||'').startsWith('pl'));return;}
-          error.textContent='';this._config=candidate;this.dispatchEvent(new CustomEvent('config-changed',{detail:{config:{...candidate}},bubbles:true,composed:true}));
-        }));
+    _render(){
+      const language=this._language();
+      let form=this.shadowRoot.querySelector('ha-form');
+      if(!form){
+        this.shadowRoot.innerHTML='<style>:host{display:block}</style>';
+        form=document.createElement('ha-form');
+        form.addEventListener('value-changed',event=>{
+          event.stopPropagation();
+          const config=LAYOUT.mergeEditorValue(this._config,event.detail?.value||{},FP_LAYOUT);
+          this._config=config;this._render();
+          this.dispatchEvent(new CustomEvent('config-changed',{detail:{config:{...config}},bubbles:true,composed:true}));
+        });
+        this.shadowRoot.append(form);
       }
-      const text=pl?{default_tab:'Domyślna zakładka',tabs:'Widoczne zakładki',cameras:'Kamery (ID oddzielone przecinkami; puste = wszystkie)',compact:'Widok kompaktowy',show_help:'Pokaż pomoc',show_support:'Pokaż wsparcie projektu'}:{default_tab:'Default tab',tabs:'Visible tabs',cameras:'Cameras (comma-separated IDs; empty = all)',compact:'Compact view',show_help:'Show help',show_support:'Show project support'};
-      this.shadowRoot.querySelectorAll('[data-label]').forEach(node=>{node.textContent=text[node.dataset.label];});
-      tabs.forEach((id,index)=>{
-        const option=this.shadowRoot.querySelector(`[data-config="default_tab"] option[value="${id}"]`);option.textContent=labels[index];option.disabled=!!this._config.tabs&&!this._config.tabs.includes(id);
-        this.shadowRoot.querySelector(`[data-tab-label="${id}"]`).textContent=labels[index];this.shadowRoot.querySelector(`[data-tab-option="${id}"]`).checked=!this._config.tabs||this._config.tabs.includes(id);
-      });
-      for(const field of this.shadowRoot.querySelectorAll('[data-config]')){
-        const key=field.dataset.config,value=this._config[key];
-        field.setAttribute('aria-label',text[key]);
-        if(field.type==='checkbox')field.checked=key==='compact'?value===true:value!==false;
-        else if(field!==this.shadowRoot.activeElement)field.value=key==='cameras'?(value||[]).join(', '):value||'control';
-      }
+      const labels={...LAYOUT.editorLabels(language),cameras:language==='pl'?'Kamery (puste = wszystkie)':'Cameras (empty = all)'};
+      form.hass=this._hass;form.data=this._formData();form.schema=LAYOUT.editorSchema(FP_LAYOUT,{language,config:this._config});form.computeLabel=item=>labels[item.name]??item.name;
     }
   }
-  if (!customElements.get('ha-frigate-privacy-editor')) customElements.define('ha-frigate-privacy-editor', HaFrigatePrivacyEditor);
+  LAYOUT.registerCardOnce(window, 'ha-frigate-privacy-editor', HaFrigatePrivacyEditor, null);
 })();
 
-window.customCards = window.customCards || [];
-if (!window.customCards.some((card) => card?.type === 'ha-frigate-privacy')) window.customCards.push({ type: 'ha-frigate-privacy', name: 'Frigate Privacy', description: 'Admin-only, integration-owned Frigate camera privacy controls', preview: false });
