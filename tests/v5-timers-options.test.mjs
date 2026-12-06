@@ -51,10 +51,11 @@ test('visual editor saves all applicable options, preserves unknown keys, reject
   for(const name of ['variant','title','tabs','default_tab','cameras','quick_actions','show_header','show_help','show_support','appearance','tap_target'])assert.ok(names.includes(name),name);
   const cameras=form.schema.flatMap(item=>item.schema||[item]).find(item=>item.name==='cameras');assert.deepEqual(JSON.parse(JSON.stringify(cameras.selector)),{entity:{multiple:true,filter:{domain:'camera'}}});
   change({...form.data,cameras:['camera.front','camera.garden']});assert.deepEqual(Array.from(config.cameras),['camera.front','camera.garden']);assert.equal(config.compact,true,'legacy compact stays until a size is chosen');assert.equal(config.future.keep,true);
-  change({...form.data,variant:'tile',show_help:false});assert.equal(config.variant,'tile');assert.equal('compact' in config,false);assert.equal(config.show_help,false);
+  change({...form.data,variant:'tile',show_help:false});assert.equal(config.variant,'tile');assert.equal(config.compact,true,'the chosen size wins at render time; compact stays so clearing the size restores the earlier layout');assert.equal(config.show_help,false);
   change({...form.data,tabs:['schedule','state'],default_tab:'control'});assert.deepEqual(Array.from(config.tabs),['schedule','state']);assert.equal('default_tab' in config,false,'a hidden default tab is not saved');
   change({...form.data,tabs:['control','schedule','state','history','actions','info'],default_tab:'control',cameras:[],show_help:true});
-  assert.deepEqual(JSON.parse(JSON.stringify(config)),{title:'Example',future:{keep:true},variant:'tile'});
+  assert.deepEqual(JSON.parse(JSON.stringify(config)),{title:'Example',compact:true,future:{keep:true},variant:'tile'});
+  change({...form.data,variant:undefined});assert.deepEqual(JSON.parse(JSON.stringify(config)),{title:'Example',compact:true,future:{keep:true}},'clearing the size restores the earlier compact layout');
  }finally{f.close();}
 });
 

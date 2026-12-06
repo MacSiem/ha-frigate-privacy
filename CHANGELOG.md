@@ -5,7 +5,7 @@
 - New card sizes: `variant: button`, `tile`, `compact` or `full`. The small sizes show one summary, for example "2 of 3 paused · Until 22:15" or "All recording · Schedule 22:00", with an icon colored by state. Tapping opens the full card in a dialog.
 - Quick actions on the small sizes for administrators: pause all for 15 or 30 min, resume all (with the same confirmation as the full card) and extend all timed pauses by 15 min. Household members see the summary read-only.
 - `appearance: pill` makes a rounded button like a bubble-card button, with small "15 min", "30 min" and "Resume" buttons when the card is wide enough. Also new: `accent`, `icon`, `name`, `show_icon`, `show_name`, `show_state`, `show_header`, `tap_target`, `hold_action` and `double_tap_action`.
-- Existing cards look exactly as before, including `compact: true`.
+- Existing cards look exactly as before, including `compact: true`. Choosing a size in the editor keeps `compact: true`, so clearing the size brings back the earlier layout.
 - The visual editor uses Home Assistant's own form: card size, appearance, quick actions and a camera picker.
 - New entities on the Frigate Privacy device: "All cameras privacy" switch, "Cameras paused" and "Next privacy end" sensors, and a "Privacy problem" sensor.
 - Entity icons follow the state (for example a crossed-out camera while privacy is on). Diagnostics can be downloaded for a support request; they contain counts and settings, not camera names or IDs.

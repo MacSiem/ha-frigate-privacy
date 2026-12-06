@@ -213,7 +213,7 @@ function createCardUi() {
   return {css};
 }
 // HA_CARD_UI_END
-// Provenance: ha-tools-shared shared/ha-tools-card-layout.js 1.0.0 SHA256 99e94d2fea240e1a22d48a91d9afd11e5ccef16d8ff2f487b38013c5f3712b97
+// Provenance: ha-tools-shared shared/ha-tools-card-layout.js 1.0.0 SHA256 20331c53586012487641e69e26d89e74f0c90ec09eb49d866d0c5f0e3063c1b6
 // HA_CARD_LAYOUT_START
 // HA Tools card layout DB1: variants, sections grid, appearance, tap/hold/double
 // actions, small-card summary rendering, ha-form editor schema and guarded
@@ -590,6 +590,8 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
 .hat-l-name{font-size:14px;line-height:${m.line}px;font-weight:500}
 .hat-l-line{font-size:12px;line-height:${m.small}px;color:var(--secondary-text-color,#727272)}
 .hat-l-value{font-weight:600;color:var(--primary-text-color,#212121)}
+.hat-l[data-variant=button] .hat-l-name,.hat-l[data-variant=tile] .hat-l-name{font-weight:600}
+.hat-l[data-variant=button] .hat-l-value,.hat-l[data-variant=tile] .hat-l-value{font-weight:400;color:inherit}
 .hat-l-line .hat-l-secondary::before{content:" · "}
 .hat-l-actions{flex:none;display:flex;flex-wrap:nowrap;gap:4px;min-inline-size:0}
 .hat-l-actions button{display:inline-flex;align-items:center;justify-content:center;gap:6px;block-size:${m.action}px;min-inline-size:${m.action}px;padding:0 8px;border:0;border-radius:var(--ha-tools-action-radius,999px);background:color-mix(in srgb,var(--hat-l-accent) 14%,transparent);color:var(--primary-text-color,#212121);font:inherit;font-size:13px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;--mdc-icon-size:20px}
@@ -602,7 +604,7 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
 .hat-l[data-variant=compact] .hat-l-line{font-size:14px;line-height:${m.line}px;text-align:end}
 .hat-l-summary{font-size:13px;line-height:${m.line}px;color:var(--secondary-text-color,#727272);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hat-l[data-variant=compact] .hat-l-actions button{flex:1 1 0;min-inline-size:0}
-@container (max-width:240px){.hat-l[data-variant=button] .hat-l-actions button:nth-child(n+2){display:none}.hat-l-action-label{display:none}}
+@container (max-width:239px){.hat-l[data-variant=button] .hat-l-actions,.hat-l[data-variant=tile] .hat-l-actions{display:none}.hat-l-action-label{display:none}}
 @container (max-width:140px){.hat-l-name,.hat-l-line .hat-l-secondary,.hat-l[data-variant=button] .hat-l-actions,.hat-l[data-variant=tile] .hat-l-actions{display:none}.hat-l-main{gap:6px}}
 @container (max-width:90px){.hat-l-icon{display:none}}`;
 
@@ -734,7 +736,10 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
       else delete out[key];
     }
     for (const [key, item] of Object.entries(value)) if (!owned.includes(key) && item !== undefined) out[key] = copy(item);
-    if (out.variant !== undefined) delete out.compact;
+    // A chosen size wins over legacy compact:true at render time, so compact is kept:
+    // clearing the size brings the card back to its earlier layout. Only a pure
+    // alias (variant compact on a tool without legacy compact rendering) is dropped.
+    if (out.variant === 'compact' && !spec.legacyCompact) delete out.compact;
     for (const key of [...BOOLEANS, 'appearance', 'accent', 'tap_target', 'hold_action', 'double_tap_action']) if (own(out, key) && out[key] === s.defaults[key]) delete out[key];
     const kinds = ['tap_target', 'hold_action', 'double_tap_action'].map(k => typeof out[k] === 'string' ? out[k] : out[k]?.action ?? (k === 'tap_target' ? 'full' : 'none'));
     if (!kinds.includes('more-info')) delete out.tap_entity;
@@ -1054,7 +1059,6 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
   const FP_SMALL_CSS = `:host{display:block;block-size:100%;font-family:var(--ha-font-family-body,var(--paper-font-body1_-_font-family,inherit))}
 [data-fp-small]{block-size:100%}
 .hat-l[data-variant=button] .hat-l-name{font-weight:600}
-@container (max-width:239px){.hat-l[data-variant=button] .hat-l-actions{display:none}}
 @container (max-width:480px){.hat-l[data-variant=compact] .hat-l-actions button[data-fp-short] .hat-l-action-label{display:none}.hat-l[data-variant=compact] .hat-l-actions button[data-fp-short]::after{content:attr(data-fp-short)}}
 @container (min-width:300px){.hat-l[data-variant=button] .hat-l-actions button[data-fp-short]{inline-size:auto;block-size:30px;min-inline-size:44px;padding:0 10px;gap:4px;border-radius:var(--ha-tools-action-radius,999px);font-size:12px;font-weight:600;--mdc-icon-size:16px}.hat-l[data-variant=button] .hat-l-actions button[data-fp-short]::after{content:attr(data-fp-short)}}
 .hat-l[data-state=warn]:not([style*="--hat-l-accent"]),.hat-l[data-state=error]:not([style*="--hat-l-accent"]){background:color-mix(in srgb,var(--hat-l-state) 22%,var(--hat-l-bg))}
