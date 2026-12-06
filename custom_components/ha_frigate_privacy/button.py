@@ -11,8 +11,6 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
 
 class FrigatePrivacyTimerButton(FrigatePrivacyEntity, ButtonEntity):
-    _attr_icon = 'mdi:timer-lock-outline'
-
     def __init__(self, storage, camera_id, name, minutes):
         super().__init__(storage, camera_id, name, f'privacy_{minutes}_minutes')
         self._minutes = minutes

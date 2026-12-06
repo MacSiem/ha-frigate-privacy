@@ -162,7 +162,7 @@ class LateCameraDiscoveryTest(unittest.TestCase):
 
             entry = _Entry()
             await binary_sensor.async_setup_entry(hass, entry, add_entities)
-            first = {e._camera_id for e in added}
+            first = {e._camera_id for e in added if hasattr(e, "_camera_id")}
 
             # a new camera's switch appears later
             hass.states.add("switch.garage_detect")

@@ -1,8 +1,9 @@
 """Durable deadline and last control outcome sensors."""
-from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.core import callback
 from .const import DATA_RECOVERY_READY, DATA_STORAGE, DOMAIN, EVENT_STATE_CHANGED, PRIVACY_STATES
 from .entity import FrigatePrivacyEntity, async_setup_camera_entities, finite_deadline
+from .hub_entity import HUB_DEVICE_INFO, FrigatePrivacyHubEntity
 from .status import privacy_state
 
 
@@ -10,7 +11,9 @@ async def async_setup_entry(hass, entry, async_add_entities):
     await async_setup_camera_entities(hass, entry, async_add_entities,
         lambda storage, cid, name: [FrigatePrivacyDeadline(storage, cid, name, 'privacy_until'),
                                     FrigatePrivacyState(storage, cid, name, 'privacy_state')])
-    async_add_entities([FrigatePrivacyOutcome(hass.data[DOMAIN][DATA_STORAGE])], True)
+    storage = hass.data[DOMAIN][DATA_STORAGE]
+    async_add_entities([FrigatePrivacyOutcome(storage), FrigatePrivacyPausedCount(storage),
+                        FrigatePrivacyNextEnd(storage)], True)
 
 
 class FrigatePrivacyDeadline(FrigatePrivacyEntity, SensorEntity):
@@ -45,7 +48,7 @@ class FrigatePrivacyOutcome(SensorEntity):
     _attr_unique_id = f'{DOMAIN}_last_outcome'
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = ['confirmed', 'partial', 'error']
-    _attr_device_info = {'identifiers': {(DOMAIN, DOMAIN)}, 'name': 'Frigate Privacy'}
+    _attr_device_info = HUB_DEVICE_INFO
     _attr_native_value = None
 
     def __init__(self, storage):
@@ -66,3 +69,34 @@ class FrigatePrivacyOutcome(SensorEntity):
     @callback
     def _changed(self, event):
         self.async_schedule_update_ha_state(True)
+
+
+class FrigatePrivacyPausedCount(FrigatePrivacyHubEntity, SensorEntity):
+    """Number of cameras whose privacy pause is confirmed (privacy_state paused)."""
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, storage):
+        super().__init__(storage, 'cameras_paused')
+
+    @property
+    def native_value(self):
+        return sum(1 for record in self._records.values() if privacy_state(record) == 'paused')
+
+    @property
+    def extra_state_attributes(self):
+        return {'cameras': len(self._scope_ids())}
+
+
+class FrigatePrivacyNextEnd(FrigatePrivacyHubEntity, SensorEntity):
+    """Earliest deadline of a finite privacy pause; unknown while none runs."""
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    def __init__(self, storage):
+        super().__init__(storage, 'next_privacy_end')
+
+    @property
+    def native_value(self):
+        deadlines = [value for value in map(finite_deadline, self._records.values()) if value is not None]
+        return min(deadlines) if deadlines else None

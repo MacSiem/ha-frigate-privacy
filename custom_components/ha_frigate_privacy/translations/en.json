@@ -23,11 +23,17 @@
       },
       "frigate_hard_stop_problem": {
         "name": "Frigate hard stop problem"
+      },
+      "privacy_problem": {
+        "name": "Privacy problem"
       }
     },
     "switch": {
       "privacy": {
         "name": "Privacy"
+      },
+      "all_cameras_privacy": {
+        "name": "All cameras privacy"
       }
     },
     "button": {
@@ -64,6 +70,12 @@
           "error": "Error",
           "overridden": "Overridden"
         }
+      },
+      "cameras_paused": {
+        "name": "Cameras paused"
+      },
+      "next_privacy_end": {
+        "name": "Next privacy end"
       }
     },
     "select": {

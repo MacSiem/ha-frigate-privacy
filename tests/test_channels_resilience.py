@@ -455,8 +455,10 @@ def test_translations_cover_services_entities_and_selectors():
         assert set(data["selector"]["stream_type"]["options"]) == set(const.STREAM_TYPES)
         assert set(data["selector"]["features"]["options"]) == set(const.FEATURES)
         entity = data["entity"]
-        assert set(entity["binary_sensor"]) == {"privacy_active", "privacy_enforced",
+        assert set(entity["binary_sensor"]) == {"privacy_active", "privacy_enforced", "privacy_problem",
                                                 "frigate_hard_stop", "frigate_hard_stop_problem"}
+        assert set(entity["switch"]) == {"privacy", "all_cameras_privacy"}
+        assert {"cameras_paused", "next_privacy_end"} <= set(entity["sensor"])
         assert set(entity["sensor"]["privacy_state"]["state"]) == set(const.PRIVACY_STATES)
         assert set(entity["select"]["privacy_scope"]["state"]) == set(const.STREAM_TYPES)
         assert set(data["device_automation"]["trigger_type"]) == set(const.PUBLIC_EVENTS)

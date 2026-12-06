@@ -24,7 +24,6 @@ class FrigatePrivacyScopeSelect(FrigatePrivacyEntity, SelectEntity, RestoreEntit
     """Restored across restarts; changing it does not touch any camera."""
 
     _attr_entity_category = EntityCategory.CONFIG
-    _attr_icon = "mdi:tune-variant"
     _attr_options = list(STREAM_TYPES)
 
     @property

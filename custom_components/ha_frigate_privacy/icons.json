@@ -1,0 +1,115 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "privacy_active": {
+        "default": "mdi:shield-outline",
+        "state": {
+          "on": "mdi:shield-lock"
+        }
+      },
+      "privacy_enforced": {
+        "default": "mdi:shield-alert-outline",
+        "state": {
+          "on": "mdi:shield-check"
+        }
+      },
+      "privacy_problem": {
+        "default": "mdi:shield-alert",
+        "state": {
+          "off": "mdi:shield-check-outline"
+        }
+      },
+      "frigate_hard_stop": {
+        "default": "mdi:stop-circle-outline",
+        "state": {
+          "on": "mdi:stop-circle"
+        }
+      },
+      "frigate_hard_stop_problem": {
+        "default": "mdi:alert-circle",
+        "state": {
+          "off": "mdi:check-circle-outline"
+        }
+      }
+    },
+    "switch": {
+      "privacy": {
+        "default": "mdi:cctv",
+        "state": {
+          "on": "mdi:cctv-off"
+        }
+      },
+      "all_cameras_privacy": {
+        "default": "mdi:shield-lock-outline",
+        "state": {
+          "on": "mdi:shield-lock"
+        }
+      }
+    },
+    "button": {
+      "privacy_15_minutes": {
+        "default": "mdi:timer-lock-outline"
+      },
+      "privacy_30_minutes": {
+        "default": "mdi:timer-lock-outline"
+      },
+      "privacy_60_minutes": {
+        "default": "mdi:timer-lock-outline"
+      }
+    },
+    "sensor": {
+      "privacy_until": {
+        "default": "mdi:timer-lock-outline"
+      },
+      "privacy_state": {
+        "default": "mdi:shield-outline",
+        "state": {
+          "paused": "mdi:shield-lock",
+          "pausing": "mdi:shield-sync-outline",
+          "resuming": "mdi:shield-sync-outline",
+          "partial": "mdi:shield-alert-outline",
+          "error": "mdi:shield-alert",
+          "overridden": "mdi:shield-off-outline"
+        }
+      },
+      "last_outcome": {
+        "default": "mdi:clipboard-check-outline",
+        "state": {
+          "partial": "mdi:clipboard-alert-outline",
+          "error": "mdi:clipboard-alert"
+        }
+      },
+      "cameras_paused": {
+        "default": "mdi:cctv-off"
+      },
+      "next_privacy_end": {
+        "default": "mdi:timer-lock-outline"
+      }
+    },
+    "select": {
+      "privacy_scope": {
+        "default": "mdi:tune-variant"
+      }
+    }
+  },
+  "services": {
+    "pause_camera": {
+      "service": "mdi:cctv-off"
+    },
+    "resume_camera": {
+      "service": "mdi:cctv"
+    },
+    "extend_privacy": {
+      "service": "mdi:timer-plus-outline"
+    },
+    "get_status": {
+      "service": "mdi:shield-search"
+    },
+    "stop_frigate": {
+      "service": "mdi:stop-circle-outline"
+    },
+    "start_frigate": {
+      "service": "mdi:play-circle-outline"
+    }
+  }
+}

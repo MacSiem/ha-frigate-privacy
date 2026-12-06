@@ -29,6 +29,7 @@ def entities(monkeypatch):
         setattr(module, clsname, Entity if clsname == 'Entity' else type(clsname, (Entity,), {}))
         if clsname == 'SensorEntity':
             module.SensorDeviceClass = types.SimpleNamespace(TIMESTAMP='timestamp', ENUM='enum')
+            module.SensorStateClass = types.SimpleNamespace(MEASUREMENT='measurement')
         monkeypatch.setitem(sys.modules, modname, module)
     core = types.ModuleType('homeassistant.core')
     core.callback = lambda fn: fn

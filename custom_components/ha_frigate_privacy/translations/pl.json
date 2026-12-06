@@ -23,11 +23,17 @@
       },
       "frigate_hard_stop_problem": {
         "name": "Problem z twardym zatrzymaniem Frigate"
+      },
+      "privacy_problem": {
+        "name": "Problem z prywatnością"
       }
     },
     "switch": {
       "privacy": {
         "name": "Prywatność"
+      },
+      "all_cameras_privacy": {
+        "name": "Prywatność wszystkich kamer"
       }
     },
     "button": {
@@ -64,6 +70,12 @@
           "error": "Błąd",
           "overridden": "Zmieniono poza integracją"
         }
+      },
+      "cameras_paused": {
+        "name": "Wstrzymane kamery"
+      },
+      "next_privacy_end": {
+        "name": "Najbliższy koniec prywatności"
       }
     },
     "select": {

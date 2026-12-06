@@ -9,10 +9,11 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DOMAIN, EVENT_STATE_CHANGED
+from .const import DATA_STORAGE, DOMAIN, EVENT_STATE_CHANGED
 from .entity import FrigatePrivacyEntity, async_setup_camera_entities
+from .hub_entity import HUB_DEVICE_INFO, FrigatePrivacyHubEntity
 from .hard_stop import get_manager
-from .status import privacy_enforced
+from .status import privacy_enforced, privacy_state
 
 
 async def async_setup_entry(
@@ -32,6 +33,7 @@ async def async_setup_entry(
             FrigatePrivacyEnforcedSensor(storage, cid, name, "privacy_enforced"),
         ],
     )
+    async_add_entities([FrigatePrivacyProblemSensor(hass.data[DOMAIN][DATA_STORAGE])], True)
     # The Frigate add-on hard stop exists only on Supervisor installs with a
     # Frigate add-on (or while an earlier hard stop is still active).
     manager = get_manager(hass)
@@ -78,7 +80,7 @@ class FrigateHardStopSensor(BinarySensorEntity):
     _attr_should_poll = False
     _attr_translation_key = "frigate_hard_stop"
     _attr_unique_id = f"{DOMAIN}_frigate_hard_stop"
-    _attr_device_info = {"identifiers": {(DOMAIN, DOMAIN)}, "name": "Frigate Privacy"}
+    _attr_device_info = HUB_DEVICE_INFO
 
     def __init__(self, manager) -> None:
         self._manager = manager
@@ -115,3 +117,29 @@ class FrigateHardStopProblemSensor(FrigateHardStopSensor):
     @property
     def is_on(self) -> bool:
         return self._manager.status()["problem"]
+
+
+class FrigatePrivacyProblemSensor(FrigatePrivacyHubEntity, BinarySensorEntity):
+    """On while any camera's privacy is partial, failed or blocked from resuming,
+    or a Frigate hard stop or start was not confirmed."""
+
+    _attr_device_class = "problem"  # BinarySensorDeviceClass.PROBLEM
+
+    def __init__(self, storage) -> None:
+        super().__init__(storage, "privacy_problem")
+
+    def _problem_cameras(self) -> int:
+        return sum(1 for record in self._records.values()
+                   if privacy_state(record) in {"partial", "error"} or record.get("resume_blocked"))
+
+    def _hard_stop_problem(self) -> bool:
+        manager = get_manager(self.hass)
+        return bool(manager is not None and manager.status().get("problem"))
+
+    @property
+    def is_on(self) -> bool:
+        return self._problem_cameras() > 0 or self._hard_stop_problem()
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"cameras": self._problem_cameras(), "hard_stop": self._hard_stop_problem()}
