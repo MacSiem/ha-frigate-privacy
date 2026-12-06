@@ -4,7 +4,7 @@
  "fixture": "privacy-safe-generic-home",
  "source": {
   "path": "ha-frigate-privacy.js",
-  "sha256": "da852a475e5b1322a911ad336f96b39ae7631b380743c6c47ffa6755bca610c4"
+  "sha256": "39c6bc8a5f6d72f68740f6515213fcd24ad44bb4043c386f538d0dc734d24b26"
  },
  "harness": {
   "path": "docs/screenshots/_harness.html",
@@ -17,7 +17,7 @@
    "language": "en",
    "height": 1893,
    "width": 1280,
-   "sha256": "5e3a3110bcc7c9d8d2ea399386815d034f15c7858fdb4e142eb33e51188058f3"
+   "sha256": "812f9d709aabe28d89477448faca1bcdb7d359b95c57800607d04cd2b1fad137"
   },
   {
    "path": "docs/screenshots/card-cameras-dark.jpg",
@@ -25,7 +25,7 @@
    "language": "en",
    "height": 1893,
    "width": 1280,
-   "sha256": "74ae11683b124b0b05e00ce88663ebf31f04247ebc283b81c9f82257db3321b3"
+   "sha256": "22569dc0d5ed6e3b1412a344236c46571a875bf0055c5371f4fd1b416e805063"
   },
   {
    "path": "docs/screenshots/card-history-light.jpg",
@@ -57,7 +57,7 @@
    "language": "en",
    "height": 3864,
    "width": 390,
-   "sha256": "ab5ec0349ce32d400221469cd439b5bec65ea05346e98bf0e84d2cd06a224a12"
+   "sha256": "60db82dfdb18ce60838b5e4558f39db1b79c07ac08e63ae985310c4c35246694"
   },
   {
    "path": "docs/screenshots/card-mobile-dark.jpg",
@@ -65,7 +65,7 @@
    "language": "pl",
    "height": 3886,
    "width": 390,
-   "sha256": "d3a764238c936b6ade19c1b215667afcdcd9f2517acb4c7da77bbeae57f5620d"
+   "sha256": "341c86fdadf4586d7914547324b03ff3bfd90d0de458ac796dc0ca2f6dba12e2"
   },
   {
    "path": "docs/screenshots/card-compact-dark.jpg",
@@ -73,7 +73,7 @@
    "language": "pl",
    "height": 1542,
    "width": 390,
-   "sha256": "a0dd2af2dcc755f275618ffb52f7505221e97f163e2122a93d277f197e7ff562"
+   "sha256": "af410964df17e1b3f1eaa9bde995fb9420908f92b3ee062260a1d76cf306945c"
   },
   {
    "path": "docs/screenshots/card-stream-coverage-light.jpg",
@@ -81,17 +81,17 @@
    "language": "en",
    "height": 1916,
    "width": 1280,
-   "sha256": "c2f2e2c6775ed3d76569400934c4bbab108196e80ea6e831dcb956116b3cf82d"
+   "sha256": "a73fd55e56f58c9fdabae7f5cb03f6744670828a40886f53391ff2639701541d"
   },
   {
    "path": "docs/screenshots/card-hard-stop-light.jpg",
-   "sha256": "187d3cf8165b257c1f0f4ca54b02f3277ea833f201b7def68c16dc7dc3de1712",
+   "sha256": "00ab87b8fe44317930e738cbace69093844487a41f820d619aaf26db1bfb94ff",
    "width": 1280,
    "height": 2050
   },
   {
    "path": "docs/screenshots/card-hard-stop-mobile-dark.jpg",
-   "sha256": "9249dcc5f5597dd27b9d14d42bc30264bc61fff3d4eccd8e6d6fe6c4c173fd67",
+   "sha256": "05ed6ef8e3f9f05390b8fb11a0e793e6e9e2b529f041c69c82c9f89471e839e5",
    "width": 390,
    "height": 4133
   },
@@ -101,7 +101,7 @@
    "language": "en",
    "height": 352,
    "width": 390,
-   "sha256": "6411df802cbc10f6d3411ba7e7a689b563236d9776db1571ce6e55821c4de342"
+   "sha256": "66941976c6dc24fa2bc7d931162dae90962e0ddc4e6791f575e2325e97d70c3d"
   },
   {
    "path": "docs/screenshots/card-sizes-light-1280.jpg",
@@ -109,7 +109,7 @@
    "language": "en",
    "height": 368,
    "width": 1280,
-   "sha256": "09622c509dc256675183e73f3909bdd42e8bae4c53da414d3ea918fe8f261667"
+   "sha256": "7051e69682c362bc896d7756ffb647c8ef16f64ade352301aa9f3dca36507772"
   }
  ],
  "privacy": {
@@ -119,17 +119,17 @@
  },
  "capture": {
   "method": "Original Chrome headless CDP JPEG bytes (quality 90) with captureBeyondViewport; no image editing, resizing or overlays",
-  "source_head": "0a19d6fe0f968c469749bf03e00541a0ddc024d4",
+  "source_head": "c5bf5f12bcc80ec9efd5b2e4874add6a5fef3c6d",
   "scope": "Synthetic documentation captured from the committed candidate source; exact source bound by captured_source SHA-256. Live HA/HACS remains separate.",
-  "review": "Thirteen images captured for 6.9.0 from the committed card source and harness. Eleven are the existing scenes, recaptured with the same sizes and file names: the Control tab (light and dark, 1280), Period history after reading the history, the Buttons and automations tab (English and Polish), the stream coverage detail with synthetic stream_coverage count values 1 and 3, the compact single-camera card (Polish, dark, 390), two phone frames (light English, dark Polish) and two Stop Frigate completely frames (available at 1280 light; stopped on a phone, dark, Polish). Their full card is unchanged and every height matches the previous capture. Two new frames show the small card sizes in a 12-column sections-style grid with 56 px rows and 8 px gaps: dark at 390 px and light at 1280 px, both with the same five cards. Two half-width button cards sit side by side: Garden reads '1 of 2 paused' with an end time, Front Door reads 'All recording'. A full-width pill button reads '1 of 2 paused' with an end time and has small 15 min and Resume pills. A tile in the amber warn state reads 'Applying' with one Pause all 15 min action. A compact card reads 'All recording' with one Pause all 15 min action. Button, pill and tile are 56 px high and compact is 94 px high at both widths. The icon is green while paused, amber while applying and grey when idle. The shield-lock, play-circle-outline, timer-plus-outline and timer-lock-outline icons use the real MDI paths taken from Home Assistant's MDI 7.4.47 data, embedded like the other glyphs; no stand-in drawings are used. Generic Front Door/Garden only, no camera imagery or household data. Clock times in the frames come from the capture time.",
+  "review": "Thirteen images captured for 6.9.0 from the committed card source and harness. Eleven are the existing scenes, recaptured with the same sizes and file names: the Control tab (light and dark, 1280), Period history after reading the history, the Buttons and automations tab (English and Polish), the stream coverage detail with synthetic stream_coverage count values 1 and 3, the compact single-camera card (Polish, dark, 390), two phone frames (light English, dark Polish) and two Stop Frigate completely frames (available at 1280 light; stopped on a phone, dark, Polish). Their full card is unchanged and every height matches the previous capture. Two new frames show the small card sizes in a 12-column sections-style grid with 56 px rows and 8 px gaps: dark at 390 px and light at 1280 px, both with the same five cards. Two half-width button cards sit side by side: Garden reads '1 of 2 paused' with an end time, Front Door reads 'All recording'. A full-width pill button reads '1 of 2 paused' with an end time and has small 15 min and Resume pills. A tile in the amber warn state reads 'Applying' with one Pause all 15 min action. A compact card reads 'All recording' with one Pause all 15 min action. Button, pill and tile are 56 px high and compact is 94 px high at both widths. The icon is green while paused, amber while applying and grey when idle. The shield-lock, play-circle-outline, timer-plus-outline and timer-lock-outline icons use the real MDI paths taken from Home Assistant's MDI 7.4.47 data, embedded like the other glyphs; no stand-in drawings are used. Generic Front Door/Garden only, no camera imagery or household data. Clock times in the frames come from the capture time. Recaptured 06.12 after the shared layout module hid the secondary text on button and tile below 240 px wide (half width on a phone): the half-width Garden button now reads \"1 of 2 paused\" without a cut-off end time; the other images render the full card, unchanged in size.",
   "captured_source": {
    "path": "ha-frigate-privacy.js",
-   "sha256": "da852a475e5b1322a911ad336f96b39ae7631b380743c6c47ffa6755bca610c4"
+   "sha256": "39c6bc8a5f6d72f68740f6515213fcd24ad44bb4043c386f538d0dc734d24b26"
   },
   "captured_harness": {
    "path": "docs/screenshots/_harness.html",
    "sha256": "ca264eed22d0b5fad8b061f551e7ff344243ab88bcc0f508313581ac47f3dfb9"
   },
-  "qualified_reuse": "No prior screenshot bytes reused; all images were recaptured from the exact source and harness hashes above."
+  "qualified_reuse": "No prior screenshot bytes reused; all 13 images were recaptured from the exact source and harness hashes above."
  }
 }
