@@ -1,6 +1,6 @@
 # Changelog
 
-## 6.9.0 (Unreleased)
+## 6.9.0 (2026-12-06)
 
 - New card sizes: `variant: button`, `tile`, `compact` or `full`. The small sizes show one summary, for example "2 of 3 paused · Until 22:15" or "All recording · Schedule 22:00", with an icon colored by state. Tapping opens the full card in a dialog.
 - Quick actions on the small sizes for administrators: pause all for 15 or 30 min, resume all (with the same confirmation as the full card) and extend all timed pauses by 15 min. Household members see the summary read-only.
