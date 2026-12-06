@@ -4,7 +4,7 @@
  "fixture": "privacy-safe-generic-home",
  "source": {
   "path": "ha-frigate-privacy.js",
-  "sha256": "9798bc9f6e08f856fa4c5461d255cc51a1f6f202f1c88e6e32d685872a9ea2ec"
+  "sha256": "606656ff13bba48c413ecb3c0c775f6eb5b8a680ddf5d33e89a3f9c8b44e8c54"
  },
  "harness": {
   "path": "docs/screenshots/_harness.html",
@@ -105,10 +105,10 @@
   "method": "Original Chrome headless CDP JPEG bytes with captureBeyondViewport; no image editing, resizing or overlays",
   "source_head": "9235d035506419b20a479b95ebfdc5aa9271b05b",
   "scope": "Synthetic documentation captured from the committed candidate source; exact source bound by captured_source SHA-256. Live HA/HACS remains separate.",
-  "review": "Eleven images recaptured for 6.8.1 (6.8.0 scenes, same harness) from the committed card source and visually reviewed; generic Front Door/Garden only, no camera imagery or household data. Camera tiles show the 6.8.0 channels (GenAI descriptions, Birdseye, Frigate notifications, audio transcription) and the confirmed/not confirmed lines. Coverage frame uses synthetic stream_coverage count values 1 and 3. Two frames show the opt-in Stop Frigate completely control: available (EN, light, 1280) and stopped with camera controls waiting for Frigate (PL, dark, 390); synthetic hard_stop state only.",
+  "review": "6.8.2 changes only the version comment on line 1 of the card source (nothing rendered changes), so the 6.8.1 images are kept and bound to the 6.8.2 source hash. Eleven images recaptured for 6.8.1 (6.8.0 scenes, same harness) from the committed card source and visually reviewed; generic Front Door/Garden only, no camera imagery or household data. Camera tiles show the 6.8.0 channels (GenAI descriptions, Birdseye, Frigate notifications, audio transcription) and the confirmed/not confirmed lines. Coverage frame uses synthetic stream_coverage count values 1 and 3. Two frames show the opt-in Stop Frigate completely control: available (EN, light, 1280) and stopped with camera controls waiting for Frigate (PL, dark, 390); synthetic hard_stop state only.",
   "captured_source": {
    "path": "ha-frigate-privacy.js",
-   "sha256": "9798bc9f6e08f856fa4c5461d255cc51a1f6f202f1c88e6e32d685872a9ea2ec"
+   "sha256": "606656ff13bba48c413ecb3c0c775f6eb5b8a680ddf5d33e89a3f9c8b44e8c54"
   },
   "captured_harness": {
    "path": "docs/screenshots/_harness.html",

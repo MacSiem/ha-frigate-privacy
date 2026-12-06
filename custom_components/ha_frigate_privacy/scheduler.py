@@ -32,6 +32,12 @@ from .storage import FrigatePrivacyStorage
 
 _LOGGER = logging.getLogger(__name__)
 RECOVERY_ENTITY_GRACE = timedelta(seconds=30)
+# After Home Assistant starts, and after a managed Frigate entity comes back
+# from unavailable, the entity first reports its integration default (a Frigate
+# camera says ``streaming``) until Frigate's MQTT state arrives. Inside this
+# window a re-enabled target is re-enforced instead of ending the pause.
+TARGET_SETTLE = timedelta(seconds=120)
+_UNAVAILABLE_STATES = {"unavailable", "unknown"}
 
 
 def _private_notification_id(kind: str, camera_id: str) -> str:
@@ -58,6 +64,10 @@ class FrigatePrivacyScheduler:
         self._deadline_unsubs: dict[str, tuple[str, Any]] = {}
         self._recovery_grace_until: datetime | None = None
         self._recovery_grace_unsub = None
+        self._settle_until: datetime | None = None
+        self._settling_targets: dict[str, datetime] = {}
+        self._settle_unsub = None
+        self._settle_at: datetime | None = None
         self._stopping = False
 
     def async_start(self) -> None:
@@ -91,6 +101,10 @@ class FrigatePrivacyScheduler:
             unsubscribe()
         self._deadline_unsubs.clear()
         self._cancel_recovery_grace()
+        if self._settle_unsub:
+            self._settle_unsub()
+            self._settle_unsub = None
+        self._settle_at = None
         tasks = list(self._owned_tasks)
         for task in tasks:
             task.cancel()
@@ -132,12 +146,72 @@ class FrigatePrivacyScheduler:
     @callback
     def _handle_started(self, _: Event) -> None:
         """Re-arm schedule state after Home Assistant startup."""
+        self._unsub_start = None
+        self._settle_until = datetime.now(timezone.utc) + TARGET_SETTLE
+        self._arm_settle_recheck(self._settle_until)
         self._create_task(self.async_tick())
 
     @callback
     def _handle_time(self, now: datetime) -> None:
-        """Schedule a tick from async_track_time_change."""
+        """Schedule a tick from async_track_time_change.
+
+        Minute ticks wait until Home Assistant has started: before that,
+        Frigate entities may simply not be loaded yet, and the started event
+        runs the first authoritative reconcile.
+        """
+        if not getattr(self.hass, "is_running", True):
+            return
         self._create_task(self.async_tick(now))
+
+    def _arm_settle_recheck(self, when: datetime) -> None:
+        """Run one reconcile when the latest settle window ends."""
+        if self._stopping or (self._settle_at is not None and self._settle_at >= when):
+            return
+        if self._settle_unsub:
+            self._settle_unsub()
+
+        @callback
+        def _settled(_utc_now: datetime) -> None:
+            self._settle_unsub = None
+            self._settle_at = None
+            self._create_task(self.async_tick())
+
+        self._settle_at = when
+        self._settle_unsub = async_track_point_in_utc_time(self.hass, _settled, when)
+
+    def _mark_target_settling(self, entity_id: str) -> None:
+        """Remember a managed entity that just came back from unavailable."""
+        until = datetime.now(timezone.utc) + TARGET_SETTLE
+        self._settling_targets[entity_id] = until
+        self._arm_settle_recheck(until)
+
+    def _settle_reason(self, targets: list[str], now: datetime) -> str | None:
+        """Return why ``targets`` may still show integration defaults, if they may."""
+        for entity_id, until in list(self._settling_targets.items()):
+            if until <= now:
+                self._settling_targets.pop(entity_id, None)
+        if self._settle_until is not None:
+            if now < self._settle_until:
+                return "ha_restarted"
+            self._settle_until = None
+        if any(target in self._settling_targets for target in targets):
+            return "target_reappeared"
+        return None
+
+    async def _async_reenforce(self, camera_id: str, reason: str) -> None:
+        """Ask the Frigate restart guard to turn the pause's targets off again."""
+        data = getattr(self.hass, "data", None) or {}
+        guard = (data.get(DOMAIN) or {}).get("restart_guard")
+        reenforce = getattr(guard, "async_reenforce", None)
+        if reenforce is None:
+            return
+        try:
+            await reenforce(camera_id, reason)
+        except Exception as err:  # noqa: BLE001 - the pause stays active
+            _LOGGER.warning(
+                "Could not re-enforce a Frigate Privacy pause (%s)",
+                type(err).__name__,
+            )
 
     async def async_tick(self, now: datetime | None = None) -> None:
         """Apply active windows and exit inactive windows."""
@@ -443,6 +517,24 @@ class FrigatePrivacyScheduler:
             )
             if not decision["override"]:
                 continue
+            # Right after an HA start, or when a managed Frigate entity just
+            # came back, an "on" state can be the integration's default before
+            # Frigate's real state arrives. On uncertainty keep privacy: turn
+            # the targets off again and keep the pause and its deadline.
+            settle_reason = self._settle_reason(
+                [
+                    target if not target.startswith("channel:") else ""
+                    for target in decision.get("on_targets") or []
+                ],
+                datetime.now(timezone.utc),
+            )
+            if settle_reason is not None:
+                _LOGGER.info(
+                    "Frigate Privacy re-enforces a pause while targets settle (%s)",
+                    settle_reason,
+                )
+                await self._async_reenforce(camera_id, settle_reason)
+                continue
 
             on_list = [target for target in decision["on_targets"] if not target.startswith("channel:")]
             on_channels = [target.split(":", 1)[1] for target in decision["on_targets"] if target.startswith("channel:")]
@@ -516,8 +608,16 @@ class FrigatePrivacyScheduler:
         @callback
         def _on_switch_change(event: Event) -> None:
             new_state = event.data.get("new_state")
-            if new_state is not None:
-                self._create_task(self.async_tick())
+            if new_state is None:
+                return
+            old_state = event.data.get("old_state")
+            entity_id = event.data.get("entity_id")
+            if entity_id and (
+                old_state is None
+                or getattr(old_state, "state", None) in _UNAVAILABLE_STATES
+            ):
+                self._mark_target_settling(entity_id)
+            self._create_task(self.async_tick())
 
         self._unsub_states = async_track_state_change_event(
             self.hass, sorted(wanted_frozen), _on_switch_change

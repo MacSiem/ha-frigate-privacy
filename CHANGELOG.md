@@ -1,5 +1,10 @@
 # Changelog
 
+## 6.8.2 (Unreleased)
+
+- Fix: a timed, scheduled or open-ended camera pause no longer ends early when Home Assistant restarts or the Frigate integration reloads. Right after start a Frigate camera briefly shows as streaming before Frigate reports its real state, and Frigate Privacy took that as someone turning the camera back on. For two minutes after Home Assistant starts, and after a Frigate camera or switch comes back from unavailable, Frigate Privacy now turns the camera's functions off again instead and keeps the pause and its end time.
+- The minute check waits until Home Assistant has fully started, so cameras that are still loading are never treated as removed.
+
 ## 6.8.1 (2026-12-05)
 
 - Fix: "Stop Frigate completely" now confirms the stop when the Supervisor reports the Frigate add-on as `error` after stopping it. Frigate 0.18 exits with a non-zero code when it is stopped, so the stop was shown as failed although Frigate was down. A stop saved as failed this way is corrected on the next readback and after a Home Assistant restart.

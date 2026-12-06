@@ -172,6 +172,59 @@ class FrigateRestartGuard:
             self._cancel_retry(prefix)
         return phases
 
+    async def async_reenforce(self, camera_id: str, reason: str) -> str | None:
+        """Turn the targets of one active pause off again after an HA restart.
+
+        Returns ``paused`` when every target is confirmed off, ``partial`` when
+        a target could not be turned off (the pause stays active and a retry
+        is armed), ``pending`` while a target is still unavailable (the record
+        is left untouched and the scheduler checks again), or ``None`` when the
+        camera has no active pause to keep.
+        """
+        async with _camera_lock(self.storage, camera_id):
+            record = await self.storage.async_get_paused(camera_id)
+            phase_before = (record or {}).get("phase") or "paused"
+            if (
+                not record
+                or phase_before not in INTERRUPTIBLE_PHASES
+                or record.get("resume_blocked")
+                or record.get("overridden")
+                or record.get("interruption")
+                or record.get("interrupted_from")
+            ):
+                return None
+            prefix = record.get("frigate_prefix") or frigate_instance(self.hass, camera_id).get("prefix")
+            outcomes, channel_outcomes, ok = await self._reapply_record(record, prefix)
+            problems = {value for value in outcomes.values() if value not in {"verified", "reapplied"}}
+            problems.update(value for value in channel_outcomes.values() if value != "paused")
+            if not ok and problems <= {"unavailable"}:
+                # Not proof of anything yet: keep the pause exactly as stored.
+                return "pending"
+            reapplied = any(value == "reapplied" for value in outcomes.values())
+            if ok and not reapplied:
+                return phase_before
+            phase = phase_before if ok else "partial"
+            now = datetime.now(timezone.utc).isoformat()
+            kept = record.get("reason")
+            updated = await _transition(
+                self.storage, camera_id, phase,
+                reason=kept if ok else reason,
+                interrupted_from=None if ok else phase_before,
+                reason_before_interruption=None if ok else kept,
+                last_interruption={"reason": reason, "at": now, "confirmed": ok},
+                reapply_outcomes=outcomes,
+                channel_outcomes={**(record.get("channel_outcomes") or {}), **channel_outcomes},
+                last_verified_state=phase,
+                observed_at=now, updated_at=now,
+            )
+        self.hass.bus.async_fire(EVENT_STATE_CHANGED, {"camera_id": camera_id})
+        if phase != phase_before:
+            fire_public_event(self.hass, "partial", camera_id, updated or record,
+                              phase=phase, reason=reason)
+            if prefix:
+                self._schedule_retry(prefix, reason, 0)
+        return phase
+
     async def _reapply_record(
         self, record: dict[str, Any], prefix: str | None = None
     ) -> tuple[dict[str, str], dict[str, str], bool]:
