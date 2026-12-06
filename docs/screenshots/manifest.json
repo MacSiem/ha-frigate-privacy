@@ -8,7 +8,7 @@
  },
  "harness": {
   "path": "docs/screenshots/_harness.html",
-  "sha256": "da8263fead42560af2ca250a7d3b5ed4675308bbb95102ed0a6651f85ab6d9b3"
+  "sha256": "ca264eed22d0b5fad8b061f551e7ff344243ab88bcc0f508313581ac47f3dfb9"
  },
  "images": [
   {
@@ -99,17 +99,17 @@
    "path": "docs/screenshots/card-sizes-dark-390.jpg",
    "theme": "dark",
    "language": "en",
-   "height": 332,
+   "height": 352,
    "width": 390,
-   "sha256": "91e6ff78d7b19318e6e2c0d2cdc667aa4224b9a624445aef7b81c6a0ed203a15"
+   "sha256": "6411df802cbc10f6d3411ba7e7a689b563236d9776db1571ce6e55821c4de342"
   },
   {
    "path": "docs/screenshots/card-sizes-light-1280.jpg",
    "theme": "light",
    "language": "en",
-   "height": 348,
+   "height": 368,
    "width": 1280,
-   "sha256": "d97547eba8cba931f45ada5a9792334033fc5c06c2d30ab0c55eabc782b7f965"
+   "sha256": "09622c509dc256675183e73f3909bdd42e8bae4c53da414d3ea918fe8f261667"
   }
  ],
  "privacy": {
@@ -121,14 +121,14 @@
   "method": "Original Chrome headless CDP JPEG bytes (quality 90) with captureBeyondViewport; no image editing, resizing or overlays",
   "source_head": "0a19d6fe0f968c469749bf03e00541a0ddc024d4",
   "scope": "Synthetic documentation captured from the committed candidate source; exact source bound by captured_source SHA-256. Live HA/HACS remains separate.",
-  "review": "Thirteen images captured for 6.9.0 from the committed card source and harness. Eleven are the existing scenes, recaptured with the same sizes and file names: the Control tab (light and dark, 1280), Period history after reading the history, the Buttons and automations tab (English and Polish), the stream coverage detail with synthetic stream_coverage count values 1 and 3, the compact single-camera card (Polish, dark, 390), two phone frames (light English, dark Polish) and two Stop Frigate completely frames (available at 1280 light; stopped on a phone, dark, Polish). Their full card is unchanged and every height matches the previous capture. Two new frames show the small card sizes in a 12-column sections-style grid: dark at 390 px and light at 1280 px, both with the same five cards. Two half-width button cards sit side by side: Garden reads '1 of 2 paused' with an end time, Front Door reads 'All recording'. A full-width pill button shows '1 of 2 paused' with small 15 min and Resume pills. A tile in the amber warn state reads 'Applying' with one Pause all 15 min action. A compact card reads '1 of 2 paused', an end time and three quick actions (Pause all 15 min, Resume all, Extend +15 min). The state colour is green while paused, amber while applying and neutral when idle. Four icons in the size frames (shield-lock, play-circle-outline, timer-plus-outline, timer-lock-outline) are simple stand-in shapes drawn for the fixture because those glyphs are not bundled in the offline harness; the real card uses Home Assistant's own icons. Generic Front Door/Garden only, no camera imagery or household data. Clock times in the frames come from the capture time.",
+  "review": "Thirteen images captured for 6.9.0 from the committed card source and harness. Eleven are the existing scenes, recaptured with the same sizes and file names: the Control tab (light and dark, 1280), Period history after reading the history, the Buttons and automations tab (English and Polish), the stream coverage detail with synthetic stream_coverage count values 1 and 3, the compact single-camera card (Polish, dark, 390), two phone frames (light English, dark Polish) and two Stop Frigate completely frames (available at 1280 light; stopped on a phone, dark, Polish). Their full card is unchanged and every height matches the previous capture. Two new frames show the small card sizes in a 12-column sections-style grid with 56 px rows and 8 px gaps: dark at 390 px and light at 1280 px, both with the same five cards. Two half-width button cards sit side by side: Garden reads '1 of 2 paused' with an end time, Front Door reads 'All recording'. A full-width pill button reads '1 of 2 paused' with an end time and has small 15 min and Resume pills. A tile in the amber warn state reads 'Applying' with one Pause all 15 min action. A compact card reads 'All recording' with one Pause all 15 min action. Button, pill and tile are 56 px high and compact is 94 px high at both widths. The icon is green while paused, amber while applying and grey when idle. The shield-lock, play-circle-outline, timer-plus-outline and timer-lock-outline icons use the real MDI paths taken from Home Assistant's MDI 7.4.47 data, embedded like the other glyphs; no stand-in drawings are used. Generic Front Door/Garden only, no camera imagery or household data. Clock times in the frames come from the capture time.",
   "captured_source": {
    "path": "ha-frigate-privacy.js",
    "sha256": "da852a475e5b1322a911ad336f96b39ae7631b380743c6c47ffa6755bca610c4"
   },
   "captured_harness": {
    "path": "docs/screenshots/_harness.html",
-   "sha256": "da8263fead42560af2ca250a7d3b5ed4675308bbb95102ed0a6651f85ab6d9b3"
+   "sha256": "ca264eed22d0b5fad8b061f551e7ff344243ab88bcc0f508313581ac47f3dfb9"
   },
   "qualified_reuse": "No prior screenshot bytes reused; all images were recaptured from the exact source and harness hashes above."
  }
