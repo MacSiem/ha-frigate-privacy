@@ -1054,6 +1054,8 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
   const FP_SMALL_CSS = `:host{display:block;block-size:100%;font-family:var(--ha-font-family-body,var(--paper-font-body1_-_font-family,inherit))}
 [data-fp-small]{block-size:100%}
 .hat-l[data-variant=button] .hat-l-name{font-weight:600}
+@container (max-width:239px){.hat-l[data-variant=button] .hat-l-actions{display:none}}
+@container (max-width:480px){.hat-l[data-variant=compact] .hat-l-actions button[data-fp-short] .hat-l-action-label{display:none}.hat-l[data-variant=compact] .hat-l-actions button[data-fp-short]::after{content:attr(data-fp-short)}}
 @container (min-width:300px){.hat-l[data-variant=button] .hat-l-actions button[data-fp-short]{inline-size:auto;block-size:30px;min-inline-size:44px;padding:0 10px;gap:4px;border-radius:var(--ha-tools-action-radius,999px);font-size:12px;font-weight:600;--mdc-icon-size:16px}.hat-l[data-variant=button] .hat-l-actions button[data-fp-short]::after{content:attr(data-fp-short)}}
 .hat-l[data-state=warn]:not([style*="--hat-l-accent"]),.hat-l[data-state=error]:not([style*="--hat-l-accent"]){background:color-mix(in srgb,var(--hat-l-state) 22%,var(--hat-l-bg))}
 dialog[data-resume-confirm]{box-sizing:border-box;inline-size:min(calc(100vw - 32px),420px);padding:20px;border:1px solid var(--divider-color,#e0e0e0);border-radius:var(--ha-dialog-border-radius,16px);background:var(--ha-dialog-surface-background,var(--card-background-color,#fff));color:var(--primary-text-color,#212121);font:inherit}

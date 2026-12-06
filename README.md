@@ -520,7 +520,7 @@ and `compact: true` keeps its one-camera compact view.
 
 | `variant` | What it shows | Sections grid |
 |---|---|---|
-| `button` | One row: shield icon, name, paused count and the nearest end time; round quick action buttons | 6 columns × 1 row |
+| `button` | One row: shield icon, name, paused count and the nearest end time; quick actions when wide enough | 6 columns × 1 row |
 | `tile` | The same summary with one quick action | 6 columns × 1–2 rows |
 | `compact` | Summary, the nearest end time or next schedule, and up to three quick actions | 12 columns, 2 rows or more |
 | `full` | All tabs and controls (the default) | 12 columns × 4 rows |
@@ -577,8 +577,9 @@ Other appearance keys: `appearance: card | flat | pill`, `accent: state | theme`
 `icon`, `name`, `show_icon`, `show_name`, `show_state` and, for the full card,
 `show_header`. Themes and card-mod can set `--ha-tools-card-background`,
 `--ha-tools-card-border`, `--ha-tools-card-radius`, `--ha-tools-accent` and
-`--ha-tools-pill-height` on the card. On a narrow button only the first quick
-action is shown, as a round icon.
+`--ha-tools-pill-height` on the card. A half-width button on a phone shows only
+the icon, name and state; quick actions appear from about 240 px wide, and as
+small labelled pills from 300 px.
 
 ### Pause or resume from an automation
 
