@@ -487,8 +487,8 @@ sound-detection switch is shown as unavailable rather than assumed to be on.
 
 ## Card options
 
-Use the visual editor to set the title, default tab, visible tabs, camera filter,
-compact view, help and project-support link. The default tab must stay visible.
+Use the visual editor to set the card size, title, default tab, visible tabs,
+camera filter, quick actions, appearance, help and project-support link. The default tab must stay visible.
 Unrecognized configuration keys survive edits. Camera IDs or `camera.*` entity
 IDs restrict the control list, bulk actions, state evidence, header summary and
 period history; an empty list means all discovered cameras. Schedules still apply
@@ -512,6 +512,73 @@ to full controls and notification settings. With several configured cameras,
 choose the camera from its selector. Help starts collapsed below 500 px; closing
 it is remembered for the signed-in user and HA instance in this browser.
 Full and compact cards support Sections (including 3 columns), Masonry and Panel.
+
+### Card sizes and appearance
+
+`variant` picks the card size. Without it the card looks exactly as before,
+and `compact: true` keeps its one-camera compact view.
+
+| `variant` | What it shows | Sections grid |
+|---|---|---|
+| `button` | One row: shield icon, name, paused count and the nearest end time; round quick action buttons | 6 columns × 1 row |
+| `tile` | The same summary with one quick action | 6 columns × 1–2 rows |
+| `compact` | Summary, the nearest end time or next schedule, and up to three quick actions | 12 columns, 2 rows or more |
+| `full` | All tabs and controls (the default) | 12 columns × 4 rows |
+
+The summary reads, for example, "2 of 3 paused · Until 22:15", "All recording ·
+Schedule 22:00" or "1 camera with a problem". The icon turns green while
+cameras are paused, amber while a change is being applied and red when a pause
+failed, a Frigate stop has a problem or the integration is not available.
+`cameras` limits the summary and the quick actions to those cameras.
+
+Quick actions are for administrators only: `pause_all_15` (pause every visible
+camera for 15 min), `pause_all_30`, `resume_all` (asks for confirmation, like
+the full card) and `extend_15` (adds 15 min to every timed pause). The default
+is `pause_all_15`, `resume_all` and `extend_15`; a button appears only when it
+applies. Household members see the same summary, read-only, from the
+integration's entities. Tapping the card opens the full card in a dialog;
+`tap_target`, `hold_action` and `double_tap_action` can open entity details or
+another view instead.
+
+```yaml
+type: custom:ha-frigate-privacy
+variant: button
+```
+
+```yaml
+type: custom:ha-frigate-privacy
+variant: tile
+title: Garden cameras
+cameras:
+  - camera.garden
+  - camera.driveway
+```
+
+```yaml
+type: custom:ha-frigate-privacy
+variant: compact
+quick_actions: [pause_all_15, resume_all, extend_15]
+```
+
+A pill button like a bubble-card button, full width, with small "15 min",
+"30 min" and "Resume" buttons on the right:
+
+```yaml
+type: custom:ha-frigate-privacy
+variant: button
+appearance: pill
+name: Prywatność
+quick_actions: [pause_all_15, pause_all_30, resume_all]
+grid_options:
+  columns: 12
+```
+
+Other appearance keys: `appearance: card | flat | pill`, `accent: state | theme`,
+`icon`, `name`, `show_icon`, `show_name`, `show_state` and, for the full card,
+`show_header`. Themes and card-mod can set `--ha-tools-card-background`,
+`--ha-tools-card-border`, `--ha-tools-card-radius`, `--ha-tools-accent` and
+`--ha-tools-pill-height` on the card. On a narrow button only the first quick
+action is shown, as a round icon.
 
 ### Pause or resume from an automation
 
@@ -582,6 +649,10 @@ names using the installation's language and existing registry entries. Existing
 | `sensor.frigate_privacy_last_outcome` | Confirmed, partial or error for the latest completed control outcome; unknown before evidence exists. |
 | `binary_sensor.frigate_privacy_frigate_hard_stop_active` | `on` while Frigate Privacy keeps the Frigate add-on stopped, or a stop or start is not yet confirmed. Attributes: `phase` (`stopping`, `stopped`, `starting`, `stop_failed`, `start_failed`, `idle`), `addon`, `ends_at`. Only on Supervisor installs with a Frigate add-on. |
 | `binary_sensor.frigate_privacy_frigate_hard_stop_problem` | `on` while a stop or start of the Frigate add-on was not confirmed by the Supervisor. |
+| `switch.frigate_privacy_all_cameras_privacy` | `on` while every discovered camera is paused, `off` while one or more cameras record, unknown while a pause is being applied, resumed, partial or failed. Attributes `cameras` and `paused` are counts. Turning on pauses the cameras that are not paused yet with their default scope, without a time limit; turning off resumes all. Administrator only. |
+| `sensor.frigate_privacy_cameras_paused` | Number of cameras whose pause is confirmed (`paused`). Attribute `cameras` is the number of cameras. |
+| `sensor.frigate_privacy_next_privacy_end` | The nearest automatic resume time of any timed pause; unknown when no pause has an end time. |
+| `binary_sensor.frigate_privacy_privacy_problem` | `on` while any camera pause is partial or failed, a resume is blocked, or a Frigate stop or start has a problem. Attribute `cameras` is the number of cameras with a problem, `hard_stop` is `true` for a Frigate stop or start problem. |
 
 The `phase` attribute distinguishes a confirmed selected-scope pause from a
 pending or failed transition. Even `paused` does not guarantee that an unsupported

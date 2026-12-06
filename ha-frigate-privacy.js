@@ -1,4 +1,4 @@
-/* Frigate Privacy v6.8.2 — integration-owned Home Assistant card */
+/* Frigate Privacy v6.9.0 — integration-owned Home Assistant card */
 (function () {
   'use strict';
   // What a Frigate pause cannot stop; shown wherever a pause is offered or reported.
