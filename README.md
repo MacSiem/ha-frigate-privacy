@@ -573,6 +573,10 @@ grid_options:
   columns: 12
 ```
 
+![Card sizes on a phone: two half-width buttons, a pill button with quick actions, a tile and a compact card, dark theme](docs/screenshots/card-sizes-dark-390.jpg)
+
+[Same sizes at 1280 px, light theme](docs/screenshots/card-sizes-light-1280.jpg)
+
 Other appearance keys: `appearance: card | flat | pill`, `accent: state | theme`,
 `icon`, `name`, `show_icon`, `show_name`, `show_state` and, for the full card,
 `show_header`. Themes and card-mod can set `--ha-tools-card-background`,

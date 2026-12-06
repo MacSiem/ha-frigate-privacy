@@ -347,5 +347,30 @@ if(params.get('coverage')==='1of3'){
     ],evidence_scope:'transition_intent'
   }];
 }
-const card=document.getElementById('card');card.setConfig({type:'custom:ha-frigate-privacy',show_support:false,compact:params.get('compact')==='1',default_tab:undefined,cameras:params.get('compact')==='1'?['garden']:undefined});card.hass=hass;
+if(params.get('sizes')!=='1'){const card=document.getElementById('card');card.setConfig({type:'custom:ha-frigate-privacy',show_support:false,compact:params.get('compact')==='1',default_tab:undefined,cameras:params.get('compact')==='1'?['garden']:undefined});card.hass=hass;}
+else{
+// Card size scene: a phone-like 12-column sections grid (half width = 6 columns), synthetic state only.
+const style=document.createElement('style');
+style.textContent='.sizes-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:8px;align-items:start}.sizes-grid>*{grid-column:span 12;min-width:0}.sizes-grid>.half{grid-column:span 6}html:has(body.dark){background:#111827}';
+document.head.appendChild(style);
+// Stand-in icons for four MDI glyphs that are not bundled above (simple shapes drawn for this fixture only, size scene only).
+const ring='M12 2A10 10 0 0 1 12 22A10 10 0 0 1 12 2ZM12 4A8 8 0 0 0 12 20A8 8 0 0 0 12 4Z';
+Object.assign(iconPaths,{'shield-lock':'M12 1L21 5V11C21 16.55 17.16 21.74 12 23C6.84 21.74 3 16.55 3 11V5ZM10 10V15H14V10Z','play-circle-outline':ring+'M10 8L16 12L10 16Z','timer-plus-outline':ring+'M11 7H13V11H17V13H13V17H11V13H7V11H11Z','timer-lock-outline':ring+'M11 7H13V12H17V14H11Z'});
+const main=document.querySelector('main');main.innerHTML='';
+const grid=document.createElement('div');grid.className='sizes-grid';main.appendChild(grid);
+const only=(...ids)=>Object.fromEntries(ids.map(id=>[id,structuredClone(paused[id])]));
+const pausing={front_door:{...structuredClone(paused.front_door),phase:'pausing',reason:null,failed:[],active:true}};
+const scenes=[
+ {cls:'half',cfg:{variant:'button',title:'Garden',quick_actions:[]},paused:only('garden')},
+ {cls:'half',cfg:{variant:'button',title:'Front Door',quick_actions:[]},paused:{}},
+ {cls:'',cfg:{variant:'button',appearance:'pill',title:'Privacy',quick_actions:['pause_all_15','resume_all']},paused:only('garden')},
+ {cls:'',cfg:{variant:'tile',title:'Front Door'},paused:pausing},
+ {cls:'',cfg:{variant:'compact',title:'All cameras',quick_actions:['pause_all_15','resume_all','extend_15']},paused:only('garden')}
+];
+scenes.forEach(scene=>{
+ const el=document.createElement('ha-frigate-privacy');if(scene.cls)el.className=scene.cls;grid.appendChild(el);
+ const h={...hass,callWS:async message=>message.type==='ha_frigate_privacy/get_state'?{cameras:structuredClone(cameras),schedules:[],paused:structuredClone(scene.paused),last_operations:{},recovery_ready:true,notifications:{destination:'',label:'Off',available:false,events:{errors:true,paused:false,resumed:false,scheduled:false}}}:hass.callWS(message)};
+ el.setConfig({type:'custom:ha-frigate-privacy',show_support:false,...scene.cfg});el.hass=h;
+});
+}
 </script></body></html>
