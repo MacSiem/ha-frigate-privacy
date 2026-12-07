@@ -1,5 +1,15 @@
 # Changelog
 
+## 6.9.1 (2026-12-07)
+
+- Tapping a button, tile or compact card opens the full card in a window and never enlarges the card in place. The window shows the card's name once, in its own header; the full card inside leaves out its title block and keeps the status. Focus stays in the window until it is closed, the page behind it cannot be used meanwhile, and focus returns to the card afterwards.
+- Button and tile use the same icon circle, text sizes and shadow as a Bubble Card button.
+- In the sidebar panel on a phone, or with the sidebar hidden, Home Assistant's toolbar with the menu button and the title is shown at the top; the card's own title is left out there, so the title appears once.
+- On a phone or in a narrow column the six tabs wrap into two even rows (3 + 3) instead of the last tab being cut off; from about 700 px they stay on one line.
+- The collapsed "How it works" help is one 44 px row, without the empty space below its title.
+- Household members see the same read-only notice as before; no administrator control or privacy action is added for them.
+- The shared card layout module is updated to 1.0.3.
+
 ## 6.9.0 (2026-12-06)
 
 - New card sizes: `variant: button`, `tile`, `compact` or `full`. The small sizes show one summary, for example "2 of 3 paused · Until 22:15" or "All recording · Schedule 22:00", with an icon colored by state. Tapping opens the full card in a dialog.

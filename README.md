@@ -512,6 +512,9 @@ to full controls and notification settings. With several configured cameras,
 choose the camera from its selector. Help starts collapsed below 500 px; closing
 it is remembered for the signed-in user and HA instance in this browser.
 Full and compact cards support Sections (including 3 columns), Masonry and Panel.
+On a phone or in a narrow column the tabs wrap into two even rows. In the
+sidebar panel on a phone, or with the sidebar hidden, Home Assistant's toolbar
+with the menu button and the title is shown at the top.
 
 ### Card sizes and appearance
 
@@ -526,9 +529,11 @@ and `compact: true` keeps its one-camera compact view.
 | `full` | All tabs and controls (the default) | 12 columns × 4 rows |
 
 The summary reads, for example, "2 of 3 paused · Until 22:15", "All recording ·
-Schedule 22:00" or "1 camera with a problem". The icon turns green while
-cameras are paused, amber while a change is being applied and red when a pause
-failed, a Frigate stop has a problem or the integration is not available.
+Schedule 22:00" or "1 camera with a problem". Button and tile use a Bubble
+Card style icon circle; the icon turns amber while a change is being applied
+and red when a pause failed, a Frigate stop has a problem or the integration is
+not available (`accent: theme` uses the theme colour instead). On the compact
+size the icon is also green while cameras are paused.
 `cameras` limits the summary and the quick actions to those cameras.
 
 Quick actions are for administrators only: `pause_all_15` (pause every visible
@@ -536,7 +541,9 @@ camera for 15 min), `pause_all_30`, `resume_all` (asks for confirmation, like
 the full card) and `extend_15` (adds 15 min to every timed pause). The default
 is `pause_all_15`, `resume_all` and `extend_15`; a button appears only when it
 applies. Household members see the same summary, read-only, from the
-integration's entities. Tapping the card opens the full card in a dialog;
+integration's entities. Tapping the card opens the full card in a window with
+the card's name in its header (the card itself is never enlarged in place); Esc,
+the close button or browser back closes it and returns focus to the card;
 `tap_target`, `hold_action` and `double_tap_action` can open entity details or
 another view instead.
 

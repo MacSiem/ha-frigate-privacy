@@ -1,14 +1,14 @@
 {
  "schema_version": 1,
- "generated_at": "2026-12-06",
+ "generated_at": "2026-12-07",
  "fixture": "privacy-safe-generic-home",
  "source": {
   "path": "ha-frigate-privacy.js",
-  "sha256": "39c6bc8a5f6d72f68740f6515213fcd24ad44bb4043c386f538d0dc734d24b26"
+  "sha256": "aaa190dcb2d18b46f07773cd23ca7e0e8ed6749eb9e2615c25a354a67abdc854"
  },
  "harness": {
   "path": "docs/screenshots/_harness.html",
-  "sha256": "ca264eed22d0b5fad8b061f551e7ff344243ab88bcc0f508313581ac47f3dfb9"
+  "sha256": "9bd0037fa9089cee2bc389046d97ccc47ad5a1f9091496d879f391fe54d1125a"
  },
  "images": [
   {
@@ -17,7 +17,7 @@
    "language": "en",
    "height": 1893,
    "width": 1280,
-   "sha256": "812f9d709aabe28d89477448faca1bcdb7d359b95c57800607d04cd2b1fad137"
+   "sha256": "ccf677f838ea36bc9c8fce6e33418d8288125641a2f4eab058537d30c7db440c"
   },
   {
    "path": "docs/screenshots/card-cameras-dark.jpg",
@@ -25,7 +25,7 @@
    "language": "en",
    "height": 1893,
    "width": 1280,
-   "sha256": "22569dc0d5ed6e3b1412a344236c46571a875bf0055c5371f4fd1b416e805063"
+   "sha256": "e732f09150102fd7bb7ee9cfe4a42c44abffcd715efb2bd02b43a475c6778ac9"
   },
   {
    "path": "docs/screenshots/card-history-light.jpg",
@@ -33,7 +33,7 @@
    "language": "en",
    "height": 2068,
    "width": 1280,
-   "sha256": "554c709357f3c133b30e53ed195ff76ffb62a7fd4596ca8c22747b53721eac20"
+   "sha256": "b47b45c586edbf713cf0ca76670b90bf15c7c2d4ba026d4d40ae3a2426e460eb"
   },
   {
    "path": "docs/screenshots/card-notifications-light.jpg",
@@ -41,7 +41,7 @@
    "language": "en",
    "height": 1493,
    "width": 1280,
-   "sha256": "e6c5d4afeeb30b127c1cb9c76e09a6d40e18cda0c7c41afe1667ad1f91e24b7d"
+   "sha256": "bba8db4d540c9abcea9079945827d1a37476806a7df183f3b7e954e32e6e178d"
   },
   {
    "path": "docs/screenshots/card-notifications-pl.jpg",
@@ -49,23 +49,23 @@
    "language": "pl",
    "height": 1515,
    "width": 1280,
-   "sha256": "9f855c6358c02da37d813238cad258e074df65e1402e081867e586bf6465f8d3"
+   "sha256": "8f4118f20c6878cd9819478a72cbb8649530755ebdff9085fdb8c818f1920d0d"
   },
   {
    "path": "docs/screenshots/card-mobile-light.jpg",
    "theme": "light",
    "language": "en",
-   "height": 3864,
+   "height": 3902,
    "width": 390,
-   "sha256": "60db82dfdb18ce60838b5e4558f39db1b79c07ac08e63ae985310c4c35246694"
+   "sha256": "4046bec71afec9040ca98db1d7fe3f77e8a997d7575557dab6e052ef00690865"
   },
   {
    "path": "docs/screenshots/card-mobile-dark.jpg",
    "theme": "dark",
    "language": "pl",
-   "height": 3886,
+   "height": 3925,
    "width": 390,
-   "sha256": "341c86fdadf4586d7914547324b03ff3bfd90d0de458ac796dc0ca2f6dba12e2"
+   "sha256": "bd29ff66bf86fdf470b103ffc20c6ac8e9bf2d9f0a1fe79cb94e7eae9e2cba5d"
   },
   {
    "path": "docs/screenshots/card-compact-dark.jpg",
@@ -73,7 +73,7 @@
    "language": "pl",
    "height": 1542,
    "width": 390,
-   "sha256": "af410964df17e1b3f1eaa9bde995fb9420908f92b3ee062260a1d76cf306945c"
+   "sha256": "b449430ae6d6cd0262d0d5b35ce5ffad7435808093e6cbc776c47ea11a4d19ba"
   },
   {
    "path": "docs/screenshots/card-stream-coverage-light.jpg",
@@ -81,19 +81,19 @@
    "language": "en",
    "height": 1916,
    "width": 1280,
-   "sha256": "a73fd55e56f58c9fdabae7f5cb03f6744670828a40886f53391ff2639701541d"
+   "sha256": "771c4e708b41752e85418c351a44311f8ed098255afef7ff339e870b5c68c6e9"
   },
   {
    "path": "docs/screenshots/card-hard-stop-light.jpg",
-   "sha256": "00ab87b8fe44317930e738cbace69093844487a41f820d619aaf26db1bfb94ff",
+   "sha256": "a7094a7f4176b322a00e7f4c93136f28b34da050fa8fd737b0179823bebad327",
    "width": 1280,
    "height": 2050
   },
   {
    "path": "docs/screenshots/card-hard-stop-mobile-dark.jpg",
-   "sha256": "05ed6ef8e3f9f05390b8fb11a0e793e6e9e2b529f041c69c82c9f89471e839e5",
+   "sha256": "450420735332520d6b02b2719c6ddcfcbeb24c444455d419170c4823c38705a0",
    "width": 390,
-   "height": 4133
+   "height": 4171
   },
   {
    "path": "docs/screenshots/card-sizes-dark-390.jpg",
@@ -101,7 +101,7 @@
    "language": "en",
    "height": 352,
    "width": 390,
-   "sha256": "66941976c6dc24fa2bc7d931162dae90962e0ddc4e6791f575e2325e97d70c3d"
+   "sha256": "55260c5425bb737b9cd244c93aa787e02872f8781e9bbe0fa972f008a62f3675"
   },
   {
    "path": "docs/screenshots/card-sizes-light-1280.jpg",
@@ -109,7 +109,7 @@
    "language": "en",
    "height": 368,
    "width": 1280,
-   "sha256": "7051e69682c362bc896d7756ffb647c8ef16f64ade352301aa9f3dca36507772"
+   "sha256": "83acbecb76c202608ae2258af6564c649fc9b44d22d3bfdbc2d9acaa2a20b72d"
   }
  ],
  "privacy": {
@@ -119,16 +119,16 @@
  },
  "capture": {
   "method": "Original Chrome headless CDP JPEG bytes (quality 90) with captureBeyondViewport; no image editing, resizing or overlays",
-  "source_head": "c5bf5f12bcc80ec9efd5b2e4874add6a5fef3c6d",
+  "source_head": "0be62c9",
   "scope": "Synthetic documentation captured from the committed candidate source; exact source bound by captured_source SHA-256. Live HA/HACS remains separate.",
-  "review": "Thirteen images captured for 6.9.0 from the committed card source and harness. Eleven are the existing scenes, recaptured with the same sizes and file names: the Control tab (light and dark, 1280), Period history after reading the history, the Buttons and automations tab (English and Polish), the stream coverage detail with synthetic stream_coverage count values 1 and 3, the compact single-camera card (Polish, dark, 390), two phone frames (light English, dark Polish) and two Stop Frigate completely frames (available at 1280 light; stopped on a phone, dark, Polish). Their full card is unchanged and every height matches the previous capture. Two new frames show the small card sizes in a 12-column sections-style grid with 56 px rows and 8 px gaps: dark at 390 px and light at 1280 px, both with the same five cards. Two half-width button cards sit side by side: Garden reads '1 of 2 paused' with an end time, Front Door reads 'All recording'. A full-width pill button reads '1 of 2 paused' with an end time and has small 15 min and Resume pills. A tile in the amber warn state reads 'Applying' with one Pause all 15 min action. A compact card reads 'All recording' with one Pause all 15 min action. Button, pill and tile are 56 px high and compact is 94 px high at both widths. The icon is green while paused, amber while applying and grey when idle. The shield-lock, play-circle-outline, timer-plus-outline and timer-lock-outline icons use the real MDI paths taken from Home Assistant's MDI 7.4.47 data, embedded like the other glyphs; no stand-in drawings are used. Generic Front Door/Garden only, no camera imagery or household data. Clock times in the frames come from the capture time. Recaptured 06.12 after the shared layout module hid the secondary text on button and tile below 240 px wide (half width on a phone): the half-width Garden button now reads \"1 of 2 paused\" without a cut-off end time; the other images render the full card, unchanged in size.",
+  "review": "Thirteen images recaptured for 6.9.1 from the committed card source (0be62c9) and harness, same scenes, sizes and file names as 6.9.0. Changes against the 6.9.0 images: the collapsed 'How does it work?' help is one 44 px row in every frame; on the 390 px phone frames (card-mobile-light, card-mobile-dark, card-hard-stop-mobile-dark) the six tabs wrap into two even rows of three instead of scrolling, so these frames are 38 to 39 px taller; the card size frames show button and tile with the card layout 1.0.3 Bubble Card style 42 px icon circle (amber in the warn state), the compact card keeps its state-coloured icon. The harness gained Home Assistant's --secondary-background-color (light #e5e5e5, dark #2a3549) that the 1.0.3 icon circle reads; nothing else in the harness changed. The 1280 px frames keep their 6.9.0 heights. Synthetic stream_coverage count values 1 and 3 in the stream coverage frame as before. Generic Front Door/Garden only, no camera imagery or household data.",
   "captured_source": {
    "path": "ha-frigate-privacy.js",
-   "sha256": "39c6bc8a5f6d72f68740f6515213fcd24ad44bb4043c386f538d0dc734d24b26"
+   "sha256": "aaa190dcb2d18b46f07773cd23ca7e0e8ed6749eb9e2615c25a354a67abdc854"
   },
   "captured_harness": {
    "path": "docs/screenshots/_harness.html",
-   "sha256": "ca264eed22d0b5fad8b061f551e7ff344243ab88bcc0f508313581ac47f3dfb9"
+   "sha256": "9bd0037fa9089cee2bc389046d97ccc47ad5a1f9091496d879f391fe54d1125a"
   },
   "qualified_reuse": "No prior screenshot bytes reused; all 13 images were recaptured from the exact source and harness hashes above."
  }
