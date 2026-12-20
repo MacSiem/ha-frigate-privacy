@@ -272,6 +272,11 @@ class FrigatePrivacyScheduler:
             for schedule in schedules
             if schedule.get("enabled") and schedule_in_window(schedule, now)
         }
+        # Per-camera coverage: the active windows whose targets include it.
+        cover: dict[str, list[str]] = {}
+        for schedule_id in sorted(active):
+            for camera_id in schedule_targets(self.hass, active[schedule_id], camera_ids):
+                cover.setdefault(camera_id, []).append(schedule_id)
 
         paused_all = await self.storage.async_get_paused(None) or {}
         schedule_covered = {
@@ -281,8 +286,6 @@ class FrigatePrivacyScheduler:
             or state.get("active_schedule_ids")
         }
 
-        active_ids = sorted(active)
-        active_id_set = set(active_ids)
         try:
             all_records = await self.storage.async_get_paused(
                 None, include_inactive=True
@@ -296,78 +299,83 @@ class FrigatePrivacyScheduler:
             and state.get("overridden")
             and not state.get("active", True)
         }
-        if not active_id_set:
-            release = getattr(
-                self.storage, "async_release_schedule_override", None
-            )
-            if release is not None:
-                for camera_id in terminal_schedule_overrides:
+        release = getattr(self.storage, "async_release_schedule_override", None)
+        if release is not None:
+            for camera_id in terminal_schedule_overrides:
+                if not cover.get(camera_id):
                     await release(camera_id)
         suppressed_for_current_coverage = {
             camera_id
             for camera_id, state in terminal_schedule_overrides.items()
-            if set(
+            if cover.get(camera_id)
+            and set(
                 state.get("override_active_schedule_ids")
                 or state.get("active_schedule_ids")
                 or ([state.get("schedule_id")] if state.get("schedule_id") else [])
             )
-            == active_id_set
+            == set(cover[camera_id])
         }
-        if active_ids:
+        if cover:
             # Schedule windows are union coverage. A camera remains private while
-            # at least one window is active, even when the window that originally
-            # created the pause has ended.
+            # at least one window that covers it is active, even when the window
+            # that originally created the pause has ended.
             for camera_id, state in schedule_covered.items():
+                ids = cover.get(camera_id)
                 if (
-                    state.get("source") == "schedule"
-                    and state.get("active_schedule_ids") != active_ids
+                    ids
+                    and state.get("source") == "schedule"
+                    and state.get("active_schedule_ids") != ids
                 ):
                     await self.storage.async_transition_paused(
                         camera_id,
                         state.get("phase") or "paused",
-                        schedule_id=active_ids[0],
-                        active_schedule_ids=active_ids,
+                        schedule_id=ids[0],
+                        active_schedule_ids=ids,
                     )
 
             refs = [
                 camera_id
                 for camera_id in camera_ids
+                if cover.get(camera_id)
                 if camera_id not in suppressed_for_current_coverage
                 if (state := paused_all.get(camera_id)) is None
                 or (
                     state.get("source") != "schedule"
                     and set(state.get("active_schedule_ids") or [])
-                    != active_id_set
+                    != set(cover[camera_id])
                 )
             ]
-            if refs:
+            batches: dict[tuple[str, ...], list[str]] = {}
+            for camera_id in refs:
+                batches.setdefault(tuple(cover[camera_id]), []).append(camera_id)
+            for ids, batch in batches.items():
                 _LOGGER.debug(
                     "Applying Frigate Privacy schedule coverage (%s windows, %s cameras)",
-                    len(active_ids),
-                    len(refs),
+                    len(ids),
+                    len(batch),
                 )
                 await async_pause_cameras(
                     self.hass,
                     self.storage,
-                    refs,
+                    batch,
                     stream_type="all",
                     source="schedule",
-                    schedule_id=active_ids[0],
+                    schedule_id=ids[0],
                 )
-                for camera_id in refs:
+                for camera_id in batch:
                     state = await self.storage.async_get_paused(camera_id)
                     if state and state.get("source") == "schedule":
                         await self.storage.async_transition_paused(
                             camera_id,
                             state.get("phase") or "paused",
-                            schedule_id=active_ids[0],
-                            active_schedule_ids=active_ids,
+                            schedule_id=ids[0],
+                            active_schedule_ids=list(ids),
                         )
 
         for camera_id, state in schedule_covered.items():
             if state.get("resume_blocked"):
                 continue
-            if active_id_set:
+            if cover.get(camera_id):
                 continue
             if state.get("source") == "schedule":
                 await async_resume_camera(
@@ -389,7 +397,7 @@ class FrigatePrivacyScheduler:
         for camera_id, state in paused_all.items():
             if state.get("source") == "schedule" or state.get("resume_blocked"):
                 continue
-            if active_id_set:
+            if cover.get(camera_id):
                 continue
             ends_at = _parse_datetime(state.get("ends_at"))
             if ends_at and datetime.now(timezone.utc) >= ends_at:
@@ -641,6 +649,39 @@ def schedule_in_window(schedule: dict[str, Any], now: datetime) -> bool:
     return (today in days and now_min >= start_min) or (
         prev_day in days and now_min < end_min
     )
+
+
+def frigate_camera_groups(hass: HomeAssistant, camera_ids: list[str]) -> dict[str, list[str]]:
+    """Frigate ``camera_groups`` by name, mapped to discovered camera ids."""
+    from .control import frigate_instance  # noqa: PLC0415 - avoid import cycle
+
+    groups: dict[str, list[str]] = {}
+    for camera_id in camera_ids:
+        instance = frigate_instance(hass, camera_id)
+        config = instance.get("config") if isinstance(instance, dict) else None
+        logical = instance.get("camera") if isinstance(instance, dict) else None
+        defined = config.get("camera_groups") if isinstance(config, dict) else None
+        if not isinstance(defined, dict) or not isinstance(logical, str):
+            continue
+        for name, group in defined.items():
+            members = group.get("cameras") if isinstance(group, dict) else None
+            if isinstance(name, str) and isinstance(members, list) and logical in members:
+                groups.setdefault(name, []).append(camera_id)
+    return groups
+
+
+def schedule_targets(hass: HomeAssistant, schedule: dict[str, Any], camera_ids: list[str]) -> list[str]:
+    """Cameras a schedule covers: chosen cameras and Frigate groups, else all."""
+    cameras = [item for item in schedule.get("cameras") or [] if isinstance(item, str)]
+    group_names = [item for item in schedule.get("camera_groups") or [] if isinstance(item, str)]
+    if not cameras and not group_names:
+        return list(camera_ids)
+    wanted = {item for item in cameras if item in camera_ids}
+    if group_names:
+        groups = frigate_camera_groups(hass, camera_ids)
+        for name in group_names:
+            wanted.update(groups.get(name) or [])
+    return [camera_id for camera_id in camera_ids if camera_id in wanted]
 
 
 def async_start_scheduler(

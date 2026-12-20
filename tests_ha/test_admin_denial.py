@@ -22,7 +22,13 @@ WS_MESSAGES = [
     {"type": f"{DOMAIN}/test_notification"},
     {"type": f"{DOMAIN}/stop_frigate", "duration_minutes": 5},
     {"type": f"{DOMAIN}/start_frigate"},
+    {"type": f"{DOMAIN}/set_household", "enabled": True},
+    # Household commands refuse non-admins while the administrator's option is off.
+    {"type": f"{DOMAIN}/household_pause", "cameras": ["front_door"]},
+    {"type": f"{DOMAIN}/household_resume", "cameras": ["front_door"]},
 ]
+# Read-only household view: answers "not allowed" instead of an error.
+HOUSEHOLD_READ = {"type": f"{DOMAIN}/household_state"}
 SERVICE_DATA = {
     "pause_camera": {"cameras": ["front_door"], "duration_minutes": 5},
     "resume_camera": {"cameras": ["front_door"]},
@@ -49,7 +55,16 @@ def test_every_registered_websocket_command_is_covered():
     registered = []
     with patch.object(module.websocket_api, "async_register_command", lambda hass, handler: registered.append(handler)):
         async_register_commands(None)
-    assert len(registered) == len(WS_MESSAGES)
+    assert len(registered) == len(WS_MESSAGES) + 1
+
+
+async def test_household_state_reveals_nothing_while_the_option_is_off(hass: HomeAssistant, hass_ws_client, hass_read_only_access_token):
+    async_register_commands(hass)
+    client = await hass_ws_client(hass, hass_read_only_access_token)
+    await client.send_json({"id": 1, **HOUSEHOLD_READ})
+    response = await client.receive_json()
+    assert response["success"] is True
+    assert response["result"] == {"allowed": False}
 
 
 @pytest.mark.parametrize("service", sorted(SERVICE_DATA))

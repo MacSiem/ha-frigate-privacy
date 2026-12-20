@@ -114,6 +114,7 @@ def _load_init():
     control.async_pause_cameras = pause
     control.async_resume_cameras = resume
     control.async_status = status
+    control._resolve_camera_ref = lambda _hass, ref: ref
     sys.modules["fpr_service_auth.control"] = control
 
     scheduler = types.ModuleType("fpr_service_auth.scheduler")
@@ -360,4 +361,89 @@ def test_get_status_is_response_only_and_admin_guarded():
         result = await handler(_call("admin", cameras=["front"]))
         assert result == {"cameras": {"front": {"state": "active"}}}
         assert control_calls[-1][0] == "status" and control_calls[-1][1][2] == ["front"]
+    asyncio.run(scenario())
+
+
+class _HouseholdStorage:
+    def __init__(self, records):
+        self.records = records
+
+    async def async_get_paused(self, camera_id):
+        return dict(self.records) if camera_id is None else self.records.get(camera_id)
+
+
+def _household_hass(enabled, records=None):
+    users = {
+        "member": types.SimpleNamespace(is_admin=False, is_active=True, system_generated=False),
+        "inactive": types.SimpleNamespace(is_admin=False, is_active=False, system_generated=False),
+        "system": types.SimpleNamespace(is_admin=False, is_active=True, system_generated=True),
+    }
+    hass = _Hass(ready=True, users=users)
+    hass.data[const_module.DOMAIN]["config_entry"] = types.SimpleNamespace(
+        options={const_module.OPTION_HOUSEHOLD_CAN_PAUSE: enabled})
+    hass.data[const_module.DOMAIN][const_module.DATA_STORAGE] = _HouseholdStorage(records or {})
+    init_module._async_register_services(hass)
+    return hass
+
+
+async def _expect(handler, call, error):
+    try:
+        await handler(call)
+    except error:
+        return
+    raise AssertionError(f"{error.__name__} was not raised")
+
+
+def test_household_option_allows_only_pause_and_resume():
+    async def scenario():
+        control_calls.clear()
+        handlers = lambda hass, name: hass.services.handlers[(const_module.DOMAIN, name)]
+        off = _household_hass(False)
+        await _expect(handlers(off, const_module.SERVICE_PAUSE_CAMERA), _call("member", camera="front"), Unauthorized)
+        await _expect(handlers(off, const_module.SERVICE_RESUME_CAMERA), _call("member", camera="front"), Unauthorized)
+        assert control_calls == []
+
+        on = _household_hass(True)
+        await handlers(on, const_module.SERVICE_PAUSE_CAMERA)(_call("member", camera="front", duration_minutes=30))
+        await handlers(on, const_module.SERVICE_RESUME_CAMERA)(_call("member", camera="front"))
+        assert [item[0] for item in control_calls] == ["pause", "resume"]
+        assert control_calls[0][2]["context"].user_id == "member"
+        control_calls.clear()
+        # Everything else stays admin-only, and so do advanced feature combos.
+        for name, call in (
+            (const_module.SERVICE_PAUSE_CAMERA, _call("member", camera="front", features=["recordings"])),
+            (const_module.SERVICE_EXTEND_PRIVACY, _call("member", camera="front", duration_minutes=5)),
+            (const_module.SERVICE_GET_STATUS, _call("member")),
+            (const_module.SERVICE_STOP_FRIGATE, _call("member")),
+            (const_module.SERVICE_PAUSE_CAMERA, _call("inactive", camera="front")),
+            (const_module.SERVICE_PAUSE_CAMERA, _call("system", camera="front")),
+            (const_module.SERVICE_PAUSE_CAMERA, _call(None, camera="front")),
+        ):
+            await _expect(handlers(on, name), call, Unauthorized)
+        assert control_calls == []
+
+    asyncio.run(scenario())
+
+
+def test_household_cannot_end_a_schedule_window():
+    async def scenario():
+        control_calls.clear()
+        hass = _household_hass(True, {"front": {"source": "schedule", "phase": "paused"},
+                                      "back": {"source": "manual", "phase": "paused"}})
+        resume = hass.services.handlers[(const_module.DOMAIN, const_module.SERVICE_RESUME_CAMERA)]
+        try:
+            await resume(_call("member", camera="front"))
+        except HomeAssistantError as err:
+            assert err.translation_key == "household_schedule_active"
+        else:
+            raise AssertionError("schedule window was ended by a household member")
+        try:
+            await resume(_call("member"))  # "all" includes the scheduled camera
+        except HomeAssistantError as err:
+            assert err.translation_key == "household_schedule_active"
+        else:
+            raise AssertionError("resume-all ended a schedule window")
+        await resume(_call("member", camera="back"))
+        assert [item[0] for item in control_calls] == ["resume"]
+
     asyncio.run(scenario())

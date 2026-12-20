@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "ha_frigate_privacy"
-VERSION = "6.10.2"
+VERSION = "6.11.0"
 CARD_FILENAME = "ha-frigate-privacy-card.js"
 CARD_URL = f"/{DOMAIN}/{CARD_FILENAME}"
 STATIC_URL_BASE = f"/{DOMAIN}"
@@ -33,6 +33,9 @@ SERVICE_PAUSE_CAMERA = "pause_camera"
 SERVICE_RESUME_CAMERA = "resume_camera"
 SERVICE_START_FRIGATE = "start_frigate"
 SERVICE_STOP_FRIGATE = "stop_frigate"
+
+# Admin opt-in: active non-admin users may pause and resume privacy (only).
+OPTION_HOUSEHOLD_CAN_PAUSE = "household_can_pause"
 
 # Opt-in hard stop of the whole Frigate add-on (Supervisor installs only).
 OPTION_HARD_STOP_ENABLED = "hard_stop_enabled"

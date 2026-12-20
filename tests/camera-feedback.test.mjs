@@ -43,7 +43,7 @@ for(const path of ['ha-frigate-privacy.js','custom_components/ha_frigate_privacy
  }
  test(path+': PL and EN disclose go2rtc before quick actions, schedules and after a real backend pause',async()=>{
   const f=await fixture();try{
-   for(const [lang,scope,warning] of [['en','Frigate processing',/go2rtc restream \(RTSP\/WebRTC\).*camera's own stream or app.*video and audio.*already connected.*A per-camera pause does not stop these streams/i],['pl','Przetwarzanie we Frigate',/go2rtc \(RTSP\/WebRTC\).*aplikacja kamery.*obraz i dźwięk.*już połączonych klientów.*Pauza pojedynczej kamery nie zatrzymuje tych strumieni/i]]){
+   for(const [lang,scope,warning] of [['en','Frigate processing',/go2rtc restream \(RTSP\/WebRTC\) is removed.*new viewers cannot connect.*already connected.*camera's own stream or app.*video and audio.*other scopes do not stop these streams/i],['pl','Przetwarzanie we Frigate',/go2rtc \(RTSP\/WebRTC\) kamery jest usuwany.*nowi widzowie nie połączą się.*Już połączeni klienci.*aplikacja kamery.*obraz i dźwięk.*inne zakresy nie zatrzymują tych strumieni/i]]){
     f.c.hass={...f.hass,language:lang}; f.c._applyState({...schedulePauses.toggled,paused:{}});
     let root=f.c.shadowRoot;
     assert.equal(root.querySelector('[data-scope="all"]').textContent,scope);
@@ -107,7 +107,7 @@ for(const path of ['ha-frigate-privacy.js','custom_components/ha_frigate_privacy
    const before=f.created.length;await f.advance(1000);assert.equal(f.created.length,before);assert.equal(f.created[0].isConnected,true);
    f.c.shadowRoot.querySelector('[data-preview-camera="camera.back"]').click();await tick();assert.equal(f.created[0].isConnected,false);assert.equal(f.created[1].previewConfig.entity,'camera.back');
    f.c.hass={...f.hass,user:{id:'household',is_admin:false}};assert.equal(f.created[1].isConnected,false);assert.equal(f.c.shadowRoot.querySelector('[data-preview-host]'),null);
-   assert.equal(f.calls.filter(m=>!m.type.endsWith('/get_state')).length,0);
+   assert.equal(f.calls.filter(m=>!m.type.endsWith('/get_state')&&!m.type.endsWith('/household_state')).length,0,'only the household opt-in view is asked for');
   }finally{f.close();}
  });
  test(path+': closed or identity-stale helper cannot mount a late preview',async()=>{

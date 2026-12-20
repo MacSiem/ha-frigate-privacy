@@ -22,7 +22,7 @@ for(const sourcePath of ['ha-frigate-privacy.js','custom_components/ha_frigate_p
  };
  test(sourcePath+': non-admin sees a household path with copyable card and automation YAML',async()=>{
   const f=await fixture({entities});try{
-   assert.equal(f.calls.length,0,'non-admins never call admin-only WebSocket commands');
+   assert.deepEqual(f.calls.map(m=>m.type),['ha_frigate_privacy/household_state'],'non-admins only ask for the household opt-in view');
    const section=f.r.querySelector('[data-household]');
    assert.ok(section,'household instructions are rendered in the access-denied state');
    assert.match(section.textContent,/For household members/);
@@ -65,7 +65,7 @@ for(const sourcePath of ['ha-frigate-privacy.js','custom_components/ha_frigate_p
    assert.ok(f.r.querySelector('[data-household]'),'household section is back after reattach');
    assert.match(f.r.textContent,/Administrator|administrator/);
    assert.doesNotMatch(f.r.querySelector('.status-pill').textContent,/Connecting/);
-   assert.equal(f.calls.length,0,'reattach never calls admin-only WebSocket commands');
+   assert.ok(f.calls.every(m=>m.type==='ha_frigate_privacy/household_state'),'reattach never calls admin-only WebSocket commands');
   }finally{f.close();}
  });
 }

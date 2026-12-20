@@ -111,11 +111,13 @@
           "trusted_actions": "Trusted automations and scripts",
           "notify_scheduled": "Scheduled pause: start and restoration",
           "hard_stop_enabled": "Allow stopping the Frigate add-on",
-          "hard_stop_addon": "Frigate add-on to stop"
+          "hard_stop_addon": "Frigate add-on to stop",
+          "household_can_pause": "Household members can pause and resume privacy"
         },
         "data_description": {
           "hard_stop_enabled": "Off by default. Shown only on Home Assistant OS or Supervised installs with a Frigate add-on.",
-          "hard_stop_addon": "Used only when several Frigate add-ons are installed."
+          "hard_stop_addon": "Used only when several Frigate add-ons are installed.",
+          "household_can_pause": "Off by default. Active non-admin users can enable privacy and resume it (not while a schedule holds it). Schedules, scopes and settings stay admin-only."
         }
       }
     },
@@ -322,6 +324,9 @@
     },
     "hard_stop_start_not_confirmed": {
       "message": "The Supervisor did not confirm that the Frigate add-on started. Frigate may still be stopped; the integration retries and keeps the problem sensor on."
+    },
+    "household_schedule_active": {
+      "message": "A privacy schedule is active for this camera. Only an administrator can end it early."
     }
   }
 }

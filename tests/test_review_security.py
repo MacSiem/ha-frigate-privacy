@@ -37,7 +37,13 @@ def test_pause_and_resume_services_use_authorization_guard() -> None:
             for call in ast.walk(handler)
             if isinstance(call, ast.Call)
         }
-        assert "_async_require_admin" in calls
+        assert "async_require_privacy_actor" in calls
+    guard = ast.unparse(_function(tree, "async_require_privacy_actor"))
+    # Admin/trusted first; household only through the explicit, opt-in user check.
+    assert guard.index("_async_require_admin") < guard.index("async_household_user")
+    household = ast.unparse(_function(tree, "async_household_user"))
+    for check in ("household_allowed(hass)", "user.is_admin", "user.is_active", "user.system_generated"):
+        assert check in household
 
 def test_startup_recovery_is_gated_before_external_mutations() -> None:
     tree = ast.parse(INIT_PATH.read_text())
@@ -89,8 +95,14 @@ def test_every_websocket_command_is_admin_only() -> None:
         if isinstance(node, ast.AsyncFunctionDef) and node.name.startswith("_ws_")
     ]
     assert handlers
+    household = {"_ws_household_state", "_ws_household_pause", "_ws_household_resume"}
     for handler in handlers:
         decorators = {ast.unparse(item) for item in handler.decorator_list}
+        if handler.name in household:
+            # Opt-in household commands: the first statement authorizes the caller.
+            first = ast.unparse(handler.body[1] if isinstance(handler.body[0], ast.Expr) else handler.body[0])
+            assert "await _household_actor(hass, connection)" in first, handler.name
+            continue
         assert "websocket_api.require_admin" in decorators, handler.name
 
 

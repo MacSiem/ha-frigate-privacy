@@ -104,3 +104,14 @@ def test_previously_saved_ambiguous_schedule_still_loads():
 
     loaded = asyncio.run(scenario())
     assert len(loaded) == 1 and loaded[0]["id"] == "evening"
+
+
+def test_schedule_targets_are_optional_bounded_and_clean():
+    clean = storage_module.FrigatePrivacyStorage._validated_schedule(
+        {**VALID, "cameras": ["front", "front", "", 5, "back"], "camera_groups": "not-a-list"})
+    assert clean["cameras"] == ["front", "back"]
+    assert "camera_groups" not in clean
+    assert "cameras" not in storage_module.FrigatePrivacyStorage._validated_schedule(VALID)
+    many = storage_module.FrigatePrivacyStorage._validated_schedule(
+        {**VALID, "camera_groups": [f"g{i}" for i in range(100)]})
+    assert len(many["camera_groups"]) == 64

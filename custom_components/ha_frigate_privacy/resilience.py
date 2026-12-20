@@ -16,8 +16,10 @@ from typing import Any
 
 from .channels import async_set_channel, current_value, get_bridge
 from .const import EVENT_STATE_CHANGED, NON_PERSISTENT_CHANNELS
+from . import restream as restream_control
 from .control import (
     UNAVAILABLE_STATES,
+    async_reclaim_restream,
     _camera_enabled_topic,
     _camera_is_enabled,
     _camera_lock,
@@ -36,6 +38,11 @@ INTERRUPTIBLE_PHASES = {"paused", "partial"}
 # seconds; an incomplete re-apply is retried a bounded number of times.
 REAPPLY_RETRY_DELAY = 15.0
 REAPPLY_RETRY_ATTEMPTS = 4
+# go2rtc can restart on its own (watchdog) without Frigate going offline, so
+# an active restream cut is also checked on this interval.
+RESTREAM_CHECK_SECONDS = 30
+RESTREAM_OUTCOMES = {"verified": "verified", "reapplied": "reapplied",
+                     "unavailable": "unavailable", "failed": "readback_failed"}
 
 
 class FrigateRestartGuard:
@@ -276,13 +283,84 @@ class FrigateRestartGuard:
                 continue
             result = await async_set_channel(hass, item, str(item.get("set")), bridge=bridge)
             channel_outcomes[name] = "paused" if result == "confirmed" else result
+        restream_state = record.get("restream")
+        if isinstance(restream_state, dict) and restream_state.get("requested") and record.get("camera_id"):
+            outcome = await async_reclaim_restream(hass, self.storage, str(record["camera_id"]))
+            if outcome in RESTREAM_OUTCOMES:
+                outcomes[restream_control.TARGET] = RESTREAM_OUTCOMES[outcome]
         ok = all(value in {"verified", "reapplied"} for value in outcomes.values()) and all(
             value == "paused" for value in channel_outcomes.values()
         )
         return outcomes, channel_outcomes, ok
 
+    def async_start_restream_watch(self) -> None:
+        """Check active restream cuts every RESTREAM_CHECK_SECONDS and once now."""
+        from homeassistant.helpers.event import async_track_time_interval  # noqa: PLC0415
+        from datetime import timedelta  # noqa: PLC0415
+
+        def tick(_now: Any = None) -> None:
+            if not any(not task.done() and getattr(task, "_fp_restream", False) for task in self._tasks):
+                task = asyncio.ensure_future(self.async_check_restream())
+                task._fp_restream = True  # type: ignore[attr-defined]
+                self._tasks.add(task)
+                task.add_done_callback(self._tasks.discard)
+
+        self._restream_unsub = async_track_time_interval(
+            self.hass, tick, timedelta(seconds=RESTREAM_CHECK_SECONDS)
+        )
+        tick()
+
+    async def async_check_restream(self) -> dict[str, str]:
+        """Keep cuts of active pauses; restore cuts left behind by ended pauses."""
+        results: dict[str, str] = {}
+        try:
+            records = await self.storage.async_get_paused(None, include_inactive=True) or {}
+        except TypeError:  # small unit-test doubles
+            records = await self.storage.async_get_paused(None) or {}
+        for camera_id, record in records.items():
+            state = record.get("restream") if isinstance(record, dict) else None
+            if not isinstance(state, dict) or not state.get("requested"):
+                continue
+            active = record.get("active", True)
+            if active and not (restream_control.owns_streams(state) or state.get("status") == "restored"):
+                continue
+            if not active and not restream_control.owns_streams(state):
+                continue
+            async with _camera_lock(self.storage, camera_id):
+                if active:
+                    outcome = await async_reclaim_restream(self.hass, self.storage, camera_id)
+                    if outcome == "reapplied":
+                        _LOGGER.info("Frigate Privacy cut a returned restream again")
+                else:
+                    outcome = await self._restore_orphan(camera_id)
+            results[camera_id] = outcome
+            if outcome in {"reapplied", "restored", "failed", "restore_failed"}:
+                self.hass.bus.async_fire(EVENT_STATE_CHANGED, {"camera_id": camera_id})
+        return results
+
+    async def _restore_orphan(self, camera_id: str) -> str:
+        """A pause ended (override, identity change) while the restream was cut."""
+        getter = getattr(self.storage, "async_get_record", None)
+        record = await getter(camera_id) if getter else None
+        if not record or record.get("active", True):
+            return "none"
+        state = record.get("restream")
+        if not restream_control.owns_streams(state):
+            return "none"
+        updated = await restream_control.async_restore(self.hass, state)
+        if updated != state:
+            await self.storage.async_update_record(camera_id, restream=updated)
+        status = (updated or {}).get("status")
+        if status == "restore_failed" and state.get("status") != "restore_failed":
+            _LOGGER.warning("Frigate Privacy could not restore a restream yet; it retries")
+        return str(status or "none")
+
     async def async_stop(self) -> None:
         self._remove()
+        unsub = getattr(self, "_restream_unsub", None)
+        if unsub is not None:
+            unsub()
+            self._restream_unsub = None
         for prefix in list(self._retries):
             self._cancel_retry(prefix)
         tasks = list(self._tasks)

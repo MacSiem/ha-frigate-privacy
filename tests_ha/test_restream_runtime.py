@@ -1,0 +1,208 @@
+"""Restream cut against an HTTP stand-in for Frigate's API and go2rtc map."""
+
+import logging
+from copy import deepcopy
+
+import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestServer
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.ha_frigate_privacy import restream
+from custom_components.ha_frigate_privacy.const import DOMAIN, OPTION_HOUSEHOLD_CAN_PAUSE
+from custom_components.ha_frigate_privacy.websocket_api import async_register_commands
+
+SECRET = "rtsp://user:Sup3rSecret@10.0.0.5:554/av_stream/ch0#rtsp_transport=tcp"
+CONFIG = {
+    "version": "0.18-0",
+    "go2rtc": {"streams": {
+        "bedroom": ["rtsp://*:*@10.0.0.5:554/av_stream/ch0#rtsp_transport=tcp"],
+        "bedroom_opus": ["ffmpeg:bedroom#video=copy#audio=opus"],
+        "hall": ["rtsp://*:*@10.0.0.6:554/av_stream/ch0"],
+    }},
+    "cameras": {
+        "bedroom": {"live": {"streams": {"bedroom": "bedroom"}},
+                    "ffmpeg": {"inputs": [{"path": "rtsp://127.0.0.1:8554/bedroom", "roles": ["record"]}]}},
+        "hall": {"live": {"streams": {"hall": "hall"}}, "ffmpeg": {"inputs": []}},
+    },
+}
+
+
+class FakeFrigate:
+    """Frigate 0.18 routes used by Frigate Privacy, with go2rtc's runtime map."""
+
+    def __init__(self):
+        self.sources = {"bedroom": SECRET, "bedroom_opus": "ffmpeg:bedroom#video=copy#audio=opus",
+                        "hall": "rtsp://u:p@10.0.0.6:554/av_stream/ch0"}
+        self.streams = {name: {"producers": [{"url": "masked"}], "consumers": []} for name in self.sources}
+        self.admin = True
+        self.requests = []
+
+    def app(self):
+        app = web.Application()
+        app.router.add_get("/api/go2rtc/streams", self.list)
+        app.router.add_get("/api/config/raw_paths", self.raw)
+        app.router.add_put("/api/go2rtc/streams/{name}", self.put)
+        app.router.add_delete("/api/go2rtc/streams/{name}", self.delete)
+        return app
+
+    def _role(self, request):
+        self.requests.append((request.method, request.path, request.headers.get("Authorization")))
+        return self.admin
+
+    async def list(self, request):
+        self._role(request)
+        return web.json_response(deepcopy(self.streams))
+
+    async def raw(self, request):
+        if not self._role(request):
+            return web.json_response({"success": False}, status=403)
+        return web.json_response({"cameras": {}, "go2rtc": {"streams": {k: [v] for k, v in self.sources.items()}}})
+
+    async def put(self, request):
+        if not self._role(request):
+            return web.json_response({"success": False}, status=403)
+        assert request.query["src"] == self.sources[request.match_info["name"]]
+        self.streams[request.match_info["name"]] = {"producers": [], "consumers": []}
+        return web.json_response({"success": True})
+
+    async def delete(self, request):
+        if not self._role(request):
+            return web.json_response({"success": False}, status=403)
+        self.streams.pop(request.match_info["name"], None)
+        return web.json_response({"success": True})
+
+
+class Client:
+    """Shape of the Frigate integration's API client that Frigate Privacy reuses."""
+
+    def __init__(self, session, host):
+        self._session = session
+        self._host = host
+        self.validate_ssl = False
+
+    async def get_auth_headers(self):
+        return {"Authorization": "Bearer frigate-token"}
+
+
+@pytest.fixture
+async def frigate(hass: HomeAssistant, socket_enabled):
+    fake = FakeFrigate()
+    server = TestServer(fake.app(), host="127.0.0.1")
+    await server.start_server()
+    client = Client(async_get_clientsession(hass), str(server.make_url("/")))
+    hass.data["frigate"] = {"frigate-entry": {"client": client, "config": deepcopy(CONFIG)}}
+    yield fake
+    await server.close()
+
+
+def _instance(camera="bedroom"):
+    return {"entry_id": "frigate-entry", "camera": camera, "config": deepcopy(CONFIG), "version": (0, 18, 4)}
+
+
+async def test_cut_enforce_and_restore_through_frigate_api(hass: HomeAssistant, frigate, caplog):
+    caplog.set_level(logging.DEBUG)
+    record = await restream.async_detach(hass, _instance())
+    assert record["status"] == "detached" and record["roots"] == ["bedroom"]
+    assert "bedroom" not in frigate.streams and "bedroom_opus" in frigate.streams and "hall" in frigate.streams
+    assert all(auth == "Bearer frigate-token" for _m, _p, auth in frigate.requests)
+
+    frigate.streams["bedroom"] = {"producers": [], "consumers": []}  # go2rtc restarted
+    outcome, record = await restream.async_enforce(hass, record)
+    assert outcome == "reapplied" and "bedroom" not in frigate.streams
+
+    restored = await restream.async_restore(hass, record)
+    assert restored["status"] == "restored" and "bedroom" in frigate.streams
+    assert "Sup3rSecret" not in repr(restored)
+    # Home Assistant's own log never carries the source. (The stand-in server's
+    # access log does, exactly like Frigate's nginx log: documented in README.)
+    ha_side = [r.getMessage() for r in caplog.records if r.name != "aiohttp.access"]
+    assert not any("Sup3rSecret" in line for line in ha_side)
+    assert any("Sup3rSecret" in r.getMessage() for r in caplog.records if r.name == "aiohttp.access")
+
+
+async def test_non_admin_frigate_role_removes_nothing(hass: HomeAssistant, frigate):
+    frigate.admin = False
+    record = await restream.async_detach(hass, _instance())
+    assert record["status"] == "unsupported" and record["reason"] == "frigate_admin_required"
+    assert record["roots"] == [] and "bedroom" in frigate.streams
+
+
+async def test_household_ws_pause_and_resume_only_with_option(
+    hass: HomeAssistant, hass_ws_client, hass_read_only_access_token, hass_read_only_user, monkeypatch
+):
+    import custom_components.ha_frigate_privacy.websocket_api as ws
+
+    entry = MockConfigEntry(domain=DOMAIN, data={}, unique_id=DOMAIN, options={})
+    entry.add_to_hass(hass)
+
+    class Storage:
+        records = {}
+
+        async def async_get_paused(self, camera_id):
+            return dict(self.records) if camera_id is None else self.records.get(camera_id)
+
+    storage = Storage()
+    hass.data[DOMAIN] = {"config_entry": entry, "storage": storage, "recovery_ready": True}
+    calls = []
+
+    async def pause(hass_, storage_, refs, **kwargs):
+        calls.append(("pause", refs, kwargs["stream_type"], kwargs["context"].user_id))
+        storage.records["bedroom"] = {"phase": "paused", "source": "manual"}
+        return {"ok": True, "phase": "paused"}
+
+    async def resume(hass_, storage_, refs, **kwargs):
+        calls.append(("resume", refs, kwargs["context"].user_id))
+        storage.records.clear()
+        return {"ok": True, "phase": "active"}
+
+    monkeypatch.setattr(ws, "async_pause_cameras", pause)
+    monkeypatch.setattr(ws, "async_resume_cameras", resume)
+    monkeypatch.setattr(ws, "discover_frigate_cameras", lambda hass_: [
+        {"camera_id": "bedroom", "name": '<img src=x onerror="alert(1)">'}])
+    async_register_commands(hass)
+    client = await hass_ws_client(hass, hass_read_only_access_token)
+
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/household_pause", "cameras": ["bedroom"]})
+    assert (await client.receive_json())["error"]["code"] == "unauthorized"
+    assert calls == []
+
+    hass.config_entries.async_update_entry(entry, options={OPTION_HOUSEHOLD_CAN_PAUSE: True})
+    await client.send_json({"id": 2, "type": f"{DOMAIN}/household_pause", "cameras": ["bedroom"], "duration_minutes": 30})
+    response = await client.receive_json()
+    assert response["success"] is True
+    assert calls == [("pause", ["bedroom"], "all", hass_read_only_user.id)]
+    camera = response["result"]["cameras"][0]
+    assert camera == {"camera_id": "bedroom", "name": '<img src=x onerror="alert(1)">', "private": True,
+                      "phase": "paused", "ends_at": None, "schedule": False}
+
+    # Settings stay admin-only even with the option on.
+    for msg_id, message in enumerate((
+        {"type": f"{DOMAIN}/set_household", "enabled": False},
+        {"type": f"{DOMAIN}/set_schedule", "action": "clear"},
+        {"type": f"{DOMAIN}/get_state"},
+    ), start=3):
+        await client.send_json({"id": msg_id, **message})
+        assert (await client.receive_json())["error"]["code"] == "unauthorized"
+
+    storage.records["bedroom"] = {"phase": "paused", "source": "schedule"}
+    await client.send_json({"id": 10, "type": f"{DOMAIN}/household_resume", "cameras": ["bedroom"]})
+    assert (await client.receive_json())["error"]["code"] == "schedule_active"
+    storage.records["bedroom"] = {"phase": "paused", "source": "manual"}
+    await client.send_json({"id": 11, "type": f"{DOMAIN}/household_resume", "cameras": ["bedroom"]})
+    assert (await client.receive_json())["success"] is True
+    assert calls[-1] == ("resume", ["bedroom"], hass_read_only_user.id)
+
+
+async def test_admin_switches_the_household_option(hass: HomeAssistant, hass_ws_client):
+    entry = MockConfigEntry(domain=DOMAIN, data={}, unique_id=DOMAIN, options={"notify_errors": True})
+    entry.add_to_hass(hass)
+    hass.data[DOMAIN] = {"config_entry": entry}
+    async_register_commands(hass)
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/set_household", "enabled": True})
+    response = await client.receive_json()
+    assert response["success"] is True
+    assert entry.options == {"notify_errors": True, OPTION_HOUSEHOLD_CAN_PAUSE: True}

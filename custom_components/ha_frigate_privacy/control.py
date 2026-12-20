@@ -17,6 +17,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 from . import channels as channel_control
+from . import restream as restream_control
 from .const import (
     CUSTOM_SCOPE,
     DOMAIN,
@@ -671,6 +672,16 @@ def suffixes_for_stream_type(stream_type: str | None) -> tuple[str, ...]:
     return ALL_SUFFIXES
 
 
+def wants_restream_cut(stream_type: str | None, features: list[str] | None = None) -> bool:
+    """The camera scopes (``all``, ``camera``) also cut the go2rtc restream."""
+    if features:
+        return "camera" in features
+    return stream_type in {"all", "camera"}
+
+
+RESTREAM_TARGET = restream_control.TARGET
+
+
 def normalize_features(features: Any) -> list[str] | None:
     """Return a de-duplicated valid feature list, or None when invalid/empty."""
     if not isinstance(features, (list, tuple)) or not features:
@@ -883,6 +894,22 @@ def discover_frigate_cameras(hass: HomeAssistant) -> list[dict[str, Any]]:
 
 
 def project_camera_records(hass: HomeAssistant, state: dict[str, Any]) -> dict[str, Any]:
+    """Present records under current camera IDs; restream details only as counts."""
+    projected = _project_camera_records(hass, state)
+    for field in ("paused", "last_operations"):
+        records = projected.get(field)
+        if not isinstance(records, dict):
+            continue
+        clean = {}
+        for key, record in records.items():
+            if isinstance(record, dict) and "restream" in record:
+                record = {**record, "restream": restream_control.public(record.get("restream"))}
+            clean[key] = record
+        projected[field] = clean
+    return projected
+
+
+def _project_camera_records(hass: HomeAssistant, state: dict[str, Any]) -> dict[str, Any]:
     """Present durable record keys under the uniquely matching current camera ID."""
     if not any(state.get(field) for field in ("paused", "last_operations")):
         return dict(state)
@@ -1494,9 +1521,22 @@ async def _async_pause_camera_locked(
             updated_at=datetime.now(timezone.utc).isoformat(),
         )
 
+    # Restream last: Frigate has released its own restream input by now.
+    restream_record = None
+    if wants_restream_cut(stream_type, features):
+        instance = frigate_instance(hass, base)
+        intent = restream_control.pending(instance, (record or {}).get("restream"))
+        if intent.get("status") == "pending":
+            await _transition(storage, base, "pausing", restream=intent,
+                              updated_at=datetime.now(timezone.utc).isoformat())
+        restream_record = await restream_control.async_detach(hass, instance, (record or {}).get("restream"))
+        await _transition(storage, base, "pausing", restream=restream_record,
+                          updated_at=datetime.now(timezone.utc).isoformat())
+    restream_failed = bool(restream_record and restream_record.get("status") in {"failed", "unavailable"})
+
     channel_failed = any(value in CHANNEL_FAILURES for value in channel_outcomes.values())
     channel_unconfirmed = explicit and any(value in {"unsupported", "unknown"} for value in channel_outcomes.values())
-    phase = "partial" if failed or unavailable or camera_failed or (explicit and missing) or channel_failed or channel_unconfirmed else "paused"
+    phase = "partial" if failed or unavailable or camera_failed or (explicit and missing) or channel_failed or channel_unconfirmed or restream_failed else "paused"
     paused = phase == "paused"
     observed_at = datetime.now(timezone.utc).isoformat()
     observed_targets = list(
@@ -1525,6 +1565,8 @@ async def _async_pause_camera_locked(
         "target_outcomes": dict(target_outcomes),
         "channel_outcomes": dict(channel_outcomes),
     }
+    if restream_record is not None:
+        result["restream"] = restream_control.public(restream_record)
     operation_history = _upsert_operation(
         operation_history,
         operation_id=operation_id,
@@ -1553,8 +1595,9 @@ async def _async_pause_camera_locked(
         channel_set=deepcopy(channel_set),
     )
     hass.bus.async_fire(EVENT_STATE_CHANGED, {"camera_id": base})
-    confirmed_any = bool(toggled or camera_toggled or "paused" in channel_outcomes.values())
-    planned_any = bool(planned_switches or camera_planned or channel_set)
+    confirmed_any = bool(toggled or camera_toggled or "paused" in channel_outcomes.values()
+                         or (restream_record or {}).get("status") in {"detached", "partial"})
+    planned_any = bool(planned_switches or camera_planned or channel_set or (restream_record or {}).get("roots"))
     kind = "paused" if paused else "failed" if planned_any and not confirmed_any else "partial"
     fire_public_event(
         hass, kind, base, await _latest_record(storage, base),
@@ -1706,6 +1749,18 @@ async def _async_extend_schedule_pause_locked(
             failed.append(cam_entity)
             outcomes[cam_entity] = "service_failed"
 
+    # A schedule always applies the full scope, including the restream cut.
+    restream_state = existing.get("restream")
+    restream_extra: dict[str, Any] = {}
+    if not (isinstance(restream_state, dict) and restream_state.get("requested")
+            and restream_state.get("status") in {"detached", "partial"}):
+        restream_record = await restream_control.async_detach(
+            hass, frigate_instance(hass, base), restream_state if isinstance(restream_state, dict) else None
+        )
+        restream_extra["restream"] = restream_record
+        if restream_record.get("status") in {"failed", "unavailable"}:
+            failed.append(RESTREAM_TARGET)
+
     channel_failed = any(value in CHANNEL_FAILURES for value in channel_outcomes.values())
     phase = "partial" if failed or unavailable or channel_failed else "paused"
     observed_at = datetime.now(timezone.utc).isoformat()
@@ -1717,6 +1772,7 @@ async def _async_extend_schedule_pause_locked(
         storage,
         base,
         phase,
+        **restream_extra,
         switches=list(dict.fromkeys(toggled)),
         camera_toggled=camera_toggled,
         failed=list(dict.fromkeys(failed)),
@@ -2053,7 +2109,17 @@ async def _async_resume_camera_locked(
     ]
     preexisting_guarded = [target for target in preexisting_off if target not in preexisting_changed]
     try:
-        if paused.get("camera_toggled") and cam_entity:
+        # Restream first: Frigate reads its own restream once the camera is on.
+        restream_state = paused.get("restream")
+        if restream_control.owns_streams(restream_state):
+            restored_stream = await restream_control.async_restore(hass, restream_state)
+            await _transition(
+                storage, base, "resuming", restream=restored_stream,
+                updated_at=datetime.now(timezone.utc).isoformat(),
+            )
+            if (restored_stream or {}).get("status") != "restored":
+                failed.append(RESTREAM_TARGET)
+        if not failed and paused.get("camera_toggled") and cam_entity:
             if _camera_is_enabled(hass, cam_entity):
                 camera_reenabled = True
                 resume_completed.append(cam_entity)
@@ -2157,6 +2223,7 @@ async def _async_resume_camera_locked(
                 context=context,
             )
         )
+        await _await_cleanup(async_reclaim_restream(hass, storage, base))
         cancellation_decision = {
             "clear_paused": False,
             "keep_paused": True,
@@ -2278,6 +2345,7 @@ async def _async_resume_camera_locked(
                 cam_entity if camera_reenabled else None,
                 context=context,
             )
+            await async_reclaim_restream(hass, storage, base)
             persistence_decision = {
                 "clear_paused": False,
                 "keep_paused": True,
@@ -2338,6 +2406,7 @@ async def _async_resume_camera_locked(
         cam_entity if camera_reenabled else None,
         context=context,
     )
+    await async_reclaim_restream(hass, storage, base)
     result = _resume_result(
         base,
         False,
@@ -2369,6 +2438,39 @@ async def _async_resume_camera_locked(
         },
     )
     return result
+
+
+async def async_reclaim_restream(
+    hass: HomeAssistant, storage: FrigatePrivacyStorage, camera_id: str
+) -> str:
+    """Cut the restream again for a pause that stays active.
+
+    Used when a resume failed after the restream was already restored, and by
+    the restream guard. Returns the restream outcome (``none`` when the
+    record does not ask for a restream cut).
+    """
+    try:
+        record = await storage.async_get_paused(camera_id)
+    except Exception:  # noqa: BLE001 - nothing reliable to act on
+        return "none"
+    state = (record or {}).get("restream")
+    if not record or not isinstance(state, dict) or not state.get("requested"):
+        return "none"
+    if restream_control.owns_streams(state):
+        outcome, updated = await restream_control.async_enforce(hass, state)
+    elif state.get("status") in {"restored", "restore_failed"}:
+        updated = await restream_control.async_detach(hass, frigate_instance(hass, camera_id), state)
+        outcome = "reapplied" if updated.get("status") in {"detached", "partial"} else updated.get("status") or "failed"
+    else:
+        return "none"
+    if updated is not None and updated != state:
+        try:
+            await storage.async_transition_paused(
+                camera_id, record.get("phase") or "paused", restream=updated,
+            )
+        except Exception as err:  # noqa: BLE001 - next guard cycle retries
+            _LOGGER.warning("Could not persist restream state (%s)", type(err).__name__)
+    return outcome
 
 
 async def async_recover_transitions(

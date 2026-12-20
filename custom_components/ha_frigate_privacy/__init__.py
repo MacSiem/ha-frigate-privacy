@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 import voluptuous as vol
 
@@ -22,6 +23,7 @@ from .const import (
     DATA_STORAGE,
     DATA_WS_REGISTERED,
     DOMAIN,
+    OPTION_HOUSEHOLD_CAN_PAUSE,
     FEATURES,
     SERVICE_GET_STATUS,
     SERVICE_PAUSE_CAMERA,
@@ -146,7 +148,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     from .resilience import FrigateRestartGuard
     bridge = ChannelBridge(hass)
     bucket[DATA_CHANNELS] = bridge
-    bucket["restart_guard"] = FrigateRestartGuard(hass, storage, bridge)
+    guard = FrigateRestartGuard(hass, storage, bridge)
+    bucket["restart_guard"] = guard
+    guard.async_start_restream_watch()
     try:
         await bridge.async_start()
     except Exception as err:  # noqa: BLE001 - channels stay unsupported
@@ -203,7 +207,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
         return
 
     async def _handle_pause(call: ServiceCall):
-        await _async_require_admin(hass, call)
+        await async_require_privacy_actor(hass, call)
         _require_frigate_running(hass)
         _require_recovery_ready(hass)
         features = call.data.get("features")
@@ -282,9 +286,11 @@ def _async_register_services(hass: HomeAssistant) -> None:
         return None
 
     async def _handle_resume(call: ServiceCall) -> None:
-        await _async_require_admin(hass, call)
+        actor = await async_require_privacy_actor(hass, call)
         _require_frigate_running(hass)
         _require_recovery_ready(hass)
+        if actor == "household":
+            await _refuse_household_schedule_resume(hass, _service_camera_refs(call))
         await async_resume_cameras(
             hass,
             hass.data[DOMAIN][DATA_STORAGE],
@@ -362,6 +368,56 @@ async def _async_require_admin(
             ):
                 return
     raise Unauthorized()
+
+
+def household_allowed(hass: HomeAssistant) -> bool:
+    """The administrator's opt-in for household privacy control (off by default)."""
+    entry = hass.data.get(DOMAIN, {}).get("config_entry")
+    return bool(entry and entry.options.get(OPTION_HOUSEHOLD_CAN_PAUSE, False))
+
+
+async def async_household_user(hass: HomeAssistant, user_id: str | None) -> Any | None:
+    """Return the active, non-admin human user allowed by the household option."""
+    if not user_id or not household_allowed(hass):
+        return None
+    user = await hass.auth.async_get_user(user_id)
+    if user is None or not user.is_active or user.system_generated or user.is_admin:
+        return None
+    return user
+
+
+async def async_require_privacy_actor(hass: HomeAssistant, call: ServiceCall) -> str:
+    """Admin/trusted action, or a household member for pause and resume only.
+
+    Returns ``admin``, ``automation`` or ``household``. A household member
+    cannot use the advanced ``features`` combination; everything else that
+    is not pause or resume stays admin-only.
+    """
+    try:
+        await _async_require_admin(hass, call)
+    except Unauthorized:
+        user = await async_household_user(hass, getattr(call.context, "user_id", None))
+        if user is None or call.data.get("features"):
+            raise
+        return "household"
+    return "admin" if getattr(call.context, "user_id", None) else "automation"
+
+
+async def _refuse_household_schedule_resume(hass: HomeAssistant, refs: list[str] | None) -> None:
+    """A household member does not end privacy that an active schedule holds."""
+    storage = hass.data[DOMAIN][DATA_STORAGE]
+    records = await storage.async_get_paused(None) or {}
+    from .control import _resolve_camera_ref  # noqa: PLC0415
+
+    wanted = {_resolve_camera_ref(hass, ref) for ref in refs} if refs else set(records)
+    for camera_id, record in records.items():
+        if (camera_id in wanted or (refs and camera_id in refs)) and (
+            record.get("source") == "schedule" or record.get("active_schedule_ids")
+        ):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="household_schedule_active",
+            )
 
 
 def _require_recovery_ready(hass: HomeAssistant) -> None:

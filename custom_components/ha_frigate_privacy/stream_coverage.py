@@ -41,7 +41,15 @@ def _reference(value, aliases, endpoint, *, bare=False):
 
 
 def stream_coverage(config, camera_name):
-    unknown = {"status": "unknown"}
+    owned = owned_aliases(config, camera_name)
+    if owned is None:
+        return {"status": "unknown"}
+    return {"status": "best_effort", "count": len(owned)}
+
+
+def owned_aliases(config, camera_name):
+    """Return the go2rtc aliases owned only by ``camera_name`` (None if unknown)."""
+    unknown = None
     if not isinstance(config, dict) or not isinstance(camera_name, str):
         return unknown
     cameras = config.get("cameras")
@@ -109,4 +117,14 @@ def stream_coverage(config, camera_name):
                 alias_owners = {max(matches, key=len)}
         if alias_owners == {camera_name}:
             assigned.add(alias)
-    return {"status": "best_effort", "count": len(assigned)}
+    return assigned
+
+
+def local_reference(value, aliases, go2rtc):
+    """Return the alias a stream source points at (bare, local RTSP or ffmpeg:<alias>)."""
+    endpoint = _endpoint(go2rtc) if isinstance(go2rtc, dict) else None
+    if not isinstance(value, str) or endpoint is None:
+        return None
+    if value.startswith("ffmpeg:"):
+        value = value[len("ffmpeg:"):].split("#", 1)[0]
+    return _reference(value, aliases, endpoint, bare=True)

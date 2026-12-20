@@ -37,7 +37,7 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
     w.document.body.append(card);
     card.hass = hass;
     await settle();
-    return {w, card, r:card.shadowRoot, hass, calls, state, mutations:() => calls.filter(m => !/\/(get_state|get_periods|get_hard_stop|list_)/.test(m.type)), close() { w.document.querySelectorAll('*').forEach(node => node.remove?.()); w.close(); }};
+    return {w, card, r:card.shadowRoot, hass, calls, state, mutations:() => calls.filter(m => !/\/(get_state|get_periods|get_hard_stop|list_|household_state)/.test(m.type)), close() { w.document.querySelectorAll('*').forEach(node => node.remove?.()); w.close(); }};
   }
 
   test(sourcePath + ': the owner YAML keeps the 6.8 compact card, grid and size', async () => {
@@ -127,7 +127,7 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
       assert.match(f.r.querySelector('.hat-l-secondary').textContent, /^Until \d{1,2}:\d\d( [AP]M)?$/);
       assert.equal(f.r.querySelectorAll('[data-hat-action]').length, 0, 'no controls without administrator rights');
       assert.equal(f.mutations().length, 0);
-      assert.equal(f.calls.length, 0, 'the admin-only state is never requested');
+      assert.equal(f.calls.filter(m => !m.type.endsWith('/household_state')).length, 0, 'the admin-only state is never requested');
       f.card.hass = {...f.card._hass, states:{...f.card._hass.states, 'sensor.garden_privacy_state':{state:'error', attributes:{}}}};
       await settle();
       assert.equal(f.r.querySelector('.hat-l').dataset.state, 'error');

@@ -9,12 +9,13 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 const settle = async () => { for (let i = 0; i < 8; i += 1) await tick(); };
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 
-// Golden render: the 6.9.0 render (c91f84f, scripts/write-legacy-golden.mjs) regenerated for 6.10.2 after review of
-// the intended 6.10 differences only (live_view scope button, Frigate Camera Off label, restream/schedule boundary texts).
+// Golden render: the 6.9.0 render (c91f84f, scripts/write-legacy-golden.mjs) regenerated for 6.10.2 and then 6.11.0 after
+// review of the intended differences only (6.10: live_view scope button, Frigate Camera Off label, restream/schedule
+// boundary texts; 6.11: restream limit text, schedule camera/group targets, household administrator option).
 // Named 6.9.1 exception, everything else stays byte for byte: the "6.9.1 tab
 // rows" stylesheet block appended at the end of the card style, so the tabs
 // wrap into even rows instead of being cut off on a phone.
-const GOLDEN = JSON.parse(read('tests/fixtures/fp-6.10.2-full.json'));
+const GOLDEN = JSON.parse(read('tests/fixtures/fp-6.11.0-full.json'));
 const TAB_ROWS_691 = /\n\/\* 6\.9\.1 tab rows \*\/[\s\S]*?\/\* end 6\.9\.1 tab rows \*\//g;
 
 function makeHass({admin = true, language = 'en', calls = [], dockedSidebar} = {}) {
@@ -197,7 +198,7 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
       assert.equal(inner.querySelector('.tabs'), null);
       assert.equal(inner.querySelector('[data-action]:not([data-action="retry"])'), null);
       assert.deepEqual([...r.querySelectorAll('button')].map(b => b.dataset.action || Object.keys(b.dataset)[0]).sort(), ['householdCopy', 'householdCopy', 'retry'], 'only Retry and the two copy buttons, as in 6.9.0');
-      assert.equal(calls.length, 0, 'no admin-only WebSocket command is sent for a household member');
+      assert.equal(calls.filter(m => !m.type.endsWith('/household_state')).length, 0, 'no admin-only WebSocket command is sent for a household member');
     } finally { close(w); }
   });
 }

@@ -111,11 +111,13 @@
           "trusted_actions": "Zaufane automatyzacje i skrypty",
           "notify_scheduled": "Zaplanowana pauza: start i przywrócenie",
           "hard_stop_enabled": "Pozwól zatrzymać dodatek Frigate",
-          "hard_stop_addon": "Dodatek Frigate do zatrzymania"
+          "hard_stop_addon": "Dodatek Frigate do zatrzymania",
+          "household_can_pause": "Domownik może włączać i wyłączać prywatność"
         },
         "data_description": {
           "hard_stop_enabled": "Domyślnie wyłączone. Widoczne tylko w Home Assistant OS lub instalacji Supervised z dodatkiem Frigate.",
-          "hard_stop_addon": "Używane tylko, gdy zainstalowano kilka dodatków Frigate."
+          "hard_stop_addon": "Używane tylko, gdy zainstalowano kilka dodatków Frigate.",
+          "household_can_pause": "Domyślnie wyłączone. Aktywni użytkownicy bez uprawnień administratora mogą włączać i wyłączać prywatność (nie gdy trzyma ją harmonogram). Harmonogramy, zakresy i ustawienia zostają tylko dla administratora."
         }
       }
     },
@@ -322,6 +324,9 @@
     },
     "hard_stop_start_not_confirmed": {
       "message": "Supervisor nie potwierdził uruchomienia dodatku Frigate. Frigate może nadal być zatrzymany; integracja ponawia próbę, a czujnik problemu pozostaje włączony."
+    },
+    "household_schedule_active": {
+      "message": "Dla tej kamery działa harmonogram prywatności. Wcześniej może go zakończyć tylko administrator."
     }
   }
 }

@@ -1,5 +1,13 @@
 # Changelog
 
+## 6.11.0 (2026-12-20)
+
+- **go2rtc restream cut.** With Frigate processing (`all`) or Frigate Camera Off (`camera`) on Frigate 0.17 or newer, the camera's go2rtc restream is removed through Frigate's API and restored on resume, so new RTSP/WebRTC viewers cannot connect. The result is read back from go2rtc. If Frigate is unreachable, the pause is reported as partial and the cut is applied as soon as Frigate answers.
+- After a Frigate or go2rtc restart the stream is removed again when Frigate reports online and by a check every 30 seconds. A cut left behind by privacy that ended outside a resume is restored by the same check. A failed restore keeps the camera private.
+- What is still NOT blocked: clients already connected before the pause, a stream whose source is the camera itself, the camera's own app, up to about 30 seconds after a Frigate restart, and Frigate older than 0.17 (the card says so). Restoring sends the unmasked source to Frigate, which writes it to its nginx access log; use `{FRIGATE_*}` variables for camera passwords.
+- **Household members.** A new administrator option (card Actions tab or integration options, off by default) lets non-admin users turn camera privacy on and off from the card or with `pause_camera` / `resume_camera`. The scope is always full; they cannot end a schedule window or change settings. The logbook and the card show who turned privacy on.
+- **Schedules per camera or group.** A schedule can cover chosen cameras or Frigate camera groups; with nothing chosen it covers all cameras, as before. Overlapping windows are combined per camera.
+
 ## 6.10.2 (2026-12-20)
 
 - Add a persistent, independent **Live view in Frigate Privacy** scope (`live_view`). It closes and blocks this tool's own panel player, leaves recording and detection unchanged, can be combined with other scopes ("Also pause live view") and survives restarts. The preview does not reload when controls change.

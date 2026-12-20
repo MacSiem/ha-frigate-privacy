@@ -59,7 +59,7 @@ for(const path of ['ha-frigate-privacy.js','custom_components/ha_frigate_privacy
  });
  test(path+': wire remains blocked across role change; old result cannot restore outcome',async()=>{
   const f=await fixture();try{
-   const owner=f.c._hass;let finish;let writes=0;f.c._hass.callWS=m=>m.type.endsWith('/get_state')?Promise.resolve(initial()):(writes++,new Promise(r=>{finish=r;}));
+   const owner=f.c._hass;let finish;let writes=0;f.c._hass.callWS=m=>m.type.endsWith('/get_state')?Promise.resolve(initial()):m.type.endsWith('/household_state')?Promise.resolve({allowed:false}):(writes++,new Promise(r=>{finish=r;}));
    const pending=f.c._pause();assert.equal(f.c._mutationOutcome.code,'not_checked');
    f.c.hass={...owner,user:{id:'admin',is_admin:false}};assert.equal(f.c._mutationOutcome,null);
    f.c.hass=owner;await tick();assert.equal(await f.c._pause(),false);assert.equal(writes,1);assert.equal(f.c.shadowRoot.querySelector('[data-action="pause-custom"]').disabled,true);

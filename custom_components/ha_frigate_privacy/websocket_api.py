@@ -18,6 +18,7 @@ from .const import (
     DOMAIN,
     EVENT_STATE_CHANGED,
     FEATURES,
+    OPTION_HOUSEHOLD_CAN_PAUSE,
     STREAM_TYPES,
 )
 from .control import (
@@ -436,10 +437,168 @@ async def _ws_get_state(
     state = project_camera_records(hass, state)
     state["recovery_ready"] = bucket.get(DATA_RECOVERY_READY, False)
     state["cameras"] = _cameras_with_channels(hass)
+    try:
+        from .scheduler import frigate_camera_groups  # noqa: PLC0415
+
+        groups = frigate_camera_groups(hass, [item["camera_id"] for item in state["cameras"]])
+    except Exception:  # noqa: BLE001 - groups are an optional schedule helper
+        groups = {}
+    state["camera_groups"] = [{"name": name, "cameras": ids} for name, ids in sorted(groups.items())]
     state["notifications"] = notifier.snapshot()
     manager = bucket.get(DATA_HARD_STOP)
     state["hard_stop"] = manager.status() if manager is not None else None
+    entry = bucket.get("config_entry")
+    state["household_can_pause"] = bool(entry and entry.options.get(OPTION_HOUSEHOLD_CAN_PAUSE, False))
+    state["users"] = await _record_users(hass, state)
     connection.send_result(msg["id"], state)
+
+
+async def _record_users(hass: HomeAssistant, state: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Audit names for the users who started or ended the listed windows."""
+    ids: set[str] = set()
+    for field in ("paused", "last_operations"):
+        for record in (state.get(field) or {}).values():
+            if isinstance(record, dict):
+                for key in ("request_user_id", "resume_request_user_id"):
+                    if isinstance(record.get(key), str):
+                        ids.add(record[key])
+    users: dict[str, dict[str, Any]] = {}
+    auth = getattr(hass, "auth", None)
+    if auth is None:
+        return users
+    for user_id in sorted(ids)[:64]:
+        user = await auth.async_get_user(user_id)
+        if user is not None:
+            users[user_id] = {"name": str(user.name or "")[:100], "admin": bool(user.is_admin)}
+    return users
+
+
+def _household_view(cameras: list[dict[str, Any]], records: dict[str, Any]) -> list[dict[str, Any]]:
+    """Only what a household member needs: no topology, targets or history."""
+    view = []
+    for camera in cameras:
+        record = records.get(camera["camera_id"]) or {}
+        phase = record.get("phase") if record else "active"
+        view.append({
+            "camera_id": camera["camera_id"],
+            "name": str(camera.get("name") or camera["camera_id"])[:100],
+            "private": bool(record) and phase in {"paused", "partial", "pausing", "error"},
+            "phase": phase,
+            "ends_at": record.get("ends_at") if record else None,
+            "schedule": bool(record) and (record.get("source") == "schedule" or bool(record.get("active_schedule_ids"))),
+        })
+    return view
+
+
+async def _household_actor(hass: HomeAssistant, connection: websocket_api.ActiveConnection) -> str | None:
+    from . import async_household_user  # noqa: PLC0415 - avoid import cycle
+
+    user = connection.user
+    if user is not None and user.is_admin and user.is_active:
+        return "admin"
+    if await async_household_user(hass, getattr(user, "id", None)) is not None:
+        return "household"
+    return None
+
+
+async def _send_household_state(hass, connection, msg, extra=None) -> None:
+    records = await _storage(hass).async_get_paused(None) or {}
+    records = project_camera_records(hass, {"paused": records}).get("paused") or {}
+    connection.send_result(msg["id"], {
+        "allowed": True,
+        "recovery_ready": bool(hass.data.get(DOMAIN, {}).get(DATA_RECOVERY_READY, False)),
+        "cameras": _household_view(discover_frigate_cameras(hass), records),
+        **(extra or {}),
+    })
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/household_state"})
+@websocket_api.async_response
+async def _ws_household_state(hass, connection, msg) -> None:
+    """Minimal camera privacy view for household members (admin opt-in)."""
+    if await _household_actor(hass, connection) is None:
+        connection.send_result(msg["id"], {"allowed": False})
+        return
+    await _send_household_state(hass, connection, msg)
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/household_pause",
+    vol.Optional("cameras"): _CAMERA_REFS,
+    vol.Optional("duration_minutes"): vol.All(vol.Coerce(int), vol.Range(min=1, max=1440)),
+})
+@websocket_api.async_response
+async def _ws_household_pause(hass, connection, msg) -> None:
+    """Full-scope privacy for the chosen cameras; nothing else is configurable."""
+    if await _household_actor(hass, connection) is None:
+        connection.send_error(msg["id"], "unauthorized", "Not allowed")
+        return
+    if _send_hard_stopped(hass, connection, msg) or _send_recovery_pending(hass, connection, msg):
+        return
+    try:
+        result = await async_pause_cameras(
+            hass, _storage(hass), msg.get("cameras"),
+            duration_minutes=msg.get("duration_minutes"), stream_type="all",
+            source="manual", context=connection.context(msg),
+        )
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.error("household pause failed (%s)", type(err).__name__)
+        connection.send_error(msg["id"], "pause_failed", "Could not complete the privacy pause")
+        return
+    _kick_scheduler_watch(hass)
+    await _send_household_state(hass, connection, msg, {"ok": bool(result.get("ok")), "phase": result.get("phase")})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/household_resume",
+    vol.Optional("cameras"): _CAMERA_REFS,
+})
+@websocket_api.async_response
+async def _ws_household_resume(hass, connection, msg) -> None:
+    """Resume privacy; a household member cannot end a schedule window."""
+    actor = await _household_actor(hass, connection)
+    if actor is None:
+        connection.send_error(msg["id"], "unauthorized", "Not allowed")
+        return
+    if _send_hard_stopped(hass, connection, msg) or _send_recovery_pending(hass, connection, msg):
+        return
+    if actor == "household":
+        from homeassistant.exceptions import ServiceValidationError  # noqa: PLC0415
+        from . import _refuse_household_schedule_resume  # noqa: PLC0415
+        try:
+            await _refuse_household_schedule_resume(hass, msg.get("cameras"))
+        except ServiceValidationError:
+            connection.send_error(msg["id"], "schedule_active", "A privacy schedule holds this camera")
+            return
+    try:
+        result = await async_resume_cameras(
+            hass, _storage(hass), msg.get("cameras"), context=connection.context(msg),
+        )
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.error("household resume failed (%s)", type(err).__name__)
+        connection.send_error(msg["id"], "resume_failed", "Could not complete the privacy resume")
+        return
+    _kick_scheduler_watch(hass)
+    await _send_household_state(hass, connection, msg, {"ok": bool(result.get("ok")), "phase": result.get("phase")})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/set_household",
+    vol.Required("enabled"): bool,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def _ws_set_household(hass, connection, msg) -> None:
+    """Administrator switch: may household members pause and resume privacy."""
+    entry = hass.data.get(DOMAIN, {}).get("config_entry")
+    if entry is None:
+        connection.send_error(msg["id"], "integration_unavailable", "Integration unavailable")
+        return
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, OPTION_HOUSEHOLD_CAN_PAUSE: bool(msg["enabled"])}
+    )
+    hass.bus.async_fire(EVENT_STATE_CHANGED, {})
+    connection.send_result(msg["id"], {"household_can_pause": bool(msg["enabled"])})
 
 
 def _hard_stop_result(hass: HomeAssistant, result: dict[str, Any]) -> dict[str, Any]:
@@ -600,6 +759,10 @@ def async_register_commands(hass: HomeAssistant) -> None:
         _ws_test_notification,
         _ws_stop_frigate,
         _ws_start_frigate,
+        _ws_household_state,
+        _ws_household_pause,
+        _ws_household_resume,
+        _ws_set_household,
     ):
         websocket_api.async_register_command(hass, handler)
 

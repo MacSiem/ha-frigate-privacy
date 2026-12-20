@@ -1,6 +1,6 @@
 # Frigate Privacy
 
-> **Per-camera controls:** Frigate Privacy can block its panel player, pause Frigate recordings and use Frigate Camera Off where supported. The go2rtc restream (RTSP/WebRTC) can still deliver video and audio to new and already connected clients. The latest snapshot or the camera’s own feed can remain available. On a supported Home Assistant installation, [stopping the whole Frigate add-on](#stop-frigate-completely-hard-stop) also stops its bundled go2rtc for all cameras.
+> **Per-camera controls:** Frigate Privacy can block its panel player, pause Frigate recordings, use Frigate Camera Off where supported and, on Frigate 0.17 or newer, [remove the camera's go2rtc restream](#go2rtc-restream-cut-frigate-017) so new viewers cannot connect. Clients that are already connected keep receiving until they disconnect. The latest snapshot or the camera’s own feed can remain available. On a supported Home Assistant installation, [stopping the whole Frigate add-on](#stop-frigate-completely-hard-stop) also stops its bundled go2rtc for all cameras.
 
 ![Frigate Privacy — pause Frigate camera channels on demand or on a schedule](banner.png)
 
@@ -24,8 +24,8 @@ created.
 2. **Pause / resume.** Pausing records its intent first, turns off only the selected
    scope, and verifies the reported state. Resume re-enables only targets that this
    integration successfully changed; pre-existing manual-off targets remain off.
-   **Frigate processing** also uses official [Frigate Camera Off](https://docs.frigate.video/configuration/live/#camera-state) where supported. Off pauses Frigate's ffmpeg processing, recording and detection, and blanks its Live dashboard. The integration checks the HA entity state before reporting the result. The [go2rtc restream stays available](https://docs.frigate.video/configuration/live/#restream-behavior). The card shows a best-effort count of related configured streams or unknown; it does not display aliases, URLs or credentials.
-3. **Privacy schedules.** Recurring windows apply **Frigate processing** to all discovered cameras. They block this panel's player and pause supported Frigate functions, including recording. Overlapping windows keep privacy active until the last window ends. Schedules are stored in Home Assistant and survive restarts.
+   **Frigate processing** also uses official [Frigate Camera Off](https://docs.frigate.video/configuration/live/#camera-state) where supported. Off pauses Frigate's ffmpeg processing, recording and detection, and blanks its Live dashboard. The integration checks the HA entity state before reporting the result. Camera Off alone leaves the [go2rtc restream available](https://docs.frigate.video/configuration/live/#restream-behavior); on Frigate 0.17 or newer Frigate Privacy also [removes the restream](#go2rtc-restream-cut-frigate-017) for the paused camera. The card shows a best-effort count of related configured streams or unknown; it does not display aliases, URLs or credentials.
+3. **Privacy schedules.** Recurring windows apply **Frigate processing** to the chosen cameras or [Frigate camera groups](https://docs.frigate.video/configuration/reference) — or, with nothing chosen, to all discovered cameras. They block this panel's player and pause supported Frigate functions, including recording. Overlapping windows keep privacy active until the last window ends. Schedules are stored in Home Assistant and survive restarts.
 4. **Truthful fail-safe state.** The persisted state machine uses
    `pausing`, `paused`, `resuming`, `partial`, `error`, and verified terminal
    `active`. Missing/unavailable
@@ -82,11 +82,11 @@ A manual pause extended by a schedule retains its original requested scope. The 
 
 ### Privacy scopes
 
-The **Live view in Frigate Privacy** scope closes and blocks this tool’s player for the selected cameras until resume or expiry. It leaves recording and detection unchanged. Its state is stored in Home Assistant and survives restarts. It does not stop go2rtc or clients outside this tool. A pause does **not** block: the go2rtc restream (RTSP/WebRTC), which still shows video and audio; camera entities in Home Assistant used directly (dashboards, other integrations); or the Frigate panel and its own Live view (except where Frigate Camera Off blanks it). The panel's native camera preview can optionally play sound; that sound is blocked together with the preview, but not at the restream.
+The **Live view in Frigate Privacy** scope closes and blocks this tool’s player for the selected cameras until resume or expiry. It leaves recording and detection unchanged. Its state is stored in Home Assistant and survives restarts. It does not stop go2rtc or clients outside this tool. Only **Frigate processing** and **Frigate Camera Off** remove the go2rtc restream (Frigate 0.17 or newer); every other scope leaves it running. A pause does **not** block: clients already connected to the restream; camera entities in Home Assistant used directly (dashboards, other integrations); or the Frigate panel and its own Live view (except where Frigate Camera Off blanks it). The panel's native camera preview can optionally play sound; that sound is blocked together with the preview, but not at the restream.
 
 To combine live view with selected features, use Home Assistant's **Developer Tools → Actions** and select multiple entries in the `features` field of the `pause_camera` action (for example, live view and recordings). The panel also offers a checkbox to pause its live view together with an individually supported feature or recording scope.
 
-**Po polsku:** W panelu można wybrać jedną kamerę, kilka albo wszystkie. **Podgląd w Frigate Privacy** blokuje odtwarzacz w tym panelu. **Same nagrania** wstrzymują zapis we Frigate. **Kamera wyłączona we Frigate** zatrzymuje nagrywanie i detekcję oraz wygasza podgląd we Frigate, jeśli kamera obsługuje tę funkcję. Harmonogram stosuje zakres **Przetwarzanie we Frigate** do wszystkich wykrytych kamer i przetrwa restart HA. Klienci go2rtc mogą nadal odbierać obraz i dźwięk.
+**Po polsku:** W panelu można wybrać jedną kamerę, kilka albo wszystkie. **Podgląd w Frigate Privacy** blokuje odtwarzacz w tym panelu. **Same nagrania** wstrzymują zapis we Frigate. **Kamera wyłączona we Frigate** zatrzymuje nagrywanie i detekcję oraz wygasza podgląd we Frigate, jeśli kamera obsługuje tę funkcję. Harmonogram stosuje zakres **Przetwarzanie we Frigate** do wybranych kamer lub grup kamer Frigate (bez wyboru: do wszystkich) i przetrwa restart HA. Zakresy **Przetwarzanie we Frigate** i **Kamera wyłączona we Frigate** usuwają też restream go2rtc kamery (Frigate 0.17 lub nowszy); klienci połączeni wcześniej mogą odbierać obraz do rozłączenia.
 
 Aby połączyć podgląd z wybranymi funkcjami, w **Narzędzia deweloperskie → Akcje** wybierz wiele pozycji pola `features` akcji `pause_camera`, np. podgląd i nagrania. Panel oferuje też pole do wstrzymania podglądu razem z obsługiwaną pojedynczą funkcją lub zakresem nagrywania.
 
@@ -113,11 +113,57 @@ selected and pause is blocked until the cameras or scope are explicitly changed.
 A request with no matching target is not a confirmed privacy pause; check the
 operation result and per-target evidence.
 
-Frigate processing and Frigate Camera Off pause Frigate processing. The go2rtc restream
-may remain active: video and audio can remain accessible to new and
-existing clients. A camera without working HA turn-on/turn-off actions can also
+Frigate processing and Frigate Camera Off pause Frigate processing and, on Frigate 0.17
+or newer, remove the camera's go2rtc restream for new clients (details below). Clients
+that are already connected keep receiving until they disconnect. A camera without working HA turn-on/turn-off actions can also
 keep streaming in Frigate processing scope. Check the video and per-target evidence rather
 than assuming that the live feed or physical camera is off.
+
+### go2rtc restream cut (Frigate 0.17+)
+
+With **Frigate processing** (`all`) or **Frigate Camera Off** (`camera`), Frigate Privacy
+also removes the camera's root go2rtc stream through Frigate's own API
+(`DELETE /api/go2rtc/streams/<name>`, Frigate 0.17 or newer) and puts it back on resume
+(`PUT /api/go2rtc/streams/<name>`). It uses the client of the Frigate integration; it does
+not change any other part of the home, Frigate's config file or the camera.
+
+**What it blocks:** new RTSP, WebRTC and MSE viewers of that camera, including streams
+derived from it (for example `<camera>_opus`), Home Assistant's camera stream and the
+Frigate Live view. Frigate's own recording input is stopped by Camera Off first.
+
+**What it does not block:**
+
+- Clients that were connected before the pause keep receiving until they disconnect
+  (go2rtc does not end existing sessions). The card shows how many were open.
+- A stream whose source is the camera itself rather than the restream (shown as
+  "partly removed").
+- The camera's own app, cloud or RTSP server.
+- After a Frigate or go2rtc restart go2rtc loads its config again, so the stream comes
+  back. Frigate Privacy removes it again when Frigate reports online and checks every
+  30 seconds; there can be a gap of up to about 30 seconds.
+- Frigate older than 0.17, a Frigate integration that has no administrator role in
+  Frigate, or a stream source that cannot be restored safely (several sources, `exec:`,
+  `echo:`, `expr:` or a direct `ffmpeg:` source). The card then says that the restream
+  is not removed.
+
+**Restore and secrets.** To put the stream back, Frigate Privacy reads the unmasked
+source once from Frigate (`/api/config/raw_paths`, admin only) and sends it in the
+`PUT` request. It never stores, logs or shows it. Frigate itself writes that request,
+query string included, to its nginx access log, and go2rtc keeps the source in its
+runtime file until the next restart. Use
+[`{FRIGATE_*}` variables](https://docs.frigate.video/configuration/restream) for camera
+passwords so that only the placeholder appears there.
+
+If a resume cannot restore the stream, the camera stays private and the card says so.
+If privacy ends outside a resume (for example a manual override), the stream is
+restored by the 30-second check.
+
+**Po polsku:** przy zakresie **Przetwarzanie we Frigate** lub **Kamera wyłączona we
+Frigate** Frigate Privacy usuwa restream go2rtc kamery przez API Frigate (0.17 lub
+nowszy) i przywraca go przy wznowieniu. Nowi widzowie RTSP/WebRTC się nie połączą;
+klienci połączeni wcześniej odbierają obraz do rozłączenia. Po restarcie Frigate
+restream wraca na najwyżej około 30 sekund, po czym jest ponownie usuwany. Hasła kamer
+trzymaj w zmiennych `{FRIGATE_*}`, bo Frigate zapisuje przywracane źródło w swoim logu.
 
 ### Extra Frigate channels
 
@@ -253,7 +299,18 @@ and opens HA editors; it does not silently create helpers or automations.
 
 ### For household members (non-admin)
 
-The card, the camera privacy switches and the timer buttons are administrator-only.
+**Option in the card (6.11).** An administrator can turn on **Household members can
+turn camera privacy on and off** in the card's **Actions** tab (or in the integration
+options). A household member then sees, in the same card, a camera list with
+**Turn privacy on** and **Turn privacy off**. It always uses the full scope (Frigate
+processing and the restream cut), without a deadline. A household member cannot end
+a schedule window, change schedules, scopes or any setting, or call other actions.
+The logbook and the card show who turned privacy on. The option is off by default;
+turning it off removes the controls at once. The `pause_camera` and `resume_camera`
+actions accept a household member under the same rule.
+
+**Helper path.** Without the option, the card, the camera privacy switches and the
+timer buttons are administrator-only.
 A household member's dashboard shows **For household members** instead: steps for
 an administrator plus two YAML blocks with **Copy** buttons.
 
@@ -293,7 +350,11 @@ The toggle pauses all cameras (Frigate processing, no deadline) and resumes them
 Anyone who can change the helper can change camera privacy, so review who can see
 that dashboard. Direct calls by a household member remain denied.
 
-**Dla domowników:** konto bez uprawnień administratora widzi w karcie sekcję
+**Dla domowników:** administrator może w zakładce **Akcje** włączyć opcję
+„Domownik może włączać i wyłączać prywatność kamer”. Domownik widzi wtedy listę kamer
+z przyciskami prywatności (pełny zakres, bez terminu); nie może zakończyć okna
+harmonogramu ani zmienić ustawień, a dziennik pokazuje, kto włączył prywatność.
+Bez tej opcji konto bez uprawnień administratora widzi w karcie sekcję
 „Dla domowników”. Administrator tworzy pomocnik `input_boolean.frigate_privacy`
 i powyższą automatyzację, a następnie wybiera ją w opcjach integracji jako zaufaną.
 Domownik dodaje kartę z przełącznikiem do swojego pulpitu. Przełącznik włącza
@@ -329,8 +390,9 @@ i wyłącza prywatność wszystkich kamer.
 
 ### Stop Frigate completely (hard stop)
 
-A per-camera pause cannot stop the go2rtc restream (RTSP/WebRTC) or its audio,
-because go2rtc runs inside Frigate. The hard stop is an opt-in way to stop them:
+A per-camera pause cannot end go2rtc sessions that are already connected, and on
+Frigate older than 0.17 it cannot remove the restream (RTSP/WebRTC) at all, because
+go2rtc runs inside Frigate. The hard stop is an opt-in way to stop them:
 Frigate Privacy stops the **whole Frigate add-on** through the Home Assistant
 Supervisor and starts it again later.
 

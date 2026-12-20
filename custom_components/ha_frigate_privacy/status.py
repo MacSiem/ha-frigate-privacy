@@ -106,6 +106,18 @@ def fire_public_event(
         data["features"] = list(record["features"])
     if reason:
         data["reason"] = reason
+    # Audit: who started (or ended) this privacy window. The HA context makes
+    # the logbook show the user; automations and schedules have no user.
+    user_id = record.get("resume_request_user_id") if kind == "resumed" else record.get("request_user_id")
+    if isinstance(user_id, str) and user_id:
+        data["user_id"] = user_id
+        try:
+            from homeassistant.core import Context  # noqa: PLC0415
+
+            bus.async_fire(event_type, data, context=Context(user_id=user_id))
+            return
+        except (ImportError, TypeError):
+            pass
     bus.async_fire(event_type, data)
 
 

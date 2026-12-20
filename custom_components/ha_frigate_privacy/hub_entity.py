@@ -61,12 +61,16 @@ class FrigatePrivacyHubEntity(Entity):
         self.async_schedule_update_ha_state(True)
 
     async def _require_admin(self):
-        """Same authority as the privacy actions, checked before any planning."""
+        """Same authority as the privacy actions, checked before any planning.
+
+        With the administrator's household option on, an active non-admin user
+        may pause or resume through these entities as well.
+        """
         import types  # noqa: PLC0415
-        from . import _async_require_admin  # noqa: PLC0415 - avoid import cycle
+        from . import async_require_privacy_actor  # noqa: PLC0415 - avoid import cycle
 
         context = self._context or types.SimpleNamespace(user_id=None, id=None)
-        await _async_require_admin(self.hass, types.SimpleNamespace(context=context))
+        await async_require_privacy_actor(self.hass, types.SimpleNamespace(context=context, data={}))
 
     async def _call_cameras(self, service, cameras, **data):
         """Forward to the guarded action with the caller's own context."""

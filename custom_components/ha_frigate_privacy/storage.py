@@ -439,6 +439,18 @@ class FrigatePrivacyStorage:
             await self._save_locked(data, previous)
             return deepcopy(paused)
 
+    async def async_update_record(self, camera_id: str, **updates: Any) -> dict[str, Any] | None:
+        """Update fields of one record without changing its phase or activity."""
+        async with self._lock:
+            data = await self._ensure_loaded_locked()
+            previous = deepcopy(data)
+            record = data["paused"].get(camera_id)
+            if not record:
+                return None
+            record.update(deepcopy(updates))
+            await self._save_locked(data, previous)
+            return deepcopy(record)
+
     async def async_clear_paused(self, camera_id: str) -> bool:
         """Delete one record (legacy cleanup only; normal resume persists active)."""
         async with self._lock:
@@ -817,6 +829,16 @@ class FrigatePrivacyStorage:
             "endMin": max(0, min(59, int(schedule.get("endMin", 0)))),
             "repeat": schedule.get("repeat") is not False,
             "label": str(schedule.get("label") or "")[:120],
+            # Optional targets; both empty (omitted) means every camera.
+            **{
+                key: values
+                for key in ("cameras", "camera_groups")
+                if (values := list(dict.fromkeys(
+                    str(item)[:255]
+                    for item in (schedule.get(key) if isinstance(schedule.get(key), list) else [])
+                    if isinstance(item, str) and item.strip()
+                ))[:64])
+            },
         }
 
     @classmethod

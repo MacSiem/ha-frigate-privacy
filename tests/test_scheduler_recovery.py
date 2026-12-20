@@ -866,3 +866,50 @@ def test_expired_deadline_waits_while_frigate_is_hard_stopped():
 
     assert asyncio.run(scenario(True)) == []
     assert asyncio.run(scenario(False)) == ["front", "overrides"]
+
+
+def test_schedule_targets_only_its_cameras_and_frigate_groups():
+    async def scenario():
+        window = {"enabled": True, "days": [1], "startHour": 20, "startMin": 0, "endHour": 21, "endMin": 0}
+        storage = _Storage(
+            {"back": {"camera_id": "back", "phase": "paused", "active": True, "source": "schedule",
+                      "schedule_id": "OLD", "active_schedule_ids": ["OLD"]}},
+            schedules=[{**window, "id": "A", "cameras": ["front", "gone"]},
+                       {**window, "id": "B", "camera_groups": ["bedrooms"]}],
+        )
+        calls = []
+
+        async def recover(_hass, _storage):
+            return {"recovered": [], "held": []}
+
+        async def pause(_hass, _storage, refs, **kwargs):
+            calls.append(("pause", tuple(refs), kwargs.get("schedule_id")))
+            return {"ok": True, "phase": "paused", "results": []}
+
+        async def resume(_hass, _storage, camera_id, *, authority, reason):
+            calls.append(("resume", camera_id, reason))
+            return {"camera_id": camera_id, "resumed": True, "phase": "active"}
+
+        groups = {"bedrooms": {"cameras": ["side_cam"]}}
+        logical = {"front": "front_cam", "back": "back_cam", "side": "side_cam"}
+        sys.modules["fpr_scheduler_recovery.control"].frigate_instance = lambda _hass, cid: {
+            "camera": logical[cid], "config": {"camera_groups": groups}}
+        scheduler_module.async_recover_transitions = recover
+        scheduler_module.async_pause_cameras = pause
+        scheduler_module.async_resume_camera = resume
+        scheduler_module.discover_frigate_cameras = lambda _hass: [
+            {"camera_id": cid} for cid in ("back", "front", "side")
+        ]
+        scheduler = scheduler_module.FrigatePrivacyScheduler(_Hass(), storage)
+        scheduler._async_handle_manual_overrides = lambda: asyncio.sleep(0)
+        scheduler._async_refresh_override_watch = lambda: asyncio.sleep(0)
+        await scheduler.async_tick(datetime(2026, 8, 31, 20, 30, tzinfo=timezone.utc))
+        return calls
+
+    calls = asyncio.run(scenario())
+    assert ("pause", ("front",), "A") in calls
+    assert ("pause", ("side",), "B") in calls
+    # "back" is covered by no active window: its old schedule pause ends.
+    assert ("resume", "back", "schedule_window_ended") in calls
+    assert not any(call[0] == "pause" and "back" in call[1] for call in calls)
+    assert scheduler_module.schedule_targets(None, {"id": "X"}, ["a", "b"]) == ["a", "b"]

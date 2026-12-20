@@ -65,6 +65,7 @@ def hub(monkeypatch):
 
     package = types.ModuleType('hub_contract'); package.__path__ = [str(PKG)]
     package._async_require_admin = require_admin
+    package.async_require_privacy_actor = require_admin
     monkeypatch.setitem(sys.modules, 'hub_contract', package)
     monkeypatch.setitem(sys.modules, 'hub_contract.control', control)
     monkeypatch.setitem(sys.modules, 'hub_contract.hard_stop', hard_stop)

@@ -1,0 +1,152 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {JSDOM} from 'jsdom';
+
+const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+const settle = async () => { for (let i = 0; i < 6; i += 1) await tick(); };
+const plain = value => JSON.parse(JSON.stringify(value));
+const XSS = '<img src=x onerror="window.__xss=1">';
+
+for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate_privacy/www/ha-frigate-privacy-card.js']) {
+  async function fixture({admin = false, language = 'en', household, state, config = {}, reply} = {}) {
+    const dom = new JSDOM('<html><body></body></html>', {runScripts:'dangerously', pretendToBeVisual:true, url:'http://localhost/'}), w = dom.window;
+    w.eval(readFileSync(new URL('../' + sourcePath, import.meta.url), 'utf8'));
+    const card = w.document.createElement('ha-frigate-privacy');
+    card.setConfig({show_support:false, ...config});
+    w.document.body.append(card);
+    const calls = [];
+    card.hass = {language, themes:{darkMode:false}, config:{time_zone:'UTC'}, user:{id:admin ? 'owner' : 'kid', is_admin:admin, is_active:true},
+      connection:{connected:true}, states:{}, entities:{}, devices:{},
+      callWS:async message => {
+        calls.push(message);
+        const action = message.type.split('/').at(-1);
+        if (reply) { const answer = await reply(message, action); if (answer !== undefined) return answer; }
+        if (action === 'household_state') return household ?? {allowed:false};
+        if (action === 'get_state') return JSON.parse(JSON.stringify(state));
+        if (action === 'get_periods') return null;
+        throw Object.assign(new Error('unexpected ' + message.type), {code:'unknown'});
+      }};
+    await settle();
+    return {w, card, r:card.shadowRoot, calls, close() { card.remove(); w.close(); }};
+  }
+  const view = (cameras, extra = {}) => ({allowed:true, recovery_ready:true, cameras, ...extra});
+
+  test(sourcePath + ': with the option off a household member keeps the instructions', async () => {
+    const f = await fixture();
+    try {
+      assert.ok(f.r.querySelector('[data-household]'));
+      assert.equal(f.r.querySelector('[data-household-controls]'), null);
+      assert.deepEqual(f.calls.map(m => m.type), ['ha_frigate_privacy/household_state']);
+    } finally { f.close(); }
+  });
+
+  test(sourcePath + ': with the option on a household member pauses and resumes, names are escaped', async () => {
+    let household = view([
+      {camera_id:'bedroom', name:XSS, private:false, phase:'active', ends_at:null, schedule:false},
+      {camera_id:'hall', name:'Hall', private:true, phase:'paused', ends_at:null, schedule:true},
+    ]);
+    const f = await fixture({household, reply:async (message, action) => {
+      if (action === 'household_pause') { household = view([{...household.cameras[0], private:true, phase:'paused'}, household.cameras[1]], {ok:true}); return household; }
+      if (action === 'household_resume') return view(household.cameras.map(cam => cam.camera_id === 'bedroom' ? {...cam, private:false, phase:'active'} : cam), {ok:true});
+      return undefined;
+    }});
+    try {
+      const section = f.r.querySelector('[data-household-controls]');
+      assert.ok(section, 'opt-in controls replace the instructions');
+      assert.equal(f.r.querySelector('[data-household]'), null);
+      assert.equal(f.w.__xss, undefined);
+      assert.equal(section.querySelector('img'), null, 'camera names are text');
+      assert.match(section.textContent, /<img src=x/);
+      assert.equal(f.r.querySelector('.tabs'), null, 'no administrator tabs');
+      // A schedule-held camera has no off button for a household member.
+      assert.equal(f.r.querySelector('[data-household-resume="hall"]'), null);
+      assert.match(f.r.querySelector('[data-household-camera="hall"]').textContent, /Private \(schedule\)/);
+      f.r.querySelector('[data-household-pause="bedroom"]').click();
+      await settle();
+      assert.deepEqual(plain(f.calls.at(-1)), {type:'ha_frigate_privacy/household_pause', cameras:['bedroom']});
+      f.r.querySelector('[data-household-resume="bedroom"]').click();
+      await settle();
+      assert.deepEqual(plain(f.calls.at(-1)), {type:'ha_frigate_privacy/household_resume', cameras:['bedroom']});
+      assert.ok(f.r.querySelector('[data-household-pause="bedroom"]'));
+      const admin = f.calls.filter(m => !/household_(state|pause|resume)$/.test(m.type));
+      assert.deepEqual(plain(admin), [], 'no admin-only command');
+    } finally { f.close(); }
+  });
+
+  test(sourcePath + ': option switched off meanwhile falls back to the instructions (PL)', async () => {
+    const f = await fixture({language:'pl', household:view([{camera_id:'hall', name:'Hol', private:false, phase:'active', ends_at:null, schedule:false}]),
+      reply:async (message, action) => action === 'household_pause' ? Promise.reject(Object.assign(new Error('no'), {code:'unauthorized'})) : undefined});
+    try {
+      assert.match(f.r.querySelector('[data-household-controls]').textContent, /Włącz prywatność/);
+      f.r.querySelector('[data-household-pause="hall"]').click();
+      await settle();
+      assert.equal(f.r.querySelector('[data-household-controls]'), null);
+      assert.ok(f.r.querySelector('[data-household]'));
+      assert.match(f.r.querySelector('.toast').textContent, /Administrator wyłączył/);
+    } finally { f.close(); }
+  });
+
+  const adminState = extra => ({cameras:[{camera_id:'front', entity_id:'camera.front', name:'Front', switches:[]}, {camera_id:'back', entity_id:'camera.back', name:'Back', switches:[]}],
+    schedules:[], paused:{}, last_operations:{}, recovery_ready:true, ...extra});
+
+  test(sourcePath + ': administrator switches the household option from the Actions tab', async () => {
+    const f = await fixture({admin:true, state:adminState({household_can_pause:false}), config:{default_tab:'actions'},
+      reply:async (message, action) => action === 'set_household' ? null : undefined});
+    try {
+      const toggle = f.r.querySelector('[data-household-toggle]');
+      assert.ok(toggle);
+      assert.equal(toggle.checked, false);
+      toggle.checked = true;
+      toggle.dispatchEvent(new f.w.Event('change'));
+      await settle();
+      assert.deepEqual(plain(f.calls.find(m => m.type.endsWith('/set_household'))), {type:'ha_frigate_privacy/set_household', enabled:true});
+      assert.equal(f.calls.filter(m => m.type.endsWith('/household_state')).length, 0, 'administrators use the full state');
+    } finally { f.close(); }
+  });
+
+  test(sourcePath + ': schedule targets cameras and Frigate groups, list shows the target, values are escaped', async () => {
+    const state = adminState({camera_groups:[{name:XSS, cameras:['front']}],
+      schedules:[{id:'s1', enabled:true, days:[1], startHour:20, startMin:0, endHour:21, endMin:0, label:'Night', cameras:['back']}]});
+    const f = await fixture({admin:true, state, config:{default_tab:'schedule'},
+      reply:async (message, action) => action === 'set_schedule' ? {ok:true, schedules:[...state.schedules, message.schedule]} : undefined});
+    try {
+      assert.match(f.r.querySelector('[data-schedule-target]').textContent, /^Back$/);
+      assert.equal(f.r.querySelector('[data-schedule-targets] img'), null);
+      assert.equal(f.w.__xss, undefined);
+      f.r.querySelector('[data-schedule-camera="front"]').click();
+      await settle();
+      f.r.querySelector('[data-schedule-group]').click();
+      await settle();
+      assert.equal(f.r.querySelector('[data-schedule-camera="front"]').getAttribute('aria-pressed'), 'true');
+      f.r.querySelector('[data-action="save-schedule"]').click();
+      await settle();
+      const saved = f.calls.find(m => m.type.endsWith('/set_schedule'));
+      assert.deepEqual(plain(saved.schedule.cameras), ['front']);
+      assert.deepEqual(plain(saved.schedule.camera_groups), [XSS]);
+    } finally { f.close(); }
+  });
+
+  test(sourcePath + ': paused camera shows restream status, open sessions and who turned privacy on', async () => {
+    const record = {camera_id:'front', phase:'paused', active:true, stream_type:'all', source:'manual', request_user_id:'u1',
+      restream:{status:'detached', reason:null, cut:1, uncovered:0, open_sessions:2, verified_at:'2026-12-20T10:00:00+00:00', reapplied:0}};
+    const f = await fixture({admin:true, language:'pl', state:adminState({paused:{front:record}, users:{u1:{name:XSS, admin:false}}})});
+    try {
+      const status = f.r.querySelector('[data-restream-status="detached"]');
+      assert.ok(status);
+      assert.match(status.textContent, /Restream go2rtc usunięty \(strumienie: 1\).*Klienci połączeni wcześniej \(2\)/);
+      const audit = f.r.querySelector('[data-audit]');
+      assert.match(audit.textContent, /^Włączył: <img src=x.*\(domownik\)$/);
+      assert.equal(audit.querySelector('img'), null);
+      assert.equal(f.w.__xss, undefined);
+    } finally { f.close(); }
+  });
+
+  test(sourcePath + ': unsupported restream explains the Frigate role or version', async () => {
+    const base = {camera_id:'front', phase:'partial', active:true, stream_type:'all', source:'manual'};
+    for (const [reason, text] of [['frigate_admin_required', /no administrator role in Frigate/], ['frigate_version', /needs Frigate 0\.17 or newer/]]) {
+      const f = await fixture({admin:true, state:adminState({paused:{front:{...base, restream:{status:'unsupported', reason, cut:0, uncovered:0, open_sessions:0}}}})});
+      try { assert.match(f.r.querySelector('[data-restream-status="unsupported"]').textContent, text); } finally { f.close(); }
+    }
+  });
+}
