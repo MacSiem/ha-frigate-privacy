@@ -112,12 +112,14 @@
           "notify_scheduled": "Zaplanowana pauza: start i przywrócenie",
           "hard_stop_enabled": "Pozwól zatrzymać dodatek Frigate",
           "hard_stop_addon": "Dodatek Frigate do zatrzymania",
-          "household_can_pause": "Domownik może włączać i wyłączać prywatność"
+          "household_can_pause": "Domownik może włączać i wyłączać prywatność",
+          "restream_literal_credentials": "Odcinaj restream także przy haśle kamery wpisanym wprost w konfigurację Frigate (niezalecane)"
         },
         "data_description": {
           "hard_stop_enabled": "Domyślnie wyłączone. Widoczne tylko w Home Assistant OS lub instalacji Supervised z dodatkiem Frigate.",
           "hard_stop_addon": "Używane tylko, gdy zainstalowano kilka dodatków Frigate.",
-          "household_can_pause": "Domyślnie wyłączone. Aktywni użytkownicy bez uprawnień administratora mogą włączać i wyłączać prywatność (nie gdy trzyma ją harmonogram). Harmonogramy, zakresy i ustawienia zostają tylko dla administratora."
+          "household_can_pause": "Domyślnie wyłączone. Aktywni użytkownicy bez uprawnień administratora mogą włączać i wyłączać prywatność (nie gdy trzyma ją harmonogram). Harmonogramy, zakresy i ustawienia zostają tylko dla administratora.",
+          "restream_literal_credentials": "Domyślnie wyłączone. Kamera, której źródło strumienia ma hasło wpisane wprost (a nie zmienną {FRIGATE_*}), zachowuje restream go2rtc, bo jego przywrócenie wysyła hasło do Frigate, który zapisuje je w logu dodatku. Włącz tylko, jeśli to akceptujesz, albo przenieś hasło do zmiennej {FRIGATE_*}."
         }
       }
     },

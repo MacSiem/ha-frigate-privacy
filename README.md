@@ -145,14 +145,29 @@ Frigate Live view. Frigate's own recording input is stopped by Camera Off first.
   Frigate, or a stream source that cannot be restored safely (several sources, `exec:`,
   `echo:`, `expr:` or a direct `ffmpeg:` source). The card then says that the restream
   is not removed.
+- **A camera whose password is written in plain text in the Frigate config** (see
+  below). By default its restream is not removed and the card says why.
 
-**Restore and secrets.** To put the stream back, Frigate Privacy reads the unmasked
-source once from Frigate (`/api/config/raw_paths`, admin only) and sends it in the
-`PUT` request. It never stores, logs or shows it. Frigate itself writes that request,
-query string included, to its nginx access log, and go2rtc keeps the source in its
-runtime file until the next restart. Use
-[`{FRIGATE_*}` variables](https://docs.frigate.video/configuration/restream) for camera
-passwords so that only the placeholder appears there.
+**Camera passwords.** go2rtc cannot bring a deleted stream back without its source,
+and neither Frigate's `PUT /api/go2rtc/streams/<name>` nor go2rtc's own API accept the
+source anywhere but in the `src` query parameter. Frigate's nginx logs every API
+request line, query string included, in the add-on log. So, to restore a stream,
+Frigate Privacy reads the source once from Frigate (`/api/config/raw_paths`, admin
+only) and sends it back:
+
+- With [`{FRIGATE_*}` variables](https://docs.frigate.video/configuration/restream)
+  (for example `rtsp://admin:{FRIGATE_RTSP_PASSWORD}@…`) Frigate returns the
+  placeholder, and Frigate substitutes it itself, so only the variable name reaches
+  the log. This is the recommended setup.
+- With a password written in plain text, the restream is **not** removed (the rest of
+  the pause still applies) and the card points to `{FRIGATE_*}` variables. An
+  administrator can allow the cut anyway in the card's **Actions** tab or the
+  integration options; the password is then written to the Frigate add-on log at every
+  resume.
+
+In both cases go2rtc keeps the resolved source in Frigate's
+`/config/go2rtc_homekit.yml` until go2rtc restarts, as for any stream added through
+Frigate's API. Frigate Privacy itself never stores, logs or shows a source.
 
 If a resume cannot restore the stream, the camera stays private and the card says so.
 If privacy ends outside a resume (for example a manual override), the stream is
@@ -162,8 +177,10 @@ restored by the 30-second check.
 Frigate** Frigate Privacy usuwa restream go2rtc kamery przez API Frigate (0.17 lub
 nowszy) i przywraca go przy wznowieniu. Nowi widzowie RTSP/WebRTC się nie połączą;
 klienci połączeni wcześniej odbierają obraz do rozłączenia. Po restarcie Frigate
-restream wraca na najwyżej około 30 sekund, po czym jest ponownie usuwany. Hasła kamer
-trzymaj w zmiennych `{FRIGATE_*}`, bo Frigate zapisuje przywracane źródło w swoim logu.
+restream wraca na najwyżej około 30 sekund, po czym jest ponownie usuwany. Przywrócenie
+wymaga wysłania źródła w adresie żądania, które Frigate zapisuje w logu. Dlatego przy
+haśle wpisanym wprost restream nie jest usuwany, a karta to wyjaśnia; hasła kamer trzymaj
+w zmiennych `{FRIGATE_*}`. Administrator może jawnie zezwolić na odcinanie mimo to.
 
 ### Extra Frigate channels
 

@@ -19,6 +19,7 @@ from .const import (
     EVENT_STATE_CHANGED,
     FEATURES,
     OPTION_HOUSEHOLD_CAN_PAUSE,
+    OPTION_RESTREAM_LITERAL_CREDENTIALS,
     STREAM_TYPES,
 )
 from .control import (
@@ -449,6 +450,7 @@ async def _ws_get_state(
     state["hard_stop"] = manager.status() if manager is not None else None
     entry = bucket.get("config_entry")
     state["household_can_pause"] = bool(entry and entry.options.get(OPTION_HOUSEHOLD_CAN_PAUSE, False))
+    state["restream_literal_credentials"] = bool(entry and entry.options.get(OPTION_RESTREAM_LITERAL_CREDENTIALS, False) is True)
     state["users"] = await _record_users(hass, state)
     connection.send_result(msg["id"], state)
 
@@ -599,6 +601,29 @@ async def _ws_set_household(hass, connection, msg) -> None:
     )
     hass.bus.async_fire(EVENT_STATE_CHANGED, {})
     connection.send_result(msg["id"], {"household_can_pause": bool(msg["enabled"])})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/set_restream_literal",
+    vol.Required("enabled"): bool,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def _ws_set_restream_literal(hass, connection, msg) -> None:
+    """Administrator opt-in: cut restreams whose source has a literal password.
+
+    Restoring such a stream sends the password to Frigate in the query string,
+    which Frigate's nginx writes to the add-on log. Off by default.
+    """
+    entry = hass.data.get(DOMAIN, {}).get("config_entry")
+    if entry is None:
+        connection.send_error(msg["id"], "integration_unavailable", "Integration unavailable")
+        return
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, OPTION_RESTREAM_LITERAL_CREDENTIALS: bool(msg["enabled"])}
+    )
+    hass.bus.async_fire(EVENT_STATE_CHANGED, {})
+    connection.send_result(msg["id"], {"restream_literal_credentials": bool(msg["enabled"])})
 
 
 def _hard_stop_result(hass: HomeAssistant, result: dict[str, Any]) -> dict[str, Any]:
@@ -763,6 +788,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         _ws_household_pause,
         _ws_household_resume,
         _ws_set_household,
+        _ws_set_restream_literal,
     ):
         websocket_api.async_register_command(hass, handler)
 

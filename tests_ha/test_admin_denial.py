@@ -23,6 +23,7 @@ WS_MESSAGES = [
     {"type": f"{DOMAIN}/stop_frigate", "duration_minutes": 5},
     {"type": f"{DOMAIN}/start_frigate"},
     {"type": f"{DOMAIN}/set_household", "enabled": True},
+    {"type": f"{DOMAIN}/set_restream_literal", "enabled": True},
     # Household commands refuse non-admins while the administrator's option is off.
     {"type": f"{DOMAIN}/household_pause", "cameras": ["front_door"]},
     {"type": f"{DOMAIN}/household_resume", "cameras": ["front_door"]},

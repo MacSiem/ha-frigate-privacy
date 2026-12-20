@@ -14,7 +14,8 @@ from custom_components.ha_frigate_privacy import restream
 from custom_components.ha_frigate_privacy.const import DOMAIN, OPTION_HOUSEHOLD_CAN_PAUSE
 from custom_components.ha_frigate_privacy.websocket_api import async_register_commands
 
-SECRET = "rtsp://user:Sup3rSecret@10.0.0.5:554/av_stream/ch0#rtsp_transport=tcp"
+SECRET = "rtsp://{FRIGATE_CAM_USER}:{FRIGATE_CAM_PASSWORD}@10.0.0.5:554/av_stream/ch0#rtsp_transport=tcp"
+LITERAL = "rtsp://user:Sup3rSecret@10.0.0.5:554/av_stream/ch0#rtsp_transport=tcp"
 CONFIG = {
     "version": "0.18-0",
     "go2rtc": {"streams": {
@@ -119,8 +120,21 @@ async def test_cut_enforce_and_restore_through_frigate_api(hass: HomeAssistant, 
     # Home Assistant's own log never carries the source. (The stand-in server's
     # access log does, exactly like Frigate's nginx log: documented in README.)
     ha_side = [r.getMessage() for r in caplog.records if r.name != "aiohttp.access"]
-    assert not any("Sup3rSecret" in line for line in ha_side)
-    assert any("Sup3rSecret" in r.getMessage() for r in caplog.records if r.name == "aiohttp.access")
+    assert not any("FRIGATE_CAM_PASSWORD" in line for line in ha_side)
+    # Like Frigate's nginx, the stand-in logs the request line with its query:
+    # only the placeholder appears there, never a password.
+    access = " ".join(r.getMessage() for r in caplog.records if r.name == "aiohttp.access")
+    assert "FRIGATE_CAM_PASSWORD" in access and "Sup3rSecret" not in access
+
+
+async def test_literal_password_is_never_sent_to_frigates_log(hass: HomeAssistant, frigate, caplog):
+    caplog.set_level(logging.DEBUG)
+    frigate.sources["bedroom"] = LITERAL
+    record = await restream.async_detach(hass, _instance())
+    assert record["status"] == "unsupported" and record["reason"] == "literal_credentials"
+    assert "bedroom" in frigate.streams
+    assert [method for method, _path, _auth in frigate.requests] == ["GET", "GET"]
+    assert "Sup3rSecret" not in caplog.text and "Sup3rSecret" not in repr(record)
 
 
 async def test_non_admin_frigate_role_removes_nothing(hass: HomeAssistant, frigate):

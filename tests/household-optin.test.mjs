@@ -150,3 +150,45 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
     }
   });
 }
+
+for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate_privacy/www/ha-frigate-privacy-card.js']) {
+  const plain = value => JSON.parse(JSON.stringify(value));
+  async function admin({language = 'en', state, config = {}}) {
+    const dom = new JSDOM('<html><body></body></html>', {runScripts:'dangerously', pretendToBeVisual:true, url:'http://localhost/'}), w = dom.window;
+    w.eval(readFileSync(new URL('../' + sourcePath, import.meta.url), 'utf8'));
+    const card = w.document.createElement('ha-frigate-privacy');
+    card.setConfig({show_support:false, ...config});
+    w.document.body.append(card);
+    const calls = [];
+    card.hass = {language, themes:{darkMode:false}, config:{time_zone:'UTC'}, user:{id:'owner', is_admin:true, is_active:true},
+      connection:{connected:true}, states:{}, entities:{}, devices:{},
+      callWS:async message => { calls.push(message); const action = message.type.split('/').at(-1);
+        if (action === 'get_state') return JSON.parse(JSON.stringify(state)); if (action === 'get_periods') return null; if (action === 'set_restream_literal') return null;
+        throw new Error('unexpected ' + message.type); }};
+    await settle();
+    return {w, card, r:card.shadowRoot, calls, close() { card.remove(); w.close(); }};
+  }
+  const base = extra => ({cameras:[{camera_id:'front', entity_id:'camera.front', name:'Front', switches:[]}], schedules:[], paused:{}, last_operations:{}, recovery_ready:true, ...extra});
+
+  test(sourcePath + ': a literal camera password keeps the restream and the card says why (PL and EN)', async () => {
+    const record = {camera_id:'front', phase:'paused', active:true, stream_type:'all', source:'manual',
+      restream:{status:'unsupported', reason:'literal_credentials', cut:0, uncovered:1, open_sessions:null}};
+    for (const [language, text] of [['en', /password is written in the Frigate config.*add-on log.*\{FRIGATE_\*\}/], ['pl', /hasło kamery jest wpisane wprost.*logu dodatku.*\{FRIGATE_\*\}/]]) {
+      const f = await admin({language, state:base({paused:{front:record}})});
+      try { assert.match(f.r.querySelector('[data-restream-status="unsupported"]').textContent, text); } finally { f.close(); }
+    }
+  });
+
+  test(sourcePath + ': the literal-password opt-in is an explicit, warned administrator switch', async () => {
+    const f = await admin({state:base({restream_literal_credentials:false}), config:{default_tab:'actions'}});
+    try {
+      const section = f.r.querySelector('[data-literal-admin]');
+      assert.match(section.textContent, /\{FRIGATE_\*\}/);
+      assert.match(section.textContent, /password goes to the Frigate log/);
+      const toggle = section.querySelector('[data-literal-toggle]');
+      assert.equal(toggle.checked, false, 'off by default');
+      toggle.checked = true; toggle.dispatchEvent(new f.w.Event('change')); await settle();
+      assert.deepEqual(plain(f.calls.find(m => m.type.endsWith('/set_restream_literal'))), {type:'ha_frigate_privacy/set_restream_literal', enabled:true});
+    } finally { f.close(); }
+  });
+}

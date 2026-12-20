@@ -112,12 +112,14 @@
           "notify_scheduled": "Scheduled pause: start and restoration",
           "hard_stop_enabled": "Allow stopping the Frigate add-on",
           "hard_stop_addon": "Frigate add-on to stop",
-          "household_can_pause": "Household members can pause and resume privacy"
+          "household_can_pause": "Household members can pause and resume privacy",
+          "restream_literal_credentials": "Also cut restreams of cameras whose password is written in the Frigate config (not recommended)"
         },
         "data_description": {
           "hard_stop_enabled": "Off by default. Shown only on Home Assistant OS or Supervised installs with a Frigate add-on.",
           "hard_stop_addon": "Used only when several Frigate add-ons are installed.",
-          "household_can_pause": "Off by default. Active non-admin users can enable privacy and resume it (not while a schedule holds it). Schedules, scopes and settings stay admin-only."
+          "household_can_pause": "Off by default. Active non-admin users can enable privacy and resume it (not while a schedule holds it). Schedules, scopes and settings stay admin-only.",
+          "restream_literal_credentials": "Off by default. A camera whose stream source has a password written in plain text (not a {FRIGATE_*} variable) keeps its go2rtc restream, because restoring it sends the password to Frigate, which writes it to its add-on log. Turn on only if you accept that, or move the password to a {FRIGATE_*} variable."
         }
       }
     },

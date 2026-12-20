@@ -7,7 +7,7 @@ from typing import Any
 from homeassistant import config_entries
 from homeassistant.core import callback
 
-from .const import DOMAIN, OPTION_HARD_STOP_ADDON, OPTION_HARD_STOP_ENABLED, OPTION_HOUSEHOLD_CAN_PAUSE
+from .const import DOMAIN, OPTION_HARD_STOP_ADDON, OPTION_HARD_STOP_ENABLED, OPTION_HOUSEHOLD_CAN_PAUSE, OPTION_RESTREAM_LITERAL_CREDENTIALS
 
 
 class FrigatePrivacyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -91,6 +91,7 @@ class FrigatePrivacyOptionsFlow(config_entries.OptionsFlow):
             vol.Optional('trusted_actions', default=options.get('trusted_actions', [])): selector.EntitySelector(selector.EntitySelectorConfig(domain=['automation','script'], multiple=True)),
             # Off by default: non-admin users may only pause and resume.
             vol.Required(OPTION_HOUSEHOLD_CAN_PAUSE, default=bool(options.get(OPTION_HOUSEHOLD_CAN_PAUSE, False))): bool,
+            vol.Required(OPTION_RESTREAM_LITERAL_CREDENTIALS, default=options.get(OPTION_RESTREAM_LITERAL_CREDENTIALS) is True): bool,
         }
         if addons:
             # Opt-in, off by default: stopping the add-on stops Frigate and its

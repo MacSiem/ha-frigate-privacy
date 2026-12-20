@@ -13,7 +13,9 @@ from test_restart_recovery import control, _Hass, _Storage
 
 restream = control.restream_control
 
-SECRET = "rtsp://user:Sup3rSecret@10.0.0.5:554/av_stream/ch0#rtsp_transport=tcp"
+# Frigate keeps {FRIGATE_*} placeholders unresolved in raw_paths and resolves them itself.
+SECRET = "rtsp://{FRIGATE_CAM_USER}:{FRIGATE_CAM_PASSWORD}@10.0.0.5:554/av_stream/ch0#rtsp_transport=tcp"
+LITERAL = "rtsp://user:Sup3rSecret@10.0.0.5:554/av_stream/ch0#rtsp_transport=tcp"
 MASKED = "rtsp://*:*@10.0.0.5:554/av_stream/ch0#rtsp_transport=tcp"
 
 
@@ -152,8 +154,9 @@ def test_detach_removes_root_reads_back_and_never_keeps_sources():
     assert record["roots"] == ["front"]
     assert record["open_sessions"] == 1
     assert "front" not in backend.streams and "front_opus" in backend.streams and "back" in backend.streams
-    assert [call[0] for call in backend.calls] == ["GET", "DELETE", "GET"]
-    assert "Sup3rSecret" not in repr(record)
+    assert [call[:2] for call in backend.calls] == [("GET", "api/go2rtc/streams"), ("GET", "api/config/raw_paths"),
+                                                    ("DELETE", "api/go2rtc/streams/front"), ("GET", "api/go2rtc/streams")]
+    assert "FRIGATE_CAM_PASSWORD" not in repr(record)
     public = restream.public(record)
     assert public == {"status": "detached", "reason": None, "cut": 1, "uncovered": 0, "open_sessions": 1,
                       "verified_at": record["verified_at"], "reapplied": 0}
@@ -216,9 +219,9 @@ def test_restore_uses_raw_source_once_and_logs_nothing_secret(caplog):
     restored = run(restream.async_restore(hass, record))
     assert restored["status"] == "restored" and "front" in backend.streams
     puts = [call for call in backend.calls if call[0] == "PUT"]
-    assert puts == [("PUT", "api/go2rtc/streams/front", {"src": SECRET})]
-    assert "Sup3rSecret" not in repr(restored)
-    assert "Sup3rSecret" not in caplog.text
+    assert puts == [("PUT", "api/go2rtc/streams/front", {"src": SECRET})], "only the placeholder leaves HA"
+    assert "FRIGATE_CAM_PASSWORD" not in repr(restored)
+    assert "FRIGATE_CAM_PASSWORD" not in caplog.text and "10.0.0.5" not in caplog.text
     assert not restream.owns_streams(restored)
 
 
@@ -276,7 +279,7 @@ def test_pause_all_cuts_restream_after_camera_off_and_resume_restores_before_cam
     assert result["restream"]["status"] == "detached" and result["restream"]["cut"] == 1
     assert order.index(("camera", "turn_off")) < order.index(("go2rtc", "DELETE"))
     assert storage.paused["front"]["restream"]["roots"] == ["front"]
-    assert "Sup3rSecret" not in repr(storage.paused)
+    assert "FRIGATE_CAM_PASSWORD" not in repr(storage.paused)
 
     order.clear()
     resumed = run(control.async_resume_camera(hass, storage, "front"))
@@ -377,3 +380,89 @@ def test_guard_keeps_active_cuts_and_restores_cuts_left_by_ended_pauses(monkeypa
     assert "front" in backend.streams
     assert storage.paused["front"]["restream"]["status"] == "restored"
     assert run(guard.async_check_restream()) == {}
+
+
+@pytest.mark.parametrize("source,literal", [
+    ("rtsp://user:Sup3rSecret@10.0.0.5/ch0", True),
+    ("rtsp://admin:{FRIGATE_RTSP_PASSWORD}@10.0.0.5/ch0", False),  # Frigate's documented form
+    ("rtsp://{FRIGATE_U}:{FRIGATE_P}@10.0.0.5/ch0", False),
+    ("rtsp://admin:pre{FRIGATE_P}@10.0.0.5/ch0", True),
+    ("tapo://Sup3rSecret@10.0.0.5", True),  # single-field secret
+    ("tapo://{FRIGATE_TAPO}@10.0.0.5", False),
+    ("rtsp://10.0.0.5/ch0", False),
+    ("http://10.0.0.5/stream?user=a&password=Sup3rSecret", True),
+    ("http://10.0.0.5/stream?user=a&password={FRIGATE_P}", False),
+    ("rtsp://10.0.0.5/ch0#token=abc", True),
+    (None, True),
+])
+def test_literal_credentials_are_recognised(source, literal):
+    assert restream.literal_credentials(source) is literal
+
+
+def _literal_backend():
+    backend = _Go2rtc()
+    backend.sources["front"] = LITERAL
+    return backend
+
+
+def _allow(hass, value=True):
+    hass.data[restream.DOMAIN] = {"config_entry": __import__("types").SimpleNamespace(
+        options={restream.OPTION_RESTREAM_LITERAL_CREDENTIALS: value})}
+    return hass
+
+
+def test_literal_password_is_not_cut_by_default_and_nothing_is_sent(caplog):
+    caplog.set_level(logging.DEBUG)
+    backend = _literal_backend()
+    record = run(restream.async_detach(_hass_with(backend), _instance()))
+    assert record["status"] == "unsupported" and record["reason"] == "literal_credentials"
+    assert record["roots"] == [] and not restream.owns_streams(record)
+    assert "front" in backend.streams
+    assert [call[0] for call in backend.calls] == ["GET", "GET"]  # list + raw check, no DELETE/PUT
+    assert "Sup3rSecret" not in repr(record) and "Sup3rSecret" not in caplog.text
+    assert restream.public(record)["reason"] == "literal_credentials"
+
+
+def test_administrator_opt_in_cuts_a_literal_password_stream():
+    backend = _literal_backend()
+    hass = _allow(_hass_with(backend))
+    record = run(restream.async_detach(hass, _instance()))
+    assert record["status"] == "detached" and "front" not in backend.streams
+    assert run(restream.async_restore(hass, record))["status"] == "restored"
+    assert ("PUT", "api/go2rtc/streams/front", {"src": LITERAL}) in backend.calls
+    backend = _literal_backend()
+    record = run(restream.async_detach(_allow(_hass_with(backend), "yes"), _instance()))
+    assert record["reason"] == "literal_credentials", "only a real True opts in"
+
+
+def test_raw_sources_unreadable_removes_nothing():
+    backend = _Go2rtc()
+    backend.raw_status = 403
+    record = run(restream.async_detach(_hass_with(backend), _instance()))
+    assert record["status"] == "unsupported" and record["reason"] == "frigate_admin_required"
+    assert "front" in backend.streams and not any(call[0] == "DELETE" for call in backend.calls)
+
+
+def test_guard_vets_an_unvetted_intent_before_cutting():
+    backend = _literal_backend()
+    hass = _hass_with(backend)
+    intent = restream.pending(_instance())
+    assert intent["vetted"] is False and restream.owns_streams(intent)
+    outcome, updated = run(restream.async_enforce(hass, intent))
+    assert outcome == "none" and updated["status"] == "unsupported" and updated["reason"] == "literal_credentials"
+    assert "front" in backend.streams and not restream.owns_streams(updated)
+    backend = _Go2rtc()
+    outcome, updated = run(restream.async_enforce(_hass_with(backend), restream.pending(_instance())))
+    assert outcome == "reapplied" and updated["vetted"] is True and "front" not in backend.streams
+
+
+def test_pause_with_literal_password_still_pauses_and_says_why(monkeypatch):
+    _patch_instance(monkeypatch)
+    backend = _literal_backend()
+    hass, storage = _hass_with(backend), _Storage()
+    result = run(control.async_pause_camera(hass, storage, "front", stream_type="all"))
+    assert result["phase"] == "paused"
+    assert result["restream"]["status"] == "unsupported" and result["restream"]["reason"] == "literal_credentials"
+    assert "front" in backend.streams
+    resumed = run(control.async_resume_camera(hass, storage, "front"))
+    assert resumed["resumed"] is True and not any(call[0] == "PUT" for call in backend.calls)

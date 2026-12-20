@@ -36,6 +36,9 @@ SERVICE_STOP_FRIGATE = "stop_frigate"
 
 # Admin opt-in: active non-admin users may pause and resume privacy (only).
 OPTION_HOUSEHOLD_CAN_PAUSE = "household_can_pause"
+# Explicit administrator opt-in: also cut restreams whose source has a password
+# written in plain text (restoring them puts it in Frigate's access log).
+OPTION_RESTREAM_LITERAL_CREDENTIALS = "restream_literal_credentials"
 
 # Opt-in hard stop of the whole Frigate add-on (Supervisor installs only).
 OPTION_HARD_STOP_ENABLED = "hard_stop_enabled"
