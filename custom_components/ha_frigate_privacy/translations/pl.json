@@ -119,7 +119,7 @@
           "hard_stop_enabled": "Domyślnie wyłączone. Widoczne tylko w Home Assistant OS lub instalacji Supervised z dodatkiem Frigate.",
           "hard_stop_addon": "Używane tylko, gdy zainstalowano kilka dodatków Frigate.",
           "household_can_pause": "Domyślnie wyłączone. Aktywni użytkownicy bez uprawnień administratora mogą włączać i wyłączać prywatność (nie gdy trzyma ją harmonogram). Harmonogramy, zakresy i ustawienia zostają tylko dla administratora.",
-          "restream_literal_credentials": "Domyślnie wyłączone. Kamera, której źródło strumienia ma hasło wpisane wprost (a nie zmienną {FRIGATE_*}), zachowuje restream go2rtc, bo jego przywrócenie wysyła hasło do Frigate, który zapisuje je w logu dodatku. Włącz tylko, jeśli to akceptujesz, albo przenieś hasło do zmiennej {FRIGATE_*}."
+          "restream_literal_credentials": "Domyślnie wyłączone. Kamera, której źródło strumienia ma hasło wpisane wprost (a nie zmienną FRIGATE_*), zachowuje restream go2rtc, bo jego przywrócenie wysyła hasło do Frigate, który zapisuje je w logu dodatku. Włącz tylko, jeśli to akceptujesz, albo przenieś hasło do zmiennej FRIGATE_*."
         }
       }
     },
