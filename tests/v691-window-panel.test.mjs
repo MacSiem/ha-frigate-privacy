@@ -9,11 +9,12 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 const settle = async () => { for (let i = 0; i < 8; i += 1) await tick(); };
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 
-// Golden render of 6.9.0 (c91f84f), written by scripts/write-legacy-golden.mjs.
+// Golden render: the 6.9.0 render (c91f84f, scripts/write-legacy-golden.mjs) regenerated for 6.10.2 after review of
+// the intended 6.10 differences only (live_view scope button, Frigate Camera Off label, restream/schedule boundary texts).
 // Named 6.9.1 exception, everything else stays byte for byte: the "6.9.1 tab
 // rows" stylesheet block appended at the end of the card style, so the tabs
 // wrap into even rows instead of being cut off on a phone.
-const GOLDEN = JSON.parse(read('tests/fixtures/fp-6.9.0-full.json'));
+const GOLDEN = JSON.parse(read('tests/fixtures/fp-6.10.2-full.json'));
 const TAB_ROWS_691 = /\n\/\* 6\.9\.1 tab rows \*\/[\s\S]*?\/\* end 6\.9\.1 tab rows \*\//g;
 
 function makeHass({admin = true, language = 'en', calls = [], dockedSidebar} = {}) {
@@ -45,7 +46,9 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
   test(sourcePath + ': full card without variant renders byte for byte like 6.9.0 apart from the tab rows block', async () => {
     const current = await renderAll(source);
     assert.deepEqual(Object.keys(current), Object.keys(GOLDEN.cases));
-    for (const [name, html] of Object.entries(current)) {
+    for (const [name, raw] of Object.entries(current)) {
+      // Named 6.10 exception: the card renders into a [data-fp-surface] wrapper so the live preview is not reloaded by control changes.
+      const html = raw.startsWith('<div data-fp-surface="">') && raw.endsWith('</div>') ? raw.slice('<div data-fp-surface="">'.length, -'</div>'.length) : raw;
       assert.equal((html.match(TAB_ROWS_691) || []).length, 1, `${name}: one 6.9.1 tab rows block`);
       assert.equal(html.replace(TAB_ROWS_691, ''), GOLDEN.cases[name], name);
     }

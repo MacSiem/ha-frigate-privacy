@@ -4,6 +4,8 @@ import {readFileSync} from 'node:fs';
 import {JSDOM} from 'jsdom';
 const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
 const initial=()=>({cameras:[{camera_id:'front',name:'Front'}],paused:{},schedules:[],last_operations:{}});
+// A rejected readback in a previous step may let the background poll mark the integration unavailable (6.10 validates polled state); each step starts connected.
+const await_settled=c=>{c._integrationAvailable=true;c._integrationChecked=true;c._busy=false;};
 const pauseResult=()=>({ok:true,phase:'paused',results:[{camera_id:'front',paused:true,phase:'paused'}],state:{paused:{front:{phase:'paused'}}}});
 const pausedState=()=>({...initial(),paused:{front:{phase:'paused',active:true}}});
 for(const path of ['ha-frigate-privacy.js','custom_components/ha_frigate_privacy/www/ha-frigate-privacy-card.js']){
@@ -12,7 +14,7 @@ for(const path of ['ha-frigate-privacy.js','custom_components/ha_frigate_privacy
   w.eval(readFileSync(new URL('../'+path,import.meta.url),'utf8'));
   const c=w.document.createElement('ha-frigate-privacy');c.setConfig({show_support:false});w.document.body.append(c);
   c.hass={language:lang,user:{id:'admin',is_admin:true},connection:{connected:true},states:{},callWS:async()=>initial()};await tick();
-  return{c,w,close(){c.remove();w.close();},wire(result,state=initial()){c._hass.callWS=async m=>m.type.endsWith('/get_state')?(state instanceof Error?Promise.reject(state):state):result;}};
+  return{c,w,close(){c.remove();w.close();},wire(result,state=initial()){await_settled(c);c._hass.callWS=async m=>m.type.endsWith('/get_state')?(state instanceof Error?Promise.reject(state):state):result;}};
  }
  for(const lang of ['en','pl']){
   test(path+': '+lang+' camera contracts and durable localized results',async()=>{
@@ -24,11 +26,11 @@ for(const path of ['ha-frigate-privacy.js','custom_components/ha_frigate_privacy
     f.c._applyState({...pausedState(),paused:{front:{phase:'partial',active:true}}});assert.equal(f.c._phaseSummary().label,lang==='pl'?'1 kamera: wynik częściowy':'1 camera: partial result');
     f.c._showToast('', '');f.c.setActiveTab('info');assert.equal(f.c.shadowRoot.querySelector('[data-action-result] [data-result-state]').dataset.resultState,'partial');
     f.wire(pauseResult(),new Error('RAW_PRIVATE_READ_ERROR'));assert.equal(await f.c._pause(),false);assert.equal(f.c._mutationOutcome.code,'unconfirmed');assert.doesNotMatch(f.c.shadowRoot.textContent,/RAW_PRIVATE_READ_ERROR/);
-    f.wire(pauseResult(),{paused:{front:{phase:'paused'}}});await f.c._pause();assert.equal(f.c._mutationOutcome.code,'unconfirmed');
+    f.wire(pauseResult(),initial());await f.c._pause();assert.equal(f.c._mutationOutcome.code,'unconfirmed');
     f.wire({ok:false,phase:'error'},new Error('RAW_FAILED_READ'));await f.c._pause();assert.equal(f.c._mutationOutcome.code,'unconfirmed');
     f.wire({phase:'partial'},new Error('RAW_PARTIAL'));await f.c._pause();assert.equal(f.c._mutationOutcome.code,'partial');
-    f.c._hass.callWS=async()=>{throw {code:'UNKNOWN_PRIVATE_CODE',message:'RAW_PRIVATE_MUTATION'};};await f.c._pause();assert.equal(f.c._mutationOutcome.code,'unconfirmed');assert.doesNotMatch(f.c.shadowRoot.textContent,/UNKNOWN_PRIVATE_CODE|RAW_PRIVATE_MUTATION/);
-    f.c._hass.callWS=async()=>{throw {code:'invalid_payload',message:'RAW_PRIVATE_MUTATION'};};await f.c._pause();assert.equal(f.c._mutationOutcome.code,'error');assert.doesNotMatch(f.c.shadowRoot.textContent,/invalid_payload|RAW_PRIVATE/);
+    await_settled(f.c);f.c._hass.callWS=async()=>{throw {code:'UNKNOWN_PRIVATE_CODE',message:'RAW_PRIVATE_MUTATION'};};await f.c._pause();assert.equal(f.c._mutationOutcome.code,'unconfirmed');assert.doesNotMatch(f.c.shadowRoot.textContent,/UNKNOWN_PRIVATE_CODE|RAW_PRIVATE_MUTATION/);
+    await_settled(f.c);f.c._hass.callWS=async()=>{throw {code:'invalid_payload',message:'RAW_PRIVATE_MUTATION'};};await f.c._pause();assert.equal(f.c._mutationOutcome.code,'error');assert.doesNotMatch(f.c.shadowRoot.textContent,/invalid_payload|RAW_PRIVATE/);
    }finally{f.close();}
   });
   test(path+': '+lang+' schedule confirmation requires matching saved or deleted state',async()=>{

@@ -133,7 +133,8 @@ function createUiV3({ language = 'en' } = {}) {
   };
   const statusHtml = (value) => {
     const result = status(value);
-    return `<span class="ht-result-state ht-result-state--${result.code}" data-result-state="${result.code}"><span aria-hidden="true">${result.icon}</span> ${result.label}</span>`;
+    const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+    return `<span class="ht-result-state ht-result-state--${esc(result.code)}" data-result-state="${esc(result.code)}"><span aria-hidden="true">${esc(result.icon)}</span> ${esc(result.label)}</span>`;
   };
   const css = `
 .ht-result-state { display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border:1px solid currentColor;border-radius:6px;font-size:12px;line-height:1.4;white-space:normal; }
