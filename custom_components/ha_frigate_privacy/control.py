@@ -662,7 +662,7 @@ def suffixes_for_stream_type(stream_type: str | None) -> tuple[str, ...]:
         return ("_recordings", "_snapshots")
     if stream_type == "sub":
         return ("_detect", "_motion", "_audio", "_audio_detection")
-    if stream_type == "camera":
+    if stream_type in {"camera", "live_view"}:
         return ()
     if stream_type == "audio_detection":
         return ("_audio_detection", "_audio")
@@ -1422,6 +1422,13 @@ async def _async_pause_camera_locked(
         },
     )
 
+    # Notify open panels as soon as the durable pause intent exists.
+    preview_blocked = stream_type in {"all", "camera", "live_view"} or bool(features and ({"camera", "live_view"} & set(features)))
+    hint = {"camera_id": base}
+    if preview_blocked and cam_entity:
+        hint.update(preview_blocked=True, preview_entity_id=cam_entity)
+    hass.bus.async_fire(EVENT_STATE_CHANGED, hint)
+
     for entity_id in planned_switches:
         try:
             await hass.services.async_call(
@@ -1635,6 +1642,10 @@ async def _async_extend_schedule_pause_locked(
         target_outcomes=outcomes,
         updated_at=datetime.now(timezone.utc).isoformat(),
     )
+
+    # Schedule expansion requests the all scope even if the original scope was narrow.
+    if cam_entity:
+        hass.bus.async_fire(EVENT_STATE_CHANGED, {"camera_id": base, "preview_blocked": True, "preview_entity_id": cam_entity})
 
     toggled = list(existing_switches)
     for entity_id in extension_planned:

@@ -28,6 +28,7 @@ pause_camera:
             - all
             - main
             - sub
+            - live_view
             - recordings
             - snapshots
             - detect
@@ -42,6 +43,7 @@ pause_camera:
           multiple: true
           translation_key: features
           options:
+            - live_view
             - recordings
             - snapshots
             - detect

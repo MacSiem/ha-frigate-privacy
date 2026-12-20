@@ -640,6 +640,8 @@ class FrigatePrivacyStorage:
             if not isinstance(loaded, dict):
                 loaded = {}
             loaded = deepcopy(loaded)
+            # Discard bindings from the withdrawn 6.10.0 candidate without acting on them.
+            loaded.pop("source_controls", None)
             self._period_durability = "loaded"
             if not isinstance(loaded.get("schedules"), list):
                 loaded["schedules"] = []

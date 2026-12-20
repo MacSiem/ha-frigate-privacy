@@ -29,9 +29,9 @@ for(const path of ['ha-frigate-privacy.js','custom_components/ha_frigate_privacy
    assert.doesNotMatch(stopped,/Birdseye|Detection|notifications|transcription/i);
    const open=f.root.querySelector('[data-not-confirmed]').textContent;
    assert.match(open,/Detection/);assert.match(open,/Birdseye/);assert.match(open,/Frigate notifications/);
-   assert.match(f.root.querySelector('[data-live-view-blocked]').textContent,/HA live view blocked/);
+   assert.match(f.root.querySelector('[data-live-view-blocked]').textContent,/Live view blocked in the Frigate Privacy panel/);
    assert.equal(f.root.querySelector('[data-preview-camera="camera.front"]').disabled,true);
-   assert.match(f.root.querySelector('[data-camera-feedback="front"]').textContent,/camera's own stream or app.*Frigate cannot stop them.*latest snapshot may remain/s);
+   assert.match(f.root.querySelector('[data-camera-feedback="front"]').textContent,/camera's own stream or app.*A per-camera pause does not stop these streams.*latest snapshot may remain/s);
   }finally{f.close();}
  });
  test(path+': without a pause, capability is shown but nothing is claimed as stopped',async()=>{
@@ -56,8 +56,8 @@ for(const path of ['ha-frigate-privacy.js','custom_components/ha_frigate_privacy
   const f=await mount({cameras:[camera],paused:{front:record},last_operations:{},schedules:[]},'pl');try{
    assert.match(f.root.querySelector('[data-channel="birdseye"]').textContent,/Nieobsługiwane/);
    assert.match(f.root.querySelector('[data-confirmed-stopped]').textContent,/Potwierdzono zatrzymanie/);
-   assert.match(f.root.querySelector('[data-live-view-blocked]').textContent,/Podgląd na żywo w HA zablokowany/);
-   assert.match(f.root.querySelector('[data-camera-feedback="front"]').textContent,/aplikacja kamery.*Frigate nie może ich zatrzymać/s);
+   assert.match(f.root.querySelector('[data-live-view-blocked]').textContent,/Podgląd zablokowany w panelu Frigate Privacy/);
+   assert.match(f.root.querySelector('[data-camera-feedback="front"]').textContent,/aplikacja kamery.*Pauza pojedynczej kamery nie zatrzymuje tych strumieni/s);
   }finally{f.close();}
  });
  test(path+': primary button and status dot follow theme variables',()=>{

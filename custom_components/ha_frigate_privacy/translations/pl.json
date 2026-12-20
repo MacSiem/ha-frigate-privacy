@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Frigate Privacy",
-        "description": "Rejestruje integrację Frigate Privacy. Harmonogramy i stan zapauzowanych kamer są zapisywane na serwerze, a wbudowana karta Lovelace ładuje się automatycznie. Pauza zatrzymuje tylko te funkcje Frigate, które potwierdzi. Restream go2rtc (RTSP/WebRTC) oraz własny strumień lub aplikacja kamery mogą nadal przesyłać obraz i dźwięk, także do już połączonych klientów; Frigate nie może ich zatrzymać."
+        "description": "Rejestruje integrację Frigate Privacy. Harmonogramy i stan zapauzowanych kamer są zapisywane na serwerze, a wbudowana karta Lovelace ładuje się automatycznie. Pauza zatrzymuje tylko te funkcje Frigate, które potwierdzi. Restream go2rtc (RTSP/WebRTC) oraz własny strumień lub aplikacja kamery mogą nadal przesyłać obraz i dźwięk, także do już połączonych klientów. Pauza pojedynczej kamery pozostawia te strumienie dostępne."
       }
     },
     "abort": {
@@ -92,7 +92,8 @@
           "audio_detection": "Detekcja dźwięku",
           "review_alerts": "Alerty przeglądu",
           "review_detections": "Detekcje przeglądu",
-          "camera": "Encja kamery HA (podgląd na żywo)"
+          "camera": "Encja kamery HA (podgląd na żywo)",
+          "live_view": "Podgląd w Frigate Privacy"
         }
       }
     }
@@ -143,7 +144,8 @@
         "audio_detection": "Detekcja dźwięku",
         "review_alerts": "Alerty przeglądu",
         "review_detections": "Detekcje przeglądu",
-        "camera": "Encja kamery HA (podgląd na żywo)"
+        "camera": "Encja kamery HA (podgląd na żywo)",
+        "live_view": "Podgląd w Frigate Privacy"
       }
     },
     "features": {
@@ -160,7 +162,8 @@
         "review_descriptions": "Opisy przeglądu (GenAI)",
         "birdseye": "Birdseye",
         "notifications": "Powiadomienia Frigate",
-        "audio_transcription": "Transkrypcja dźwięku na żywo"
+        "audio_transcription": "Transkrypcja dźwięku na żywo",
+        "live_view": "Podgląd w Frigate Privacy"
       }
     }
   },

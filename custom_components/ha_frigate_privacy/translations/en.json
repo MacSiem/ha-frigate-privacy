@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Frigate Privacy",
-        "description": "Registers the Frigate Privacy integration. Schedules and paused-camera state are stored server-side, and the bundled Lovelace card is loaded automatically. A pause stops only the Frigate functions it confirms. The go2rtc restream (RTSP/WebRTC) and the camera's own stream or app may still send video and audio, including to clients that are already connected; Frigate cannot stop them."
+        "description": "Registers the Frigate Privacy integration. Schedules and paused-camera state are stored server-side, and the bundled Lovelace card is loaded automatically. A pause stops only the Frigate functions it confirms. The go2rtc restream (RTSP/WebRTC) and the camera's own stream or app may still send video and audio, including to clients that are already connected. A per-camera pause leaves these streams available."
       }
     },
     "abort": {
@@ -92,7 +92,8 @@
           "audio_detection": "Audio detection",
           "review_alerts": "Review alerts",
           "review_detections": "Review detections",
-          "camera": "HA camera entity (live view)"
+          "camera": "HA camera entity (live view)",
+          "live_view": "Live view in Frigate Privacy"
         }
       }
     }
@@ -143,7 +144,8 @@
         "audio_detection": "Audio detection",
         "review_alerts": "Review alerts",
         "review_detections": "Review detections",
-        "camera": "HA camera entity (live view)"
+        "camera": "HA camera entity (live view)",
+        "live_view": "Live view in Frigate Privacy"
       }
     },
     "features": {
@@ -160,7 +162,8 @@
         "review_descriptions": "Review descriptions (GenAI)",
         "birdseye": "Birdseye",
         "notifications": "Frigate notifications",
-        "audio_transcription": "Live audio transcription"
+        "audio_transcription": "Live audio transcription",
+        "live_view": "Live view in Frigate Privacy"
       }
     }
   },

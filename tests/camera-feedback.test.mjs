@@ -43,7 +43,7 @@ for(const path of ['ha-frigate-privacy.js','custom_components/ha_frigate_privacy
  }
  test(path+': PL and EN disclose go2rtc before quick actions, schedules and after a real backend pause',async()=>{
   const f=await fixture();try{
-   for(const [lang,scope,warning] of [['en','Frigate processing',/go2rtc restream \(RTSP\/WebRTC\).*camera's own stream or app.*video and audio.*already connected.*Frigate cannot stop them/i],['pl','Przetwarzanie we Frigate',/go2rtc \(RTSP\/WebRTC\).*aplikacja kamery.*obraz i dźwięk.*już połączonych klientów.*Frigate nie może ich zatrzymać/i]]){
+   for(const [lang,scope,warning] of [['en','Frigate processing',/go2rtc restream \(RTSP\/WebRTC\).*camera's own stream or app.*video and audio.*already connected.*A per-camera pause does not stop these streams/i],['pl','Przetwarzanie we Frigate',/go2rtc \(RTSP\/WebRTC\).*aplikacja kamery.*obraz i dźwięk.*już połączonych klientów.*Pauza pojedynczej kamery nie zatrzymuje tych strumieni/i]]){
     f.c.hass={...f.hass,language:lang}; f.c._applyState({...schedulePauses.toggled,paused:{}});
     let root=f.c.shadowRoot;
     assert.equal(root.querySelector('[data-scope="all"]').textContent,scope);
@@ -53,7 +53,13 @@ for(const path of ['ha-frigate-privacy.js','custom_components/ha_frigate_privacy
     assert.equal(root.querySelector('[data-camera-phase]').dataset.cameraPhase,'paused');
     assert.match(root.querySelector('[data-camera-feedback="front"]').textContent,warning);
     assert.match(f.c._safeError({code:'success_pause'}),warning);
-    f.c.setActiveTab('schedule'); assert.match(f.c.shadowRoot.querySelector('[data-schedule-boundary]').textContent,warning);
+    assert.match(root.querySelector('[data-scope="camera"]').textContent,lang==='pl'?/Kamera wyłączona we Frigate/:/Frigate Camera Off/);
+    assert.match(root.querySelector('[data-scope="recordings"]').textContent,lang==='pl'?/Same nagrania/:/Recordings only/);
+    assert.match(root.querySelector('[data-scope="live_view"]').textContent,lang==='pl'?/Podgląd w Frigate Privacy/:/Live view in Frigate Privacy/);
+    f.c.setActiveTab('schedule');
+    const schedule = f.c.shadowRoot.querySelector('[data-schedule-boundary]').textContent;
+    assert.match(schedule,warning);
+    assert.match(schedule,lang==='pl'?/wszystkie wykryte kamery.*podgląd w tym panelu.*nagrywanie.*funkcji wyłączenia kamery we Frigate/:/all discovered cameras.*live view in this panel.*recording.*Frigate Camera Off/);
     f.c.setActiveTab('control');
    }
   }finally{f.close();}

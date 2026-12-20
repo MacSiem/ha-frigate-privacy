@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from homeassistant.components import frontend
 from homeassistant.core import HomeAssistant
@@ -12,8 +12,11 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.ha_frigate_privacy import async_unload_entry
 from custom_components.ha_frigate_privacy.const import (
     CARD_URL,
+    DATA_STORAGE,
     DOMAIN,
     PANEL_URL_PATH,
+    STORAGE_KEY,
+    STORAGE_VERSION,
     VERSION,
 )
 
@@ -58,6 +61,44 @@ async def test_upgrade_refreshes_versioned_resource(hass: HomeAssistant) -> None
     await resources.async_create_item({"res_type": "module", "url": f"{CARD_URL}?v=5.9.9"})
     await _setup(hass)
     assert [item["url"] for item in resources.async_items()] == [f"{CARD_URL}?v={VERSION}"]
+
+
+async def test_withdrawn_source_session_is_not_applied_and_schedules_survive(hass, hass_storage, hass_ws_client):
+    schedule = {
+        "id": "evening", "enabled": False, "days": [1],
+        "startHour": 18, "startMin": 0, "endHour": 20, "endMin": 0,
+    }
+    hass_storage[STORAGE_KEY] = {
+        "version": STORAGE_VERSION, "minor_version": 1,
+        "data": {
+            "schedules": [schedule],
+            "source_controls": {
+                "bedroom": {"mode": "power", "session": {"before": "on", "phase": "paused"}},
+            },
+        },
+    }
+    controller = "switch.retired_camera_power"
+    hass.states.async_set(controller, "off")
+    switch_action = AsyncMock()
+    for service in ("turn_on", "turn_off"):
+        hass.services.async_register("switch", service, switch_action)
+
+    entry = await _setup(hass)
+    store = hass.data[DOMAIN][DATA_STORAGE]
+    assert [item["id"] for item in await store.async_get_schedules()] == ["evening"]
+    assert "source_controls" not in await store.async_load()
+    await store.async_upsert_schedule(schedule)
+    assert "source_controls" not in hass_storage[STORAGE_KEY]["data"]
+
+    resource = list(hass.data["lovelace"].resources.async_items())[0]
+    assert resource["url"] == f"{CARD_URL}?v={VERSION}"
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/set_source_privacy", "action": "resume", "cameras": ["bedroom"]})
+    response = await client.receive_json()
+    assert not response["success"] and response["error"]["code"] == "unknown_command"
+    assert hass.states.get(controller).state == "off"
+    switch_action.assert_not_called()
+    assert await hass.config_entries.async_unload(entry.entry_id)
 
 
 async def test_taken_panel_path_survives_unload(hass: HomeAssistant) -> None:

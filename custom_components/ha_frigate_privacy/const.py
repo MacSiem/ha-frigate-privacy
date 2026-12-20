@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "ha_frigate_privacy"
-VERSION = "6.9.1"
+VERSION = "6.10.2"
 CARD_FILENAME = "ha-frigate-privacy-card.js"
 CARD_URL = f"/{DOMAIN}/{CARD_FILENAME}"
 STATIC_URL_BASE = f"/{DOMAIN}"
@@ -42,7 +42,7 @@ STORAGE_KEY = DOMAIN
 STORAGE_VERSION = 1
 
 FEATURE_SCOPES = ("recordings", "snapshots", "detect", "motion", "audio_detection", "review_alerts", "review_detections", "camera")
-STREAM_TYPES = ("all", "main", "sub", *FEATURE_SCOPES)
+STREAM_TYPES = ("all", "main", "sub", "live_view", *FEATURE_SCOPES)
 
 # Extra Frigate per-camera controls handled only in the "all" scope or when
 # requested explicitly through ``features``. Descriptions use the Frigate HA
@@ -51,7 +51,7 @@ EXTRA_CHANNELS = ("object_descriptions", "review_descriptions", "birdseye", "not
 SWITCH_CHANNELS = ("object_descriptions", "review_descriptions")
 # Frigate does not persist these runtime toggles across its own restarts.
 NON_PERSISTENT_CHANNELS = ("notifications", "audio_transcription")
-FEATURES = (*FEATURE_SCOPES, *EXTRA_CHANNELS)
+FEATURES = (*FEATURE_SCOPES, *EXTRA_CHANNELS, "live_view")
 CUSTOM_SCOPE = "custom"
 
 PRIVACY_STATES = ("active", "pausing", "paused", "partial", "resuming", "error", "overridden")

@@ -17,6 +17,7 @@ from .const import (
     DATA_STORAGE,
     DOMAIN,
     EVENT_STATE_CHANGED,
+    FEATURES,
     STREAM_TYPES,
 )
 from .control import (
@@ -204,7 +205,8 @@ async def _ws_set_schedule(
         vol.Optional("duration_minutes"): vol.All(
             vol.Coerce(int), vol.Range(min=1, max=1440)
         ),
-        vol.Optional("stream_type", default="all"): vol.In(STREAM_TYPES),
+        vol.Optional("stream_type"): vol.In(STREAM_TYPES),
+        vol.Optional("features"): vol.All([vol.In(FEATURES)], vol.Length(min=1, max=len(FEATURES))),
         vol.Optional("operation_id"): _OPERATION_ID,
     }
 )
@@ -220,13 +222,17 @@ async def _ws_pause_camera(
         return
     if _send_recovery_pending(hass, connection, msg):
         return
+    if msg.get("features") and msg.get("stream_type"):
+        connection.send_error(msg["id"], "invalid_payload", "Choose stream_type or features")
+        return
     try:
         result = await async_pause_cameras(
             hass,
             _storage(hass),
             _camera_refs(msg),
             duration_minutes=msg.get("duration_minutes"),
-            stream_type=msg["stream_type"],
+            stream_type=msg.get("stream_type", "all"),
+            features=msg.get("features"),
             source="manual",
             context=connection.context(msg),
             operation_id=msg.get("operation_id"),

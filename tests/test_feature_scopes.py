@@ -220,3 +220,42 @@ def test_uppercase_home_assistant_entry_ids_get_safe_qualified_ids():
     cameras = control.discover_frigate_cameras(hass)
     assert {c['camera_id'] for c in cameras} == {control._identity_qualifier(entry) + ':front' for entry in entries}
     assert all(len(c['camera_id']) <= 255 for c in cameras)
+
+
+def test_live_view_scope_is_durable_and_does_not_change_frigate():
+    async def run():
+        hass, storage = _Hass(), _Storage()
+        before = {key: value.state for key, value in hass.states.values.items()}
+        result = await control.async_pause_camera(hass, storage, 'front', stream_type='live_view')
+        assert result['paused'] and storage.paused['front']['stream_type'] == 'live_view'
+        assert not hass.services.calls
+        assert {key: value.state for key, value in hass.states.values.items()} == before
+        result = await control.async_resume_camera(hass, storage, 'front')
+        assert result['resumed'] and not hass.services.calls
+        assert {key: value.state for key, value in hass.states.values.items()} == before
+    asyncio.run(run())
+
+
+def test_combined_live_view_and_recording_only_restores_recording():
+    async def run():
+        hass, storage = _Hass(), _Storage()
+        result = await control.async_pause_camera(hass, storage, 'front', features=['live_view', 'recordings'])
+        assert result['paused']
+        assert storage.paused['front']['features'] == ['live_view', 'recordings']
+        assert hass.states.get('switch.front_recordings').state == 'off'
+        assert hass.states.get('switch.front_detect').state == 'on'
+        assert (await control.async_resume_camera(hass, storage, 'front'))['resumed']
+        assert hass.states.get('switch.front_recordings').state == 'on'
+    asyncio.run(run())
+
+
+def test_preview_intent_event_distinguishes_recordings_and_combined_features():
+    async def run():
+        hass, storage = _Hass(), _Storage()
+        await control.async_pause_camera(hass, storage, 'front', stream_type='recordings')
+        assert not any(data.get('preview_blocked') for _, data in hass.bus.events)
+        await control.async_resume_camera(hass, storage, 'front')
+        hass.bus.events.clear()
+        await control.async_pause_camera(hass, storage, 'front', features=['live_view', 'recordings'])
+        assert any(data.get('preview_blocked') and data.get('preview_entity_id') == 'camera.front' for _, data in hass.bus.events)
+    asyncio.run(run())

@@ -31,7 +31,7 @@ function mockHass() {
     user: { id: 'u', name: 'Demo', is_admin: true, is_owner: true },
     config: { unit_system: { temperature: 'C' }, version: '2025.6.0' },
     callApi: () => Promise.resolve({}), callService: () => Promise.resolve({}),
-    callWS: () => Promise.resolve([]), sendWS: () => Promise.resolve([]),
+    callWS: request => Promise.resolve(request?.type === 'ha_frigate_privacy/get_state' ? {cameras:[],schedules:[],paused:{},last_operations:{}} : []), sendWS: () => Promise.resolve([]),
     formatEntityState: (s) => (s && s.state != null) ? String(s.state) : '',
     formatEntityAttributeValue: () => '',
     connection: {

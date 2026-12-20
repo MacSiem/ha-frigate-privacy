@@ -1,10 +1,10 @@
-/* Frigate Privacy v6.9.1 — integration-owned Home Assistant card */
+/* Frigate Privacy v6.10.2 — integration-owned Home Assistant card */
 (function () {
   'use strict';
   // What a Frigate pause cannot stop; shown wherever a pause is offered or reported.
   const FP_LIMIT = {
-    en: "The go2rtc restream (RTSP/WebRTC) and the camera's own stream or app may still send video and audio, including to clients that are already connected; Frigate cannot stop them. The latest snapshot may remain visible.",
-    pl: 'Restream go2rtc (RTSP/WebRTC) oraz własny strumień lub aplikacja kamery mogą nadal przesyłać obraz i dźwięk, także do już połączonych klientów; Frigate nie może ich zatrzymać. Ostatni zrzut może pozostać widoczny.',
+    en: "The go2rtc restream (RTSP/WebRTC) and the camera's own stream or app may still send video and audio, including to clients that are already connected. A per-camera pause does not stop these streams. The latest snapshot may remain visible.",
+    pl: 'Restream go2rtc (RTSP/WebRTC) oraz własny strumień lub aplikacja kamery mogą nadal przesyłać obraz i dźwięk, także do już połączonych klientów. Pauza pojedynczej kamery nie zatrzymuje tych strumieni. Ostatni zrzut może pozostać widoczny.',
   };
 
 // HA_FORMAT_UI_START
@@ -1326,14 +1326,15 @@ const createPanelToolbar = () => {
       this._periodOffline = () => { this._historyBrowserOnline = false; this._clearPrivateState(); this._invalidatePeriods('offline'); this._updateUI(); };
       this._periodOnline = () => { this._historyBrowserOnline = true; this._invalidatePeriods('discarded'); this._updateUI(); };
       this._editingScheduleIdx = null; this._scheduleForm = this._emptySchedule(); this._lastHtml = ''; this._toastTimer = null;
-      this._previewCamera = null; this._previewNode = null; this._previewLoad = null; this._previewEpoch = 0; this._previewFailed = false;
+      this._alsoPausePreview = false; this._previewCamera = null; this._previewNode = null; this._previewLoad = null; this._previewEpoch = 0; this._previewFailed = false;
       this._cameraActions = Object.create(null); this._previewPending = new Set(); this._previewRecords = {};
       this._notifications=null;this._notificationWire=null;this._notificationResult=null;this._notificationEpoch=0;this._notificationTimer=null;
       this._hardStop=null;this._hardStopRequest=null;this._hardStopWire=null;
+      this._privacyEventConnection=null; this._privacyUnsubscribe=null; this._privacyEventGeneration=0; this._privacyEventSeq=0;
     }
 
     connectedCallback() {
-      this._bindPeriodConnection();
+      this._bindPeriodConnection(); this._bindPrivacyEvents();
       window.addEventListener('offline', this._periodOffline);
       window.addEventListener('online', this._periodOnline);
       // Lovelace can reconnect a saved card without assigning hass again: restore the
@@ -1480,7 +1481,7 @@ const createPanelToolbar = () => {
       this._periodContextKey = context; this._periodCallWS = hass?.callWS; this._periodContextConnection = hass?.connection;
       if (identityChanged || authorityChanged || !hass) this._clearPrivateState();
       if (this._connection !== (hass?.connection || null)) this._periodConnectionOffline = hass?.connection?.connected === false;
-      this._bindPeriodConnection();
+      this._bindPeriodConnection(); this._bindPrivacyEvents();
       if (!hass) { this._connection = null; this._userId = null; this._permissionDenied = true; this._updateUI(); return; }
       this._lang = String(hass.language || 'en').startsWith('pl') ? 'pl' : 'en';
       this._connection = hass.connection || null; this._userId = hass.user?.id || null;
@@ -1498,8 +1499,42 @@ const createPanelToolbar = () => {
         this._periodBoundConnection.removeEventListener('ready', this._periodReady);
       }
       this._periodBoundConnection = null;
+      this._unbindPrivacyEvents();
       this._clearPrivateState(); this._invalidatePeriods('discarded'); this._updateUI();
       if (this._statePollTimer) clearInterval(this._statePollTimer); this._statePollTimer = null; this._requestEpoch += 1; this._connectPromise = null; this._lastStatePollAt = 0; this._busy = false; this._integrationChecked = false; this._integrationAvailable = false; if (this._toastTimer) clearTimeout(this._toastTimer); }
+    _unbindPrivacyEvents() {
+      this._privacyEventGeneration++; this._privacyEventConnection=null;
+      if (this._privacyUnsubscribe) this._privacyUnsubscribe();
+      this._privacyUnsubscribe=null;
+    }
+    _bindPrivacyEvents() {
+      const connection=this._hass?.connection;
+      if (!this.isConnected || this._hass?.user?.is_admin !== true || !connection?.subscribeEvents) { this._unbindPrivacyEvents(); return; }
+      if (this._privacyEventConnection===connection) return;
+      this._unbindPrivacyEvents(); this._privacyEventConnection=connection;
+      const generation=this._privacyEventGeneration;
+      Promise.resolve().then(() => connection.subscribeEvents(event => {
+        if (generation!==this._privacyEventGeneration) return;
+        this._privacyEventSeq++;
+        // The entity ID uniquely identifies the target even when camera names collide.
+        // This is an intent hint, never confirmation; only get_state can clear it.
+        const data=event?.data, cam=data?.preview_blocked===true && this._cameras.find(item=>item.entity_id===data.preview_entity_id);
+        if (cam) {
+          this._previewPending.add(cam.camera_id);
+          if (this._previewCamera===cam.entity_id) this._closePreview();
+          this._updateUI();
+        }
+        const refresh=async()=>{
+          if (this._connectPromise) await this._connectPromise;
+          if (generation!==this._privacyEventGeneration || this._busy) return;
+          await this._connectIntegration();
+        };
+        void refresh();
+      }, 'ha_frigate_privacy_state_changed')).then(unsubscribe=>{
+        if (generation!==this._privacyEventGeneration) { if(typeof unsubscribe==='function') unsubscribe(); return; }
+        if(typeof unsubscribe==='function') this._privacyUnsubscribe=unsubscribe;
+      }).catch(()=>{ if(generation===this._privacyEventGeneration) this._privacyEventConnection=null; });
+    }
     _clearPrivateState() {
       this._resumeRequest=null;this._helpOpen=null;
       this._notifications=null;this._notificationResult=null;this._notificationEpoch+=1;
@@ -1521,13 +1556,13 @@ const createPanelToolbar = () => {
       return this._hass.callWS({ type: `ha_frigate_privacy/${command}`, ...payload });
     }
     async _connectIntegration() {
-      const epoch = ++this._requestEpoch; const refresh = this._integrationChecked && this._integrationAvailable; this._lastStatePollAt = Date.now(); if (!refresh) this._integrationChecked = false; this._error = '';
-      this._connectPromise = this._callIntegration('get_state').then((state) => { if (epoch !== this._requestEpoch) return; this._permissionDenied = false; this._integrationAvailable = true; this._integrationChecked = true; this._applyState(state); })
-        .catch((error) => { if (epoch !== this._requestEpoch) return; if (error?.code === 'unauthorized') { this._denyAccess(); return; } this._integrationAvailable = false; this._integrationChecked = true; this._invalidatePeriods('discarded'); this._error = this._safeError(error); })
+      const seq = this._privacyEventSeq; const epoch = ++this._requestEpoch; const refresh = this._integrationChecked && this._integrationAvailable; this._lastStatePollAt = Date.now(); if (!refresh) this._integrationChecked = false; this._error = '';
+      this._connectPromise = this._callIntegration('get_state').then((state) => { if (epoch !== this._requestEpoch) return; if (!state || !Array.isArray(state.cameras) || !Array.isArray(state.schedules) || !state.paused || typeof state.paused !== 'object' || Array.isArray(state.paused)) throw new Error('invalid_state'); this._permissionDenied = false; this._integrationAvailable = true; this._integrationChecked = true; this._applyState(state, seq===this._privacyEventSeq); })
+        .catch((error) => { if (epoch !== this._requestEpoch) return; if (error?.code === 'unauthorized') { this._denyAccess(); return; } this._integrationAvailable = false; this._integrationChecked = true; this._closePreview(); this._invalidatePeriods('discarded'); this._error = this._safeError(error); })
         .finally(() => { if (epoch === this._requestEpoch) { this._connectPromise = null; this._updateUI(); } });
       this._updateUI(); return this._connectPromise;
     }
-    _applyState(state) {
+    _applyState(state, clearPending=true) {
       const safe = state && typeof state === 'object' && !Array.isArray(state) ? state : {};
       const n=safe.notifications;
       this._notifications=n&&typeof n==='object'&&!Array.isArray(n)&&typeof n.destination==='string'&&typeof n.available==='boolean'?{destination:n.destination,label:typeof n.label==='string'?n.label:n.destination,available:n.available,events:n.events&&typeof n.events==='object'?n.events:{}}:null;
@@ -1536,7 +1571,7 @@ const createPanelToolbar = () => {
       if (producerKey !== this._periodProducerKey && (this._periodInfo || this._periodWire)) this._invalidatePeriods('discarded');
       this._periodProducerKey = producerKey;
       this._recoveryReady = safe.recovery_ready !== false; this._cameras = Array.isArray(safe.cameras) ? safe.cameras : []; this._schedules = Array.isArray(safe.schedules) ? safe.schedules : []; const records = safe.paused && typeof safe.paused === 'object' && !Array.isArray(safe.paused) ? safe.paused : {}; const terminal = safe.last_operations && typeof safe.last_operations === 'object' && !Array.isArray(safe.last_operations) ? safe.last_operations : {}; this._previewRecords = records; this._paused = Object.fromEntries(Object.entries(records).filter(([,record]) => record && record.active !== false && record.phase !== 'active')); this._lastOperations = Object.fromEntries(Object.entries(terminal).filter(([,record]) => record && record.active === false && record.phase === 'active'));
-      if (!this._mutationWire) this._previewPending.clear();
+      if (!this._mutationWire && clearPending) this._previewPending.clear();
       if (this._previewCamera && !this._previewAllowed(this._previewCamera)) this._closePreview();
       this._updateUI();
     }
@@ -1629,10 +1664,10 @@ const createPanelToolbar = () => {
     async _runMutation(command, payload = {}) {
       if (this._mutationWire || this._busy || !this._integrationAvailable || !this._recoveryReady) return false;
       if (command !== 'set_schedule' && this._hardStopBlocks()) return false;
-      const epoch = this._requestEpoch; const wire = {};
+      const epoch = this._requestEpoch; const seq = this._privacyEventSeq; const wire = {};
       const pausedIds = Object.keys(this._paused);
       const expectedIds = [...(payload.cameras?.length ? payload.cameras : command === 'resume_camera' && pausedIds.length ? pausedIds : this._cameras.map(camera => camera.camera_id))];
-      if (command === 'pause_camera' && ['all','camera'].includes(payload.stream_type)) for (const id of expectedIds) this._previewPending.add(id);
+      if (command === 'pause_camera' && (['all','camera','live_view'].includes(payload.stream_type) || (Array.isArray(payload.features) && payload.features.some(item=>['camera','live_view'].includes(item))))) for (const id of expectedIds) this._previewPending.add(id);
       if (this._previewCamera && !this._previewAllowed(this._previewCamera)) this._closePreview();
       if (['pause_camera','resume_camera','extend_privacy'].includes(command)) for (const id of expectedIds) this._cameraActions[id] = {pending:true,code:'not_checked'};
       this._mutationWire = wire; this._busy = true; this._error = ''; this._mutationOutcome = {code:'not_checked',reason:'not_checked'}; this._updateUI();
@@ -1647,7 +1682,7 @@ const createPanelToolbar = () => {
         if (['pause_camera','resume_camera','extend_privacy'].includes(command)) cameraResults = this._cameraMutationResults(command,result,nextState,expectedIds);
         if (command === 'set_schedule') outcome = verified ? 'success' : 'unconfirmed';
         else if (outcome === 'success' && !verified) outcome = 'unconfirmed';
-        if (nextState && typeof nextState === 'object' && !Array.isArray(nextState) && Array.isArray(nextState.cameras) && Array.isArray(nextState.schedules) && nextState.paused && typeof nextState.paused === 'object' && !Array.isArray(nextState.paused)) { for (const id of expectedIds) this._previewPending.delete(id); this._applyState(nextState); }
+        if (nextState && typeof nextState === 'object' && !Array.isArray(nextState) && Array.isArray(nextState.cameras) && Array.isArray(nextState.schedules) && nextState.paused && typeof nextState.paused === 'object' && !Array.isArray(nextState.paused)) { if (seq===this._privacyEventSeq) for (const id of expectedIds) this._previewPending.delete(id); this._applyState(nextState, seq===this._privacyEventSeq); }
         const successReason = command === 'extend_privacy' ? 'success_extend' : command === 'pause_camera' ? 'success_pause' : command === 'resume_camera' ? 'success_resume' : payload.action === 'delete' ? 'success_schedule_delete' : 'success_schedule_upsert';
         this._mutationOutcome = {code:outcome,reason:outcome === 'success' ? successReason : outcome === 'error' ? 'operation_failed' : outcome};
         this._error = outcome === 'success' ? '' : this._safeError({code:this._mutationOutcome.reason});
@@ -1664,6 +1699,7 @@ const createPanelToolbar = () => {
         if (this._mutationWire === wire) this._mutationWire = null;
         if (epoch === this._requestEpoch) {
           this._busy = false;
+          if (this._previewPending.size && !this._connectPromise) void this._connectIntegration();
           if (['pause_camera','resume_camera','extend_privacy'].includes(command)) for (const id of expectedIds) this._cameraActions[id] = {pending:false,code:cameraResults?.[id] || (this._mutationOutcome?.code==='error'?'error':'unconfirmed')};
         }
         this._updateUI();
@@ -1671,21 +1707,23 @@ const createPanelToolbar = () => {
     }
     _scopeLabels() {
       const pl=this._lang==='pl', t=this._t;
-      return {all:t.allScope,main:t.main,sub:t.sub,recordings:pl?'Same nagrania':'Recordings only',snapshots:t.snapshots,detect:pl?'Sama detekcja obiektów':'Object detection only',motion:pl?'Ruch':'Motion',audio_detection:t.soundDetection,review_alerts:pl?'Alerty przeglądu':'Review alerts',review_detections:pl?'Detekcje przeglądu':'Review detections',camera:pl?'Praca kamery we Frigate':'Camera operation in Frigate'};
+      return {all:t.allScope,main:t.main,sub:t.sub,live_view:pl?'Podgląd w Frigate Privacy':'Live view in Frigate Privacy',recordings:pl?'Same nagrania':'Recordings only',snapshots:t.snapshots,detect:pl?'Sama detekcja obiektów':'Object detection only',motion:pl?'Ruch':'Motion',audio_detection:t.soundDetection,review_alerts:pl?'Alerty przeglądu':'Review alerts',review_detections:pl?'Detekcje przeglądu':'Review detections',camera:pl?'Kamera wyłączona we Frigate':'Frigate Camera Off'};
     }
-    _scopeSupported(cam, scope) { return ['all','main','sub'].includes(scope) || (Array.isArray(cam?.feature_scopes) && cam.feature_scopes.includes(scope)); }
+    _scopeSupported(cam, scope) { return ['all','main','sub','live_view'].includes(scope) || (Array.isArray(cam?.feature_scopes) && cam.feature_scopes.includes(scope)); }
     _selectedScopeSupported(scope=this._pauseStreamType) {
       const ids=this._selectedCameraIds(); return ids.length>0 && (!this._selectedCameras.size || ids.length===this._selectedCameras.size) && this._visibleCameras().filter(cam=>ids.includes(cam.camera_id)).every(cam=>this._scopeSupported(cam,scope));
     }
     _selectedCameraIds() { return this._visibleCameras().filter(camera=>!this._selectedCameras.size||this._selectedCameras.has(camera.camera_id)).map(camera=>camera.camera_id); }
+    _combinedFeatures() { const scope=this._pauseStreamType; if(scope==='main') return ['recordings','snapshots']; if(['recordings','snapshots','detect','motion','audio_detection','review_alerts','review_detections'].includes(scope)) return [scope]; return null; }
+    _pausePayloadScope() { const features=this._combinedFeatures(); return this._alsoPausePreview && features && features.every(scope=>this._selectedScopeSupported(scope)) ? {features:[...features,'live_view']} : {stream_type:this._pauseStreamType}; }
     _pause() {
       const cameras=this._selectedCameraIds();if(!cameras.length||!this._selectedScopeSupported())return false;
       const minutes=Math.max(1,Math.min(1440,Number.parseInt(this._customMinutes,10)||30));this._customMinutes=minutes;haToolsPersistence.save('ha-frigate-privacy-pause-minutes',minutes);
-      return this._runMutation('pause_camera',{cameras,duration_minutes:minutes,stream_type:this._pauseStreamType,operation_id:this._newOperationId('pause')});
+      return this._runMutation('pause_camera',{cameras,duration_minutes:minutes,...this._pausePayloadScope(),operation_id:this._newOperationId('pause')});
     }
     _quickPause(id,minutes) {
       if(!this._visibleCameras().some(camera=>camera.camera_id===id&&this._scopeSupported(camera,this._pauseStreamType))||![15,30,60].includes(minutes))return false;
-      return this._runMutation('pause_camera',{cameras:[id],duration_minutes:minutes,stream_type:this._pauseStreamType,operation_id:this._newOperationId('quick-pause')});
+      return this._runMutation('pause_camera',{cameras:[id],duration_minutes:minutes,...this._pausePayloadScope(),operation_id:this._newOperationId('quick-pause')});
     }
     _quickAllStrings() {
       return this._lang==='pl'
@@ -2017,7 +2055,7 @@ const createPanelToolbar = () => {
     }
     _featureLabel(name) {
       const pl=this._lang==='pl', t=this._t;
-      const labels={recordings:t.recording,snapshots:t.snapshots,detect:t.detection,motion:pl?'Ruch':'Motion',audio_detection:t.soundDetection,review_alerts:pl?'Alerty przeglądu':'Review alerts',review_detections:pl?'Detekcje przeglądu':'Review detections',camera:pl?'Encja kamery HA':'HA camera entity',
+      const labels={live_view:pl?'Podgląd w Frigate Privacy':'Live view in Frigate Privacy',recordings:t.recording,snapshots:t.snapshots,detect:t.detection,motion:pl?'Ruch':'Motion',audio_detection:t.soundDetection,review_alerts:pl?'Alerty przeglądu':'Review alerts',review_detections:pl?'Detekcje przeglądu':'Review detections',camera:pl?'Encja kamery HA':'HA camera entity',
         object_descriptions:pl?'Opisy obiektów (GenAI)':'Object descriptions (GenAI)',review_descriptions:pl?'Opisy przeglądu (GenAI)':'Review descriptions (GenAI)',birdseye:'Birdseye',notifications:pl?'Powiadomienia Frigate':'Frigate notifications',audio_transcription:pl?'Transkrypcja dźwięku':'Audio transcription'};
       return Object.hasOwn(labels,name) ? labels[name] : (pl?'Nieznana funkcja':'Unknown function');
     }
@@ -2039,7 +2077,7 @@ const createPanelToolbar = () => {
       const unique=list=>[...new Set(list)].map(item=>this._featureLabel(item));
       const confirmed=unique(stopped), unconfirmed=unique(open.filter(item=>!stopped.includes(item)));
       const live=this._liveViewBlocked(cam);
-      return `<div class="helper confirmed-stopped" data-confirmed-stopped>${_esc(pl?'Potwierdzono zatrzymanie':'Confirmed stopped')}: ${_esc(confirmed.length?confirmed.join(', '):(pl?'brak potwierdzonych funkcji':'no function confirmed yet'))}</div>${unconfirmed.length?`<div class="helper not-confirmed" data-not-confirmed>${_esc(pl?'Nie potwierdzono':'Not confirmed')}: ${_esc(unconfirmed.join(', '))}</div>`:''}${live?`<div class="helper live-view-blocked" data-live-view-blocked>${_esc(pl?'Podgląd na żywo w HA zablokowany':'HA live view blocked')}</div>`:''}`;
+      return `<div class="helper confirmed-stopped" data-confirmed-stopped>${_esc(pl?'Potwierdzono zatrzymanie':'Confirmed stopped')}: ${_esc(confirmed.length?confirmed.join(', '):(pl?'brak potwierdzonych funkcji':'no function confirmed yet'))}</div>${unconfirmed.length?`<div class="helper not-confirmed" data-not-confirmed>${_esc(pl?'Nie potwierdzono':'Not confirmed')}: ${_esc(unconfirmed.join(', '))}</div>`:''}${live?`<div class="helper live-view-blocked" data-live-view-blocked>${_esc(pl?'Podgląd zablokowany w panelu Frigate Privacy':'Live view blocked in the Frigate Privacy panel')}</div>`:''}`;
     }
     _extraChannelBadges(cam) {
       const pl=this._lang==='pl', record=this._ownCameraRecord(this._paused, cam.camera_id), outcomes=record?.channel_outcomes||{};
@@ -2056,7 +2094,7 @@ const createPanelToolbar = () => {
     _liveViewBlocked(cam) {
       const record = cam && this._ownCameraRecord(this._previewRecords, cam.camera_id);
       const active = record && record.phase !== 'active' && (record.active !== false || ['pausing','paused','partial','resuming','error'].includes(record.phase));
-      return !!(active && (['all','camera'].includes(record.stream_type) || (Array.isArray(record.features) && record.features.includes('camera'))));
+      return !!(active && (record.extension === true || ['all','camera','live_view'].includes(record.stream_type) || (Array.isArray(record.features) && record.features.some(item=>['camera','live_view'].includes(item)))));
     }
     _streamBoundary(cam) {
       const coverage=cam?.stream_coverage;
@@ -2087,7 +2125,7 @@ const createPanelToolbar = () => {
       const values = suffixes => (cam.switches || []).filter(item=>suffixes.includes(item.suffix)).map(item=>item.state);
       const expanded = this._previewCamera === cam.entity_id;
       const validEntity = typeof cam.entity_id === 'string' && /^camera\.[a-z0-9_]+$/.test(cam.entity_id);
-      return `<div class="camera-tile"><div class="camera-card ${selected?'selected':''}" data-camera="${_esc(cam.camera_id)}" role="button" tabindex="0" aria-pressed="${selected}" aria-label="Camera: ${_esc(this._repairMojibake(cam.name))}"><ha-icon icon="mdi:cctv"></ha-icon><span class="camera-name">${_esc(this._repairMojibake(cam.name))}</span>${selected?'<ha-icon class="camera-check" icon="mdi:check-circle"></ha-icon>':''}</div><div class="channel-status">${this._channelBadge('video',this._lang==='pl'?'Encja kamery HA':'HA camera entity',[cam.camera_state],'mdi:video-outline')}${this._channelBadge('recording',t.recording,values(['_recordings']),'mdi:record-rec')}${this._channelBadge('snapshots',t.snapshots,values(['_snapshots']),'mdi:camera-outline')}${this._channelBadge('detection',t.detection,values(['_detect']),'mdi:motion-sensor')}${this._channelBadge('motion',this._lang==='pl'?'Ruch':'Motion',values(['_motion']),'mdi:motion-sensor')}${this._channelBadge('review-alerts',this._lang==='pl'?'Alerty przeglądu':'Review alerts',values(['_review_alerts']),'mdi:bell-outline')}${this._channelBadge('review-detections',this._lang==='pl'?'Detekcje przeglądu':'Review detections',values(['_review_detections']),'mdi:eye-outline')}${this._channelBadge('sound',t.soundDetection,values(['_audio_detection','_audio']),'mdi:microphone-outline')}${this._channelBadge('listening',this._lang==='pl'?'Odsłuch przez go2rtc':'Listening via go2rtc',[],'mdi:headphones')}${this._channelBadge('recording-audio',this._lang==='pl'?'Dźwięk nagrań':'Recording audio',[],'mdi:volume-high')}${this._extraChannelBadges(cam)}</div>${this._cameraFeedback(cam)}${this._ownCameraRecord(this._paused,cam.camera_id)||this._ownCameraRecord(this._lastOperations,cam.camera_id)?'':this._streamBoundary(cam)}${this._quickControls(cam)}${validEntity?`<button class="preview-btn" data-preview-camera="${_esc(cam.entity_id)}" aria-expanded="${expanded}" aria-controls="preview-${_esc(cam.camera_id)}" ${this._previewAllowed(cam.entity_id)?'':'disabled'}>${_esc(expanded?p.hide:p.preview)}</button>${expanded?`<div id="preview-${_esc(cam.camera_id)}" class="camera-preview"><div data-preview-host="${_esc(cam.entity_id)}" role="region" aria-label="${_esc(p.preview+' · '+cam.name)}"><p class="helper">${_esc(p.loading)}</p></div><p class="helper">${_esc(p.hint)}</p></div>`:''}`:''}</div>`;
+      return `<div class="camera-tile"><div class="camera-card ${selected?'selected':''}" data-camera="${_esc(cam.camera_id)}" role="button" tabindex="0" aria-pressed="${selected}" aria-label="Camera: ${_esc(this._repairMojibake(cam.name))}"><ha-icon icon="mdi:cctv"></ha-icon><span class="camera-name">${_esc(this._repairMojibake(cam.name))}</span>${selected?'<ha-icon class="camera-check" icon="mdi:check-circle"></ha-icon>':''}</div><div class="channel-status">${this._channelBadge('video',this._lang==='pl'?'Encja kamery HA':'HA camera entity',[cam.camera_state],'mdi:video-outline')}${this._channelBadge('recording',t.recording,values(['_recordings']),'mdi:record-rec')}${this._channelBadge('snapshots',t.snapshots,values(['_snapshots']),'mdi:camera-outline')}${this._channelBadge('detection',t.detection,values(['_detect']),'mdi:motion-sensor')}${this._channelBadge('motion',this._lang==='pl'?'Ruch':'Motion',values(['_motion']),'mdi:motion-sensor')}${this._channelBadge('review-alerts',this._lang==='pl'?'Alerty przeglądu':'Review alerts',values(['_review_alerts']),'mdi:bell-outline')}${this._channelBadge('review-detections',this._lang==='pl'?'Detekcje przeglądu':'Review detections',values(['_review_detections']),'mdi:eye-outline')}${this._channelBadge('sound',t.soundDetection,values(['_audio_detection','_audio']),'mdi:microphone-outline')}${this._channelBadge('listening',this._lang==='pl'?'Odsłuch przez go2rtc':'Listening via go2rtc',[],'mdi:headphones')}${this._channelBadge('recording-audio',this._lang==='pl'?'Dźwięk nagrań':'Recording audio',[],'mdi:volume-high')}${this._extraChannelBadges(cam)}</div>${this._cameraFeedback(cam)}${this._ownCameraRecord(this._paused,cam.camera_id)||this._ownCameraRecord(this._lastOperations,cam.camera_id)?'':this._streamBoundary(cam)}${this._quickControls(cam)}${validEntity?`<button class="preview-btn" data-preview-camera="${_esc(cam.entity_id)}" aria-expanded="${expanded}" aria-controls="preview-${_esc(cam.camera_id)}" ${this._previewAllowed(cam.entity_id)?'':'disabled'}>${_esc(expanded?p.hide:p.preview)}</button>`:''}</div>`;
     }
     _previewAllowed(entity) {
       const cam = this._cameras.find(camera => camera.entity_id === entity);
@@ -2098,7 +2136,8 @@ const createPanelToolbar = () => {
     _closePreview() {
       this._previewEpoch += 1; this._previewCamera = null; this._previewLoad = null;
       this._previewFailed = false;
-      this._previewNode?.remove(); this._previewNode = null;
+      if(this._previewNode?.localName==='ha-camera-stream')this._previewNode.muted=true;
+      this._previewNode?.remove(); this._previewNode = null; this.shadowRoot.querySelector('[data-preview-host]')?.remove();
     }
     _togglePreview(entity) {
       const same = this._previewCamera === entity;
@@ -2137,10 +2176,12 @@ const createPanelToolbar = () => {
       return helpers;
     }
     async _syncPreview() {
-      const entity = this._previewCamera, host = this.shadowRoot.querySelector('[data-preview-host]');
-      if (!entity || !host || !this._previewAllowed(entity)) return;
+      const entity = this._previewCamera;
+      if (!entity || !this._previewAllowed(entity)) return;
+      let host = this.shadowRoot.querySelector('[data-preview-host]');
+      if (!host) { const cam=this._cameras.find(item=>item.entity_id===entity); host=document.createElement('div'); host.dataset.previewHost=entity; host.id=`preview-${cam.camera_id}`; host.setAttribute('role','region'); host.setAttribute('aria-label',`${this._cameraStrings().preview} · ${cam.name}`); host.textContent=this._cameraStrings().loading; this.shadowRoot.append(host); }
       if (this._previewFailed) { host.textContent = this._cameraStrings().failed; return; }
-      if (this._previewNode) { if (this._previewNode.parentNode !== host) host.replaceChildren(this._previewNode); this._previewNode.hass = this._hass; return; }
+      if (this._previewNode) { if (this._previewNode.parentNode !== host) host.replaceChildren(this._previewNode); this._previewNode.hass = this._hass; if(this._previewNode.localName==='ha-camera-stream')this._previewNode.stateObj=this._hass?.states?.[entity]; return; }
       if (this._previewLoad) return;
       const epoch = this._previewEpoch, wire = {}; this._previewLoad = wire;
       const current = () => epoch === this._previewEpoch && this._previewCamera === entity && this._previewAllowed(entity) && !!this.shadowRoot.querySelector('[data-preview-host]');
@@ -2156,8 +2197,20 @@ const createPanelToolbar = () => {
         if (!current()) { node.remove(); return; }
         customElements.upgrade(node);
         if (typeof node.setConfig !== 'function') throw new Error('preview_unavailable');
-        node.hass = this._hass; this._previewNode = node;
-        this.shadowRoot.querySelector('[data-preview-host]').replaceChildren(node);
+        // Picture-entity imports ha-camera-stream in supported HA frontends. Use its
+        // public muted/stateObj properties without reaching into another shadow root.
+        const state = this._hass?.states?.[entity];
+        if (state && customElements.get('ha-camera-stream')) {
+          const stream=document.createElement('ha-camera-stream');
+          stream.muted=true; stream.controls=false; stream.hass=this._hass; stream.stateObj=state;
+          const button=document.createElement('button'); button.type='button'; button.className='preview-btn'; button.dataset.previewAudio=''; button.setAttribute('aria-pressed','false');
+          const label=()=>{button.textContent=this._lang==='pl'?(stream.muted?'Włącz dźwięk podglądu':'Wycisz dźwięk podglądu'):(stream.muted?'Enable preview sound':'Mute preview sound');button.setAttribute('aria-pressed',String(!stream.muted));};
+          button.addEventListener('click',()=>{if(!current())return;stream.muted=!stream.muted;label();}); label();
+          this._previewNode=stream; this.shadowRoot.querySelector('[data-preview-host]').replaceChildren(stream,button);
+        } else {
+          node.hass = this._hass; this._previewNode = node;
+          this.shadowRoot.querySelector('[data-preview-host]').replaceChildren(node);
+        }
       } catch (_) {
         if (current()) { this._previewFailed = true; this.shadowRoot.querySelector('[data-preview-host]').textContent = this._cameraStrings().failed; }
       } finally { if (this._previewLoad === wire) this._previewLoad = null; }
@@ -2167,12 +2220,12 @@ const createPanelToolbar = () => {
       const lists=createListUi(this._hass?.language||this._lang);const cameras=[...this._visibleCameras()].sort((a,b)=>lists.compare(a.name,b.name)||lists.compare(a.camera_id,b.camera_id)).map(cam=>this._cameraTile(cam)).join('');
       const allSelected=this._selectedCameras.size===0; const phases=Object.values(this._visibleRecords(this._paused));
       return `<div class="section"><div class="section-head"><h3>${_esc(t.cameras)}</h3><span class="helper">${this._visibleCameras().length}</span></div><div class="camera-card ${allSelected?'selected':''}" data-camera="__all__" role="button" tabindex="0" aria-pressed="${allSelected}"><ha-icon icon="mdi:camera-outline"></ha-icon><span class="camera-name">${_esc(t.all)}</span>${allSelected?'<ha-icon class="camera-check" icon="mdi:check-circle"></ha-icon>':''}</div><div class="camera-grid">${cameras||`<div class="empty">${_esc(t.noCameras)}</div>`}</div><p class="helper channel-hint">${_esc(t.soundHint)}</p></div>
-      <div class="section"><div class="section-head"><h3>${_esc(t.scope)}</h3></div><div class="seg" role="radiogroup">${Object.entries(this._scopeLabels()).map(([value,label])=>`<button class="seg-item ${this._pauseStreamType===value?'selected':''}" data-scope="${value}" role="radio" aria-checked="${this._pauseStreamType===value}" ${this._selectedScopeSupported(value)?'':'disabled'}>${_esc(label)}</button>`).join('')}</div><p class="helper">${_esc(this._lang==='pl'?'Dostępne funkcje muszą być obsługiwane przez wszystkie wybrane kamery. Zakres „Przetwarzanie we Frigate” obejmuje też obsługiwane opisy GenAI, Birdseye, powiadomienia Frigate i transkrypcję dźwięku. '+FP_LIMIT.pl+' Detekcja dźwięku nie potwierdza odsłuchu ani dźwięku nagrań.':'Individual features must be supported by every selected camera. The Frigate processing scope also covers supported GenAI descriptions, Birdseye, Frigate notifications and audio transcription. '+FP_LIMIT.en+' Sound detection does not confirm listening or recording audio.')}</p><p class="helper" data-scope-unavailable role="status" ${this._selectedScopeSupported()?'hidden':''}>${_esc(this._lang==='pl'?'Wybrany zakres jest niedostępny dla co najmniej jednej wybranej kamery. Zmień kamery lub zakres, aby włączyć pauzę.':'The selected scope is unavailable for at least one selected camera. Change the cameras or scope to enable pause.')}</p><div class="duration-row"><label class="duration-label">${this._lang==='pl'?'Czas':'Duration'}<input class="input-minutes" type="number" min="1" max="1440" value="${_esc(this._customMinutes)}" aria-label="${_esc(t.duration)}"><span>min</span></label><div class="duration-presets">${[15,30,60].map(minutes=>`<button class="btn btn-secondary" data-duration="${minutes}">${minutes} min</button>`).join('')}</div><button class="btn btn-primary" data-action="pause-custom" ${this._busy||this._mutationWire||this._hardStopBlocks()||!this._selectedScopeSupported()?'disabled':''}>${_esc(t.pause)}</button></div>${phases.length?`<button class="btn btn-danger" data-action="resume" ${this._busy||this._mutationWire||this._hardStopBlocks()?'disabled':''}>${_esc(t.resume)}</button>`:''}</div>`;
+      <div class="section"><div class="section-head"><h3>${_esc(t.scope)}</h3></div><div class="seg" role="radiogroup">${Object.entries(this._scopeLabels()).map(([value,label])=>`<button class="seg-item ${this._pauseStreamType===value?'selected':''}" data-scope="${value}" role="radio" aria-checked="${this._pauseStreamType===value}" ${this._selectedScopeSupported(value)?'':'disabled'}>${_esc(label)}</button>`).join('')}</div><label data-combine-label ${this._combinedFeatures()&&this._combinedFeatures().every(scope=>this._selectedScopeSupported(scope))?'':'hidden'}><input type="checkbox" data-combine-preview ${this._alsoPausePreview?'checked':''}> ${_esc(this._lang==='pl'?'Także wstrzymaj podgląd w Frigate Privacy':'Also pause live view in Frigate Privacy')}</label><p class="helper">${_esc(this._lang==='pl'?'Podgląd w Frigate Privacy blokuje odtwarzacz w tym panelu. „Same nagrania” wstrzymują zapis we Frigate. „Kamera wyłączona we Frigate” zatrzymuje nagrywanie, detekcję i podgląd we Frigate, jeśli kamera obsługuje tę funkcję. Zakres „Przetwarzanie we Frigate” obejmuje także obsługiwane opisy GenAI, Birdseye, powiadomienia i transkrypcję dźwięku. '+FP_LIMIT.pl+' Detekcja dźwięku nie potwierdza odsłuchu ani dźwięku nagrań.':'Live view in Frigate Privacy blocks the player in this panel. Recordings only pauses saving footage in Frigate. Frigate Camera Off stops recording, detection and live view in Frigate where the camera supports it. The Frigate processing scope also covers supported GenAI descriptions, Birdseye, notifications and audio transcription. '+FP_LIMIT.en+' Sound detection does not confirm listening or recording audio.')}</p><p class="helper" data-scope-unavailable role="status" ${this._selectedScopeSupported()?'hidden':''}>${_esc(this._lang==='pl'?'Wybrany zakres jest niedostępny dla co najmniej jednej wybranej kamery. Zmień kamery lub zakres, aby włączyć pauzę.':'The selected scope is unavailable for at least one selected camera. Change the cameras or scope to enable pause.')}</p><div class="duration-row"><label class="duration-label">${this._lang==='pl'?'Czas':'Duration'}<input class="input-minutes" type="number" min="1" max="1440" value="${_esc(this._customMinutes)}" aria-label="${_esc(t.duration)}"><span>min</span></label><div class="duration-presets">${[15,30,60].map(minutes=>`<button class="btn btn-secondary" data-duration="${minutes}">${minutes} min</button>`).join('')}</div><button class="btn btn-primary" data-action="pause-custom" ${this._busy||this._mutationWire||this._hardStopBlocks()||!this._selectedScopeSupported()?'disabled':''}>${_esc(t.pause)}</button></div>${phases.length?`<button class="btn btn-danger" data-action="resume" ${this._busy||this._mutationWire||this._hardStopBlocks()?'disabled':''}>${_esc(t.resume)}</button>`:''}</div>`;
     }
     _buildScheduleTab() {
       const filterNote=this._config.cameras?.length?`<p class="helper" data-schedule-scope>${_esc(this._lang==='pl'?'Harmonogramy obejmują wszystkie wykryte kamery, również ukryte przez filtr tej karty.':'Schedules apply to all discovered cameras, including cameras hidden by this card’s filter.')}</p>`:'';
       const t=this._t; const list=this._schedules.map((schedule,index)=>{const days=[...(schedule.days||[])].sort().map((day)=>t.days[day-1]).filter(Boolean).join(', ');const time=`${String(schedule.startHour).padStart(2,'0')}:${String(schedule.startMin).padStart(2,'0')} – ${String(schedule.endHour).padStart(2,'0')}:${String(schedule.endMin).padStart(2,'0')}`;return `<div class="schedule-item"><div><div class="schedule-title">${_esc(schedule.label||t.schedule)}</div><div class="schedule-meta">${_esc(days)} · ${_esc(time)} · ${_esc(schedule.enabled?t.enabled:t.cancel)}</div></div><div class="schedule-actions"><button class="icon-btn" ${this._busy||this._mutationWire?'disabled':''} data-schedule-toggle="${index}" data-schedule-id="${_esc(schedule.id)}" aria-label="${_esc(t.enabled)}"><ha-icon icon="mdi:${schedule.enabled?'toggle-switch':'toggle-switch-off-outline'}"></ha-icon></button><button class="icon-btn" data-schedule-edit="${index}" data-schedule-id="${_esc(schedule.id)}" aria-label="${_esc(t.edit)}"><ha-icon icon="mdi:pencil-outline"></ha-icon></button><button class="icon-btn" ${this._busy||this._mutationWire?'disabled':''} data-schedule-delete="${index}" data-schedule-id="${_esc(schedule.id)}" aria-label="${_esc(t.remove)}"><ha-icon icon="mdi:delete-outline"></ha-icon></button></div></div>`;}).join(''); const form=this._scheduleForm;
-      return `<p class="helper" data-schedule-boundary>${_esc(this._lang==='pl'?'Harmonogram wstrzymuje funkcje Frigate. '+FP_LIMIT.pl:'Schedules pause Frigate functions. '+FP_LIMIT.en)}</p><p class="helper" data-schedule-zone>${_esc(this._lang==='pl'?'Harmonogram działa w strefie Home Assistant:':'Schedule uses the Home Assistant time zone:')} ${_esc(this._hass?.config?.time_zone||'UTC')}</p>${filterNote}<div class="section"><div class="section-head"><h3>${_esc(t.schedules)}</h3><span class="helper">${this._schedules.length}</span></div><div class="schedule-list">${list||`<div class="empty">${_esc(t.noSchedules)}</div>`}</div></div><div class="section"><div class="section-head"><h3>${_esc(this._editingScheduleIdx==null?t.add:t.edit)}</h3></div><div class="form-grid"><div class="field field-wide"><label>${_esc(t.label)}</label><input class="input-label" aria-label="${_esc(t.label)}" maxlength="120" value="${_esc(form.label)}"></div><div class="field"><label>${_esc(t.start)}</label><input class="input-start" aria-label="${_esc(t.start)}" type="time" value="${_esc(`${String(form.startHour).padStart(2,'0')}:${String(form.startMin).padStart(2,'0')}`)}"></div><div class="field"><label>${_esc(t.end)}</label><input class="input-end" aria-label="${_esc(t.end)}" type="time" value="${_esc(`${String(form.endHour).padStart(2,'0')}:${String(form.endMin).padStart(2,'0')}`)}"></div><div class="field field-wide"><label>${_esc(t.schedule)}</label><div class="days">${t.days.map((label,index)=>`<button class="day-btn ${form.days.includes(index+1)?'selected':''}" data-day="${index+1}" aria-pressed="${form.days.includes(index+1)}" type="button">${_esc(label)}</button>`).join('')}</div></div></div><p class="helper" role="alert" data-schedule-error>${_esc(this._scheduleErrorText())}</p><div class="form-actions"><button class="btn btn-primary" data-action="save-schedule" ${this._busy||this._mutationWire||this._scheduleFormErrors().length?'disabled':''}>${_esc(t.save)}</button>${this._editingScheduleIdx==null?'':`<button class="btn btn-secondary" data-action="cancel-edit">${_esc(t.cancel)}</button>`}</div></div>`;
+      return `<p class="helper" data-schedule-boundary>${_esc(this._lang==='pl'?'Harmonogram obejmuje wszystkie wykryte kamery. Blokuje podgląd w tym panelu, wstrzymuje obsługiwane funkcje Frigate, w tym nagrywanie, i używa funkcji wyłączenia kamery we Frigate, jeśli jest dostępna. '+FP_LIMIT.pl:'Schedules apply to all discovered cameras. They block live view in this panel, pause supported Frigate functions including recording, and use Frigate Camera Off where available. '+FP_LIMIT.en)}</p><p class="helper" data-schedule-zone>${_esc(this._lang==='pl'?'Harmonogram działa w strefie Home Assistant:':'Schedule uses the Home Assistant time zone:')} ${_esc(this._hass?.config?.time_zone||'UTC')}</p>${filterNote}<div class="section"><div class="section-head"><h3>${_esc(t.schedules)}</h3><span class="helper">${this._schedules.length}</span></div><div class="schedule-list">${list||`<div class="empty">${_esc(t.noSchedules)}</div>`}</div></div><div class="section"><div class="section-head"><h3>${_esc(this._editingScheduleIdx==null?t.add:t.edit)}</h3></div><div class="form-grid"><div class="field field-wide"><label>${_esc(t.label)}</label><input class="input-label" aria-label="${_esc(t.label)}" maxlength="120" value="${_esc(form.label)}"></div><div class="field"><label>${_esc(t.start)}</label><input class="input-start" aria-label="${_esc(t.start)}" type="time" value="${_esc(`${String(form.startHour).padStart(2,'0')}:${String(form.startMin).padStart(2,'0')}`)}"></div><div class="field"><label>${_esc(t.end)}</label><input class="input-end" aria-label="${_esc(t.end)}" type="time" value="${_esc(`${String(form.endHour).padStart(2,'0')}:${String(form.endMin).padStart(2,'0')}`)}"></div><div class="field field-wide"><label>${_esc(t.schedule)}</label><div class="days">${t.days.map((label,index)=>`<button class="day-btn ${form.days.includes(index+1)?'selected':''}" data-day="${index+1}" aria-pressed="${form.days.includes(index+1)}" type="button">${_esc(label)}</button>`).join('')}</div></div></div><p class="helper" role="alert" data-schedule-error>${_esc(this._scheduleErrorText())}</p><div class="form-actions"><button class="btn btn-primary" data-action="save-schedule" ${this._busy||this._mutationWire||this._scheduleFormErrors().length?'disabled':''}>${_esc(t.save)}</button>${this._editingScheduleIdx==null?'':`<button class="btn btn-secondary" data-action="cancel-edit">${_esc(t.cancel)}</button>`}</div></div>`;
     }
     _buildStateTab() { const t=this._t; const render=(records,terminal=false)=>Object.entries(this._visibleRecords(records)).map(([cameraId,state])=>{const outcomes=state.target_outcomes&&typeof state.target_outcomes==='object'?Object.entries(state.target_outcomes):[];const resumeOutcomes=state.resume_target_outcomes&&typeof state.resume_target_outcomes==='object'?Object.entries(state.resume_target_outcomes):[];const actual=state.last_verified_actual_state&&typeof state.last_verified_actual_state==='object'?Object.entries(state.last_verified_actual_state):[];const evidence=[...outcomes.map(([target,value])=>`${target}: ${value}`),...resumeOutcomes.map(([target,value])=>`${target}: ${value}`),...actual.map(([target,value])=>`${target}: actual=${value??'missing'}`)];const retry=!terminal&&(['error','partial'].includes(state.phase)||state.resume_blocked);return `<div class="state-row"><div><div class="state-name">${_esc(state.name||cameraId)}</div><div class="state-meta">${_esc(t.source)}: ${_esc(state.source||'unknown')} · ${_esc(t.deadline)}: ${_esc(this._formatCameraTime(state.ends_at))}<br>${_esc(t.operation)}: ${_esc(state.resume_operation_id||state.operation_id||'—')}<br>${_esc(t.observed)}: ${_esc(this._formatCameraTime(state.observed_at))} · ${_esc(t.attempts)}: ${_esc(state.resume_attempt_count||0)}${state.reason?`<br>${_esc(t.reason)}: ${_esc(state.reason)}`:''}</div></div>${this._streamBoundary(this._cameras.find(cam=>cam.camera_id===cameraId))}<span class="phase ${_esc(state.phase||'paused')}">${_esc(this._periodText(state.phase||'paused'))}</span>${evidence.length?`<details class="evidence"><summary>${_esc(t.evidence)}</summary><div class="evidence-list">${evidence.map((item)=>`<div>${_esc(item)}</div>`).join('')}</div></details>`:''}${retry?`<div class="state-actions"><button class="btn btn-secondary" data-retry-camera="${_esc(cameraId)}" ${this._busy||this._mutationWire||this._hardStopBlocks()?'disabled':''}>${_esc(t.retryResume)}</button></div>`:''}</div>`;}).join('');const activeRows=render(this._paused);const terminalRows=render(this._lastOperations,true);return `<div class="section"><div class="section-head"><h3>${_esc(t.currentState)}</h3></div><div class="state-grid">${activeRows||`<div class="empty">${_esc(t.noActive)}</div>`}</div></div><div class="section"><div class="section-head"><h3>${_esc(t.lastVerified)}</h3></div><div class="state-grid">${terminalRows||`<div class="empty">${_esc(t.noHistory)}</div>`}</div></div>`; }
     _periodAuthority() {
@@ -2507,6 +2560,7 @@ const createPanelToolbar = () => {
         button.classList.toggle('selected', selected); button.setAttribute('aria-checked', String(selected)); button.disabled=!this._selectedScopeSupported(button.dataset.scope);
       }
       for (const button of root.querySelectorAll('[data-quick-camera]')) { const cam=this._visibleCameras().find(c=>c.camera_id===button.dataset.quickCamera); button.disabled=!!(this._busy||this._mutationWire||!this._recoveryReady||this._hardStopBlocks()||!this._scopeSupported(cam,this._pauseStreamType)); }
+      const combine=root.querySelector('[data-combine-label]'); if(combine)combine.hidden=!(this._combinedFeatures()&&this._combinedFeatures().every(scope=>this._selectedScopeSupported(scope)));
       const available=this._selectedScopeSupported(); const warning=root.querySelector('[data-scope-unavailable]'); if(warning)warning.hidden=available;
       const pause=root.querySelector('[data-action="pause-custom"]'); if(pause)pause.disabled=!!(this._busy||this._mutationWire||this._hardStopBlocks()||!available);
       const input = root.querySelector('.input-minutes'); if (input) input.value = String(this._customMinutes);
@@ -2516,7 +2570,7 @@ const createPanelToolbar = () => {
       try { return this._updateCardUI(); } finally { this._syncPanelToolbar(); }
     }
     _updateCardUI() {
-      if (this._isSmall()) { this._renderSmall(); return; }
+      if (this._isSmall()) { if(this._previewCamera)this._closePreview(); this._renderSmall(); return; }
       if (this._renderedMode === 'small') { this._unbindSmall?.(); this._unbindSmall = null; this._lastSmallHtml = null; this._lastHtml = ''; }
       this._renderedMode = 'full';
       if (this._previewCamera && !this._previewAllowed(this._previewCamera)) this._closePreview();
@@ -2529,8 +2583,8 @@ const createPanelToolbar = () => {
         selection:['INPUT','TEXTAREA'].includes(active.tagName) ? {value:active.tagName === 'INPUT' ? active.value : null,start:active.selectionStart,end:active.selectionEnd,direction:active.selectionDirection} : null,
       } : null;
       this._pendingControlFocus = null;
-      this._lastHtml = html; this.shadowRoot.innerHTML = html; this._attachEvents(); this._syncNavigation(); this._tickCountdowns(); this._syncPreview(); this._showResumeDialog(); this._showHardStopDialog();
-      if (!snapshot) return;
+      this._lastHtml = html; let surface=this.shadowRoot.querySelector('[data-fp-surface]'); if(!surface){this.shadowRoot.innerHTML='<div data-fp-surface></div>';surface=this.shadowRoot.querySelector('[data-fp-surface]');} surface.innerHTML = html; this._attachEvents(); this._syncNavigation(); this._tickCountdowns(); this._syncPreview(); this._showResumeDialog(); this._showHardStopDialog();
+      if (!snapshot || (active && this.shadowRoot.querySelector('[data-preview-host]')?.contains(active))) return;
       const next = [...this.shadowRoot.querySelectorAll('button,input,select,textarea,[tabindex]')].find(element => element.tagName === snapshot.tag && (snapshot.id ? element.id === snapshot.id : snapshot.keys.length ? snapshot.keys.every(([name,value]) => element.getAttribute(name) === value) : element.className === snapshot.classes));
       const restored = this._focusControl(next);
       if (restored) {
@@ -2604,6 +2658,7 @@ const createPanelToolbar = () => {
       root.querySelectorAll('[data-camera]').forEach((card)=>{const toggle=()=>{const id=card.dataset.camera;if(id==='__all__')this._selectedCameras.clear();else if(this._selectedCameras.has(id))this._selectedCameras.delete(id);else this._selectedCameras.add(id);this._syncControlDraft();};card.addEventListener('click',toggle);card.addEventListener('keydown',(event)=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();toggle();}});});
       root.querySelectorAll('[data-preview-camera]').forEach(button=>button.addEventListener('click',()=>this._togglePreview(button.dataset.previewCamera)));
       root.querySelectorAll('[data-scope]').forEach((button)=>button.addEventListener('click',()=>{this._pauseStreamType=button.dataset.scope;haToolsPersistence.save('ha-frigate-privacy-pause-stream-type',this._pauseStreamType);this._syncControlDraft();}));
+      root.querySelector('[data-combine-preview]')?.addEventListener('change',event=>{this._alsoPausePreview=event.target.checked;});
       root.querySelector('.input-minutes')?.addEventListener('change',(event)=>{this._customMinutes=Math.max(1,Math.min(1440,Number.parseInt(event.target.value,10)||30));this._syncControlDraft();});
       root.querySelector('[data-action="pause-custom"]')?.addEventListener('click',()=>this._pause());root.querySelector('[data-action="resume"]')?.addEventListener('click',()=>this._resume());
       root.querySelectorAll('[data-retry-camera]').forEach((button)=>button.addEventListener('click',()=>this._retryResume(button.dataset.retryCamera)));

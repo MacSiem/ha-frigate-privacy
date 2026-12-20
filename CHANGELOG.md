@@ -1,5 +1,13 @@
 # Changelog
 
+## 6.10.2 (2026-12-20)
+
+- Add a persistent, independent **Live view in Frigate Privacy** scope (`live_view`). It closes and blocks this tool's own panel player, leaves recording and detection unchanged, can be combined with other scopes ("Also pause live view") and survives restarts. The preview does not reload when controls change.
+- Add optional sound in the panel's native camera preview.
+- Clarify the texts: "Camera off in Frigate", "Live view blocked in the Frigate Privacy panel", and that pausing a single camera does not stop the go2rtc restream.
+- Remove unused `source_controls` data from the Home Assistant Store on load, without acting on it.
+- What a pause does NOT block: the go2rtc restream (RTSP/WebRTC) still delivers video and audio to new and connected clients; camera entities used directly in Home Assistant; the Frigate panel and its own Live view. Only stopping the whole Frigate add-on stops go2rtc.
+
 ## 6.9.1 (2026-12-07)
 
 - Tapping a button, tile or compact card opens the full card in a window and never enlarges the card in place. The window shows the card's name once, in its own header; the full card inside leaves out its title block and keeps the status. Focus stays in the window until it is closed, the page behind it cannot be used meanwhile, and focus returns to the card afterwards.

@@ -32,3 +32,22 @@ def test_extend_ws_checks_authority_recovery_and_returns_durable_state(ws):
         assert response['results'][0]['extended'] is True
         assert response['state']['paused']['front']['ends_at'] == response['results'][0]['ends_at']
     asyncio.run(scenario())
+
+
+def test_pause_ws_passes_combined_features_and_rejects_mixed_scope(ws):
+    async def scenario():
+        calls = []
+        async def pause(*args, **kwargs):
+            calls.append(kwargs)
+            return {'ok': True}
+        ws.async_pause_cameras = pause
+        async def get_state(): return {}
+        ws.project_camera_records = lambda _hass, state: state
+        hass = types.SimpleNamespace(data={'ha_frigate_privacy': {'storage': types.SimpleNamespace(async_get_state=get_state), 'recovery_ready': True}})
+        conn = Connection(); conn.context = lambda msg: None
+        msg = {'id': 1, 'cameras': ['front'], 'features': ['recordings', 'live_view']}
+        await ws._ws_pause_camera(hass, conn, msg)
+        assert calls[-1]['features'] == ['recordings', 'live_view']
+        await ws._ws_pause_camera(hass, conn, {**msg, 'stream_type': 'all'})
+        assert conn.errors[-1][1] == 'invalid_payload' and len(calls) == 1
+    asyncio.run(scenario())
