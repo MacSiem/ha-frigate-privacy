@@ -221,7 +221,9 @@ class FrigatePrivacyScheduler:
         if reenforce is None:
             return
         try:
-            await reenforce(camera_id, reason)
+            # The scheduler retries with its own backoff, also when an earlier
+            # failed attempt left the pause interrupted (6.11.0 QA, D6).
+            await reenforce(camera_id, reason, allow_interrupted=True)
         except Exception as err:  # noqa: BLE001 - the pause stays active
             _LOGGER.warning(
                 "Could not re-enforce a Frigate Privacy pause (%s)",
@@ -585,10 +587,9 @@ class FrigatePrivacyScheduler:
                 continue
             # A Frigate restart or profile switch re-enables targets by itself;
             # the restart guard re-applies the pause instead of ending it.
-            if state.get("interruption") or state.get("interrupted_from") or (
-                bridge is not None and bridge.recently_disturbed(state.get("frigate_prefix"))
-            ):
+            if bridge is not None and bridge.recently_disturbed(state.get("frigate_prefix")):
                 continue
+            interrupted = bool(state.get("interruption") or state.get("interrupted_from"))
             decision, targets_available = self._override_decision(state, bridge)
             if decision is None:
                 continue
@@ -597,10 +598,14 @@ class FrigatePrivacyScheduler:
                 # Every target reads back off in this run: from now on an
                 # "on" target is a change someone made.
                 if targets_available:
+                    if interrupted:
+                        # Read back once more through the guard, which returns
+                        # an interrupted pause to its earlier phase.
+                        await self._async_reenforce(camera_id, "ha_restarted")
                     self._confirmed[camera_id] = key
                     self._clear_reapply(camera_id)
                 continue
-            if self._confirmed.get(camera_id) != key:
+            if interrupted or self._confirmed.get(camera_id) != key:
                 # Not yet read back off since this Home Assistant start (or
                 # since this pause began): Frigate defaults, a pending MQTT
                 # connection or a lost command, never proof of a user action.

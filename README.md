@@ -875,8 +875,8 @@ report their defaults (everything on) until Frigate's MQTT state arrives. A paus
 counts as overridden only after Home Assistant has read all of its targets back off
 in the current run; until then the integration keeps privacy on and turns the targets
 off again through Home Assistant's switch and camera services, with growing intervals
-(15 seconds up to 5 minutes). The card shows "Restoring privacy after the Home
-Assistant restart" meanwhile.
+(15 seconds up to 5 minutes) until they read back off, also after an attempt that
+failed. The card shows "Restoring privacy after the Home Assistant restart" meanwhile.
 
 **Can guests (non-admin users) view or control the card?**
 No. The card explains the permission boundary without requesting camera topology or

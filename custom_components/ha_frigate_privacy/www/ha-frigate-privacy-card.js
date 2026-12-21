@@ -2151,6 +2151,11 @@ const createPanelToolbar = () => {
       const unique=list=>[...new Set(list)].map(item=>this._featureLabel(item));
       const confirmed=unique(stopped), unconfirmed=unique(open.filter(item=>!stopped.includes(item)));
       const live=this._liveViewBlocked(cam);
+      if ((this._reapplying||[]).includes(cam.camera_id)) {
+        // Outcomes stored before the restart are not a readback of this run (6.11.0 QA, D6b).
+        const all=unique([...stopped,...open]);
+        return `<div class="helper not-confirmed" data-not-confirmed data-reapply-unconfirmed>${_esc(pl?'Nie potwierdzono po restarcie Home Assistant':'Not confirmed since the Home Assistant restart')}: ${_esc(all.length?all.join(', '):(pl?'żadna funkcja':'no function'))}</div>${live?`<div class="helper live-view-blocked" data-live-view-blocked>${_esc(pl?'Podgląd zablokowany w panelu Frigate Privacy':'Live view blocked in the Frigate Privacy panel')}</div>`:''}`;
+      }
       return `<div class="helper confirmed-stopped" data-confirmed-stopped>${_esc(pl?'Potwierdzono zatrzymanie':'Confirmed stopped')}: ${_esc(confirmed.length?confirmed.join(', '):(pl?'brak potwierdzonych funkcji':'no function confirmed yet'))}</div>${unconfirmed.length?`<div class="helper not-confirmed" data-not-confirmed>${_esc(pl?'Nie potwierdzono':'Not confirmed')}: ${_esc(unconfirmed.join(', '))}</div>`:''}${live?`<div class="helper live-view-blocked" data-live-view-blocked>${_esc(pl?'Podgląd zablokowany w panelu Frigate Privacy':'Live view blocked in the Frigate Privacy panel')}</div>`:''}`;
     }
     _extraChannelBadges(cam) {

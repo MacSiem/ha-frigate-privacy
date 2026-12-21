@@ -199,6 +199,22 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
     try { assert.equal(f.r.querySelector('[data-reapplying]'), null, 'no note once the targets read back off'); } finally { f.close(); }
   });
 
+  test(sourcePath + ': outcomes stored before a restart are not shown as confirmed while re-applying (QA D6b)', async () => {
+    const record = {camera_id:'front', phase:'partial', active:true, stream_type:'all', source:'manual',
+      target_outcomes:{'switch.front_recordings':'paused', 'switch.front_snapshots':'paused'}, channel_outcomes:{birdseye:'paused'}};
+    for (const language of ['pl', 'en']) {
+      const f = await fixture({admin:true, language, state:adminState({paused:{front:record}, reapplying:['front']})});
+      try {
+        assert.equal(f.r.querySelector('[data-confirmed-stopped]'), null, language);
+        const note = f.r.querySelector('[data-reapply-unconfirmed]');
+        assert.ok(note, language);
+        assert.match(note.textContent, language === 'pl' ? /Nie potwierdzono po restarcie Home Assistant/ : /Not confirmed since the Home Assistant restart/);
+      } finally { f.close(); }
+    }
+    const f = await fixture({admin:true, state:adminState({paused:{front:{...record, phase:'paused'}}})});
+    try { assert.ok(f.r.querySelector('[data-confirmed-stopped]'), 'confirmed again after the re-apply'); } finally { f.close(); }
+  });
+
   test(sourcePath + ': paused camera shows restream status, open sessions and who turned privacy on', async () => {
     const record = {camera_id:'front', phase:'paused', active:true, stream_type:'all', source:'manual', request_user_id:'u1',
       restream:{status:'detached', reason:null, cut:1, uncovered:0, open_sessions:2, verified_at:'2026-12-20T10:00:00+00:00', reapplied:0}};

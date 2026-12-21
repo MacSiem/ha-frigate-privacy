@@ -353,14 +353,18 @@ def test_scheduler_does_not_end_pause_during_frigate_interruption():
             await module.FrigatePrivacyScheduler(hass, storage)._async_handle_manual_overrides()
             interrupted = dict(storage.paused["front"])
             storage.paused["front"].pop("interruption")
-            await module.FrigatePrivacyScheduler(hass, storage)._async_handle_manual_overrides()
+            # A run that already read the pause back off (6.11.0 QA, O1).
+            scheduler = module.FrigatePrivacyScheduler(hass, storage)
+            scheduler._confirmed["front"] = storage.paused["front"].get("started_at")
+            await scheduler._async_handle_manual_overrides()
         finally:
             module.decide_manual_override = previous
         return hass, interrupted, storage.paused["front"], decisions
 
     hass, interrupted, after, decisions = asyncio.run(scenario())
     assert not interrupted.get("overridden") and interrupted["phase"] == "partial"
-    assert len(decisions) == 1
+    # The interrupted pause is evaluated only to be re-applied, never overridden.
+    assert len(decisions) == 2
     assert after["overridden"] is True
     overridden = [data for event_type, data in hass.bus.events if event_type == const.EVENT_OVERRIDDEN]
     assert overridden and overridden[0]["camera_id"] == "front" and overridden[0]["phase"] == "overridden"

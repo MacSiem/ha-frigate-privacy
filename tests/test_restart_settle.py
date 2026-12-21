@@ -47,7 +47,7 @@ class _Guard:
     def __init__(self):
         self.calls = []
 
-    async def async_reenforce(self, camera_id, reason):
+    async def async_reenforce(self, camera_id, reason, **_kwargs):
         self.calls.append((camera_id, reason))
         return "paused"
 
@@ -359,6 +359,111 @@ def test_guard_reenforce_waits_for_an_unavailable_camera_without_touching_the_re
     assert [call for call in hass.services.calls if call[0] == "camera"] == []
 
 
+def test_guard_reenforce_continues_an_interrupted_pause_only_when_the_scheduler_asks():
+    """QA D6: after one failed re-apply the pause is partial/interrupted; the scheduler's retries must still act."""
+    async def scenario():
+        hass, storage, broker, bridge = resil._setup()
+        guard = resil.resilience.FrigateRestartGuard(hass, storage, bridge)
+        await bridge.async_ensure(resil.PREFIX)
+        await resil.control.async_pause_camera(hass, storage, "front")
+        # What the first failed re-apply left behind after the restart.
+        storage.paused["front"].update(phase="partial", interrupted_from="paused",
+                                       reason="ha_restarted", reason_before_interruption=None)
+        hass.states.values["camera.front"].state = "streaming"
+        hass.services.calls.clear()
+        refused = await guard.async_reenforce("front", "ha_restarted")
+        untouched = [call for call in hass.services.calls if call[0] == "camera"]
+        result = await guard.async_reenforce("front", "ha_restarted", allow_interrupted=True)
+        await guard.async_stop()
+        return hass, storage, refused, untouched, result
+
+    hass, storage, refused, untouched, result = asyncio.run(scenario())
+    record = storage.paused["front"]
+    assert refused is None and untouched == [], "the guard's own path still leaves interrupted pauses to its retries"
+    assert result == "paused"
+    assert ("camera", "turn_off", "camera.front") in hass.services.calls
+    assert record["phase"] == "paused" and record["active"] is True
+    assert record.get("interrupted_from") is None and record.get("reason") is None
+    assert record["last_interruption"]["confirmed"] is True
+    assert resil._events(hass, "paused"), "the pause is announced as enforced again"
+
+
+class _LateFrigateGuard(_Guard):
+    """Like the real guard: a failed re-apply leaves the pause interrupted, and an
+    interrupted pause is only re-applied when the caller allows it. Frigate obeys
+    turn_off only after ``obey_after`` seconds."""
+
+    def __init__(self, hass_ref, storage, clock, obey_after):
+        super().__init__()
+        self.hass_ref, self.storage, self.clock, self.obey_after = hass_ref, storage, clock, obey_after
+        self.start = clock["now"]
+
+    async def async_reenforce(self, camera_id, reason, allow_interrupted=False):
+        record = self.storage.paused[camera_id]
+        if record.get("interrupted_from") and not allow_interrupted:
+            return None
+        self.calls.append((camera_id, reason))
+        if (self.clock["now"] - self.start).total_seconds() >= self.obey_after:
+            self.hass_ref[0].states.values["switch.front_review_alerts"].state = "off"
+            self.hass_ref[0].states.values["camera.front"] = _Camera("idle", features=0)
+            record.update(phase=record.get("interrupted_from") or record["phase"], interrupted_from=None)
+            return "paused"
+        record.update(phase="partial", interrupted_from=record.get("interrupted_from") or "paused")
+        return "partial"
+
+
+def test_reapply_retries_with_backoff_after_a_failed_attempt_until_frigate_obeys():
+    """QA D6: Frigate executes turn_off only after 90 s and after 6 min; retries never stop."""
+    for obey_after in (90, 360):
+        scheduled = []
+        previous = _patch_scheduler(scheduled)
+        clock = {"now": datetime.now(timezone.utc)}
+        real_datetime = scheduler_module.datetime
+
+        class _Clock(real_datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return clock["now"] if tz else clock["now"].astimezone()
+
+        scheduler_module.datetime = _Clock
+        try:
+            async def scenario():
+                start = clock["now"]
+                storage = sched._Storage({"front": _record(start)})
+                ref = [None]
+                guard = _LateFrigateGuard(ref, storage, clock, obey_after)
+                hass = _hass({
+                    "camera.front": _Camera("streaming", features=2),
+                    "switch.front_review_alerts": sched._State("on"),
+                }, guard)
+                ref[0] = hass
+                scheduler = scheduler_module.FrigatePrivacyScheduler(hass, storage)
+                scheduler._handle_started(None)
+                for task in list(scheduler._owned_tasks):
+                    task.cancel()
+                confirmed_at = None
+                for step in range(1, 61):
+                    clock["now"] = start + timedelta(seconds=10 * step)
+                    await scheduler._async_handle_manual_overrides()
+                    record = storage.paused["front"]
+                    assert record["active"] is True and not record.get("overridden"), (obey_after, step)
+                    if confirmed_at is None and not scheduler.reapplying():
+                        confirmed_at = step * 10
+                phase = storage.paused["front"]["phase"]
+                hass.states.values["switch.front_review_alerts"].state = "on"
+                await scheduler._async_handle_manual_overrides()
+                await scheduler.async_stop()
+                return storage, guard, confirmed_at, phase
+
+            storage, guard, confirmed_at, phase = asyncio.run(scenario())
+        finally:
+            scheduler_module.datetime = real_datetime
+            _restore(previous)
+        assert confirmed_at is not None and confirmed_at <= obey_after + 310, (obey_after, confirmed_at, guard.calls)
+        assert phase == "paused"
+        assert storage.paused["front"]["overridden"] is True, "a re-enable after the confirmed re-apply is an override"
+
+
 class _SwitchingGuard(_Guard):
     """Turns the pause's targets off, like a confirmed re-apply."""
 
@@ -367,7 +472,7 @@ class _SwitchingGuard(_Guard):
         self.hass_ref = hass_ref
         self.effective = True
 
-    async def async_reenforce(self, camera_id, reason):
+    async def async_reenforce(self, camera_id, reason, **_kwargs):
         self.calls.append((camera_id, reason))
         if self.effective:
             self.hass_ref[0].states.values["switch.front_review_alerts"].state = "off"
@@ -427,7 +532,7 @@ def test_ha_restart_defaults_never_end_a_pause_before_a_confirmed_reapply():
 class _PendingGuard(_Guard):
     """Frigate without MQTT: every re-apply stays pending, targets stay on."""
 
-    async def async_reenforce(self, camera_id, reason):
+    async def async_reenforce(self, camera_id, reason, **_kwargs):
         self.calls.append((camera_id, reason))
         return "pending"
 
