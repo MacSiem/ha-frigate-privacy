@@ -1,13 +1,23 @@
 # Changelog
 
-## 6.11.0 (2026-12-20)
+## 6.11.0 (2026-12-21)
 
 - **go2rtc restream cut.** With Frigate processing (`all`) or Frigate Camera Off (`camera`) on Frigate 0.17 or newer, the camera's go2rtc restream is removed through Frigate's API and restored on resume, so new RTSP/WebRTC viewers cannot connect. The result is read back from go2rtc. If Frigate is unreachable, the pause is reported as partial and the cut is applied as soon as Frigate answers.
-- After a Frigate or go2rtc restart the stream is removed again when Frigate reports online and by a check every 30 seconds. A cut left behind by privacy that ended outside a resume is restored by the same check. A failed restore keeps the camera private.
+- While privacy is on, after a Frigate or go2rtc restart the stream is removed again when Frigate reports online and by a check every 30 seconds. A cut left behind by privacy that ended outside a resume is restored by the same check. A failed restore keeps the camera private.
 - What is still NOT blocked: clients already connected before the pause, a stream whose source is the camera itself, the camera's own app, up to about 30 seconds after a Frigate restart, and Frigate older than 0.17 (the card says so).
 - Camera passwords never reach a log by default. Restoring a stream needs its source in the request's query string, which Frigate's nginx logs. Frigate Privacy therefore uses go2rtc's own API (port 1984 on the add-on network, not behind nginx) when it answers. A source with a `{FRIGATE_*}` variable (Docker installs) goes through Frigate as the placeholder. When neither route avoids the log, the restream is kept and the card says why. An administrator can explicitly allow the cut anyway (option "Also cut restreams of cameras whose password is written in the Frigate config", off by default). Camera Off alone never stops go2rtc; the card and README say what still works without the cut.
 - **Household members.** A new administrator option (card Actions tab or integration options, off by default) lets non-admin users turn camera privacy on and off from the card or with `pause_camera` / `resume_camera`. The scope is always full; they cannot end a schedule window or change settings. The logbook and the card show who turned privacy on.
 - **Schedules per camera or group.** A schedule can cover chosen cameras or Frigate camera groups; with nothing chosen it covers all cameras, as before. Overlapping windows are combined per camera.
+
+Fixes from candidate QA (21.12):
+
+- The 30-second restream check now really runs. It was started from a time callback that Home Assistant ran outside its event loop, so it failed every 30 seconds ("no current event loop") and a restream that came back after a Frigate or go2rtc restart during a pause stayed open. It now runs in the event loop, cuts a returned stream again and logs nothing at ERROR.
+- Resuming while go2rtc's own API does not answer and the camera password is written in the Frigate config now ends privacy as designed: the camera and its Frigate switches are on again, and the restream stays cut with the status "restore failed (go2rtc unreachable)" instead of being reported as removed and the camera being held in an error. The check restores it through go2rtc only (never through Frigate's logged API) once go2rtc answers, marks it restored when a Frigate restart has recreated it, and never removes it again. The card and panel explain what happened; the `resumed` event has `reason: restream_not_restored`.
+- After a Home Assistant restart, Frigate entities that briefly report their defaults (everything on) can no longer end a pause as a "manual override". Every pause that existed before the start is first re-applied and read back; only a change after that confirmed re-apply counts as an override.
+- A household member's card updates as soon as privacy changes elsewhere (another device, an administrator or an automation) instead of after up to 30 seconds.
+- Schedule form: camera and group buttons have their own width and keep whole names on 360–1280 px (long names end with an ellipsis and show in full on hover).
+- The panel preview is not mounted for a camera that is off or unavailable, which avoids a request to `/undefined` (HTTP 404) from Home Assistant's player without a thumbnail.
+- Texts about restarts say that the restream is removed again within about 30 seconds only while privacy is on; when a resume could not restore it, the card explains that case separately.
 
 ## 6.10.2 (2026-12-20)
 

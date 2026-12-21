@@ -127,6 +127,64 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
     } finally { f.close(); }
   });
 
+  test(sourcePath + ': household view refreshes at once when a privacy sensor changes elsewhere (QA O2)', async () => {
+    let household = view([{camera_id:'bedroom', name:'Bedroom', private:true, phase:'paused', ends_at:null, schedule:false}]);
+    const f = await fixture({reply:async (message, action) => action === 'household_state' ? household : undefined});
+    try {
+      assert.ok(f.r.querySelector('[data-household-resume="bedroom"]'));
+      const entities = {'sensor.bedroom_privacy_state':{entity_id:'sensor.bedroom_privacy_state', platform:'ha_frigate_privacy', translation_key:'privacy_state'}};
+      const base = f.card._hass;
+      f.card.hass = {...base, entities, states:{'sensor.bedroom_privacy_state':{state:'paused'}}};
+      await settle();
+      const before = f.calls.filter(m => m.type.endsWith('/household_state')).length;
+      // Resumed from another device: the integration's own sensor changes, no event reaches a household member.
+      household = view([{camera_id:'bedroom', name:'Bedroom', private:false, phase:'active', ends_at:null, schedule:false}]);
+      f.card.hass = {...base, entities, states:{'sensor.bedroom_privacy_state':{state:'active'}}};
+      await settle();
+      assert.equal(f.calls.filter(m => m.type.endsWith('/household_state')).length, before + 1);
+      assert.ok(f.r.querySelector('[data-household-pause="bedroom"]'), 'the card shows the camera as visible again');
+      assert.match(f.r.querySelector('[data-household-camera="bedroom"]').textContent, /Visible/);
+      // An unrelated hass update does not reload.
+      f.card.hass = {...base, entities, states:{'sensor.bedroom_privacy_state':{state:'active'}, 'light.x':{state:'on'}}};
+      await settle();
+      assert.equal(f.calls.filter(m => m.type.endsWith('/household_state')).length, before + 1);
+    } finally { f.close(); }
+  });
+
+  test(sourcePath + ': schedule camera and group buttons keep whole names (QA D3)', async () => {
+    const long = 'Front door camera with a very long name';
+    const state = adminState({cameras:[{camera_id:'front', entity_id:'camera.front', name:long, switches:[]}], camera_groups:[{name:'Inside', cameras:['front']}]});
+    const f = await fixture({admin:true, state, config:{default_tab:'schedule'}});
+    try {
+      const camera = f.r.querySelector('[data-schedule-camera="front"]'), group = f.r.querySelector('[data-schedule-group="Inside"]');
+      for (const button of [camera, group]) {
+        assert.ok(button.classList.contains('target-btn'));
+        assert.equal(button.classList.contains('day-btn'), false, 'not the fixed-width day button');
+      }
+      assert.equal(camera.getAttribute('title'), long);
+      assert.equal(group.getAttribute('title'), 'Group Inside');
+      assert.ok(camera.parentElement.classList.contains('targets'));
+      const css = f.r.querySelector('style').textContent;
+      assert.match(css, /\.form-grid > \.field \{ min-width: 0; \}/, 'a long name never widens the form past the card');
+      assert.match(css, /\.targets \{ display: flex; flex-wrap: wrap;/);
+      assert.match(css, /\.target-btn \{[^}]*width: auto; min-width: 0;[^}]*padding-inline: 12px;[^}]*white-space: nowrap; overflow: hidden; text-overflow: ellipsis;/);
+    } finally { f.close(); }
+  });
+
+  test(sourcePath + ': ended pause whose restream go2rtc could not restore says what happened (QA D2)', async () => {
+    for (const [language, pattern] of [['pl', /Prywatność wyłączona: kamera jest znów włączona.*port 1984.*restarcie Frigate.*co 30 s/], ['en', /Privacy is off: the camera is on again.*port 1984.*Frigate restart.*every 30 s/]]) {
+      const record = {camera_id:'front', phase:'active', active:false, stream_type:'all', source:'manual',
+        restream:{status:'restore_failed', reason:'go2rtc_unreachable', cut:0, uncovered:0, open_sessions:0, verified_at:null, reapplied:0}};
+      const f = await fixture({admin:true, language, state:adminState({last_operations:{front:record}})});
+      try {
+        const note = f.r.querySelector('[data-restream-ended]');
+        assert.ok(note, language);
+        assert.match(note.textContent, pattern);
+        assert.equal(f.r.querySelector('[data-restream-status="detached"]'), null, 'never "restream removed" for an ended pause');
+      } finally { f.close(); }
+    }
+  });
+
   test(sourcePath + ': paused camera shows restream status, open sessions and who turned privacy on', async () => {
     const record = {camera_id:'front', phase:'paused', active:true, stream_type:'all', source:'manual', request_user_id:'u1',
       restream:{status:'detached', reason:null, cut:1, uncovered:0, open_sessions:2, verified_at:'2026-12-20T10:00:00+00:00', reapplied:0}};

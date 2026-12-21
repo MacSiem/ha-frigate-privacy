@@ -138,9 +138,9 @@ Frigate Live view. Frigate's own recording input is stopped by Camera Off first.
 - A stream whose source is the camera itself rather than the restream (shown as
   "partly removed").
 - The camera's own app, cloud or RTSP server.
-- After a Frigate or go2rtc restart go2rtc loads its config again, so the stream comes
-  back. Frigate Privacy removes it again when Frigate reports online and checks every
-  30 seconds; there can be a gap of up to about 30 seconds.
+- While privacy is on, a Frigate or go2rtc restart makes go2rtc load its config again,
+  so the stream comes back. Frigate Privacy removes it again when Frigate reports online
+  and checks every 30 seconds; there can be a gap of up to about 30 seconds.
 - Frigate older than 0.17, a Frigate integration that has no administrator role in
   Frigate, or a stream source that cannot be restored safely (several sources, `exec:`,
   `echo:`, `expr:` or a direct `ffmpeg:` source). The card then says that the restream
@@ -156,23 +156,28 @@ Frigate Live view. Frigate's own recording input is stopped by Camera Off first.
 2. **Frigate's API**, used when the source contains `{FRIGATE_*}` variables (Frigate substitutes them itself; only the variable name is logged) or has no password. `{FRIGATE_*}` variables work in **Docker** installs, where you set the environment yourself; the Home Assistant add-on has no field for them, so add-on users write the password in the URL as the Frigate docs show.
 3. **Neither is possible** (go2rtc unreachable and a password written in plain text): the restream is **not** removed. The rest of the pause still applies. The card explains why and what still works. An administrator can allow the cut anyway (card **Actions** tab or integration options). The password is then written to the Frigate add-on log at every resume, and that log is often attached to bug reports.
 
-If go2rtc becomes unreachable while such a stream is cut, Frigate Privacy does not fall back to Frigate's logged API. The camera stays private, the card says so, and restarting Frigate brings the stream back from its config. In all routes go2rtc keeps the restored source in Frigate's `/config/go2rtc_homekit.yml` until go2rtc restarts, as for any stream added at runtime. Frigate Privacy itself never stores, logs or shows a source.
+If go2rtc becomes unreachable while such a stream is cut, Frigate Privacy does not fall back to Frigate's logged API. Resuming still ends privacy as usual: the camera and its Frigate switches are turned on again, and the stream stays cut, recorded as "restore failed (go2rtc unreachable)". The card says what happened and that viewing from outside comes back after a Frigate restart or once go2rtc answers. Frigate Privacy retries every 30 seconds through go2rtc only, never removes that stream again, and marks it restored when go2rtc answers or a Frigate restart has recreated it. If Frigate reads the camera through its own restream (`preset-rtsp-restream`), recording resumes only once the stream is back. In all routes go2rtc keeps the restored source in Frigate's `/config/go2rtc_homekit.yml` until go2rtc restarts, as for any stream added at runtime. Frigate Privacy itself never stores, logs or shows a source.
 
-If a resume cannot restore the stream, the camera stays private and the card says so.
-If privacy ends outside a resume (for example a manual override), the stream is
-restored by the 30-second check.
+If a resume cannot restore the stream for another reason, the camera stays private and
+the card says so. If privacy ends outside a resume (for example a manual override), the
+stream is restored by the 30-second check.
 
 **Po polsku:** przy zakresie **Przetwarzanie we Frigate** lub **Kamera wyłączona we
 Frigate** Frigate Privacy usuwa restream go2rtc kamery przez API Frigate (0.17 lub
 nowszy) i przywraca go przy wznowieniu. Nowi widzowie RTSP/WebRTC się nie połączą;
-klienci połączeni wcześniej odbierają obraz do rozłączenia. Po restarcie Frigate
-restream wraca na najwyżej około 30 sekund, po czym jest ponownie usuwany. Samo wyłączenie
+klienci połączeni wcześniej odbierają obraz do rozłączenia. Gdy prywatność jest włączona,
+po restarcie Frigate lub go2rtc restream wraca na najwyżej około 30 sekund, po czym jest
+ponownie usuwany. Samo wyłączenie
 kamery we Frigate nie zatrzymuje go2rtc: nowy widz nadal otworzy restream. Przywrócenie
 wymaga wysłania źródła w adresie żądania. Przy dodatku HA robimy to bezpośrednio w API
 go2rtc (port 1984 w sieci dodatków), bez logu. Jeśli go2rtc jest nieosiągalne, a hasło jest
 wpisane wprost, restream nie jest usuwany i karta to wyjaśnia. Administrator może świadomie
 na to zezwolić; hasło trafi wtedy do logu dodatku Frigate. Zmienne `{FRIGATE_*}` działają
-tylko w instalacji Docker.
+tylko w instalacji Docker. Jeśli go2rtc przestanie odpowiadać w trakcie pauzy, wznowienie
+i tak kończy prywatność (kamera i przełączniki Frigate wracają), a restream zostaje
+odcięty ze stanem „nie przywrócono (go2rtc nieosiągalne)”. Integracja nie odcina go już
+ponownie, co 30 s próbuje przywrócić go wyłącznie przez go2rtc i zamyka wpis, gdy go2rtc
+odpowie albo restart Frigate sam odtworzy strumień.
 
 ### Extra Frigate channels
 
@@ -757,7 +762,7 @@ or script.
 | Event | When |
 |---|---|
 | `ha_frigate_privacy_paused` | A pause (or a re-apply after a Frigate restart or profile change) was confirmed |
-| `ha_frigate_privacy_resumed` | A pause ended and its targets were restored |
+| `ha_frigate_privacy_resumed` | A pause ended and its targets were restored. `reason: restream_not_restored` means the camera is on again but its go2rtc restream waits for go2rtc's API (see the restream section) |
 | `ha_frigate_privacy_partial` | A pause is incomplete, including while Frigate is offline or after a profile change |
 | `ha_frigate_privacy_failed` | A pause or resume failed and privacy is held |
 | `ha_frigate_privacy_overridden` | A managed target was re-enabled outside the integration |

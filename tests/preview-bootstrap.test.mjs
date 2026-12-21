@@ -90,6 +90,22 @@ for(const path of ['ha-frigate-privacy.js','custom_components/ha_frigate_privacy
    f.firePrivacy({preview_blocked:true,preview_entity_id:'camera.front'});assert.equal(stream.isConnected,false);assert.equal(stream.muted,true);
   }finally{f.close();}
  });
+ test(path+': no stream player for a camera that is off or unavailable (QA D5, GET /undefined)',async()=>{
+  for(const value of ['unavailable','off','unknown']){const f=await fixture();try{
+   class Stream extends f.w.HTMLElement {}
+   f.w.customElements.define('ha-camera-stream',Stream);
+   f.hass.states['camera.front']={entity_id:'camera.front',state:value,attributes:{}};
+   f.open();await tick();
+   assert.equal(f.c.shadowRoot.querySelector('ha-camera-stream'),null,value);assert.equal(f.made.length,0,value);assert.equal(f.loads.length,0,value);
+   f.hass.states['camera.front']={entity_id:'camera.front',state:'streaming',attributes:{}};
+   f.c.hass={...f.hass};await tick();
+   f.open();await tick();
+   assert.ok(f.c.shadowRoot.querySelector('ha-camera-stream'),value+': the player mounts once the camera is on');
+   f.hass.states['camera.front']={entity_id:'camera.front',state:value,attributes:{}};
+   f.c.hass={...f.hass};await tick();
+   assert.equal(f.c.shadowRoot.querySelector('ha-camera-stream'),null,value+': an open player closes when the camera goes off');
+  }finally{f.close();}}
+ });
  test(path+': combined checkbox sends selected features and live view',async()=>{
   const f=await fixture();try{
    f.c._applyState({cameras:[{camera_id:'front',entity_id:'camera.front',name:'Front',switches:[],feature_scopes:['recordings']}],schedules:[],paused:{},last_operations:{}});
