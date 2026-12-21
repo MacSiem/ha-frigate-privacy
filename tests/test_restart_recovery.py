@@ -224,6 +224,13 @@ class _Storage:
         self.transitions.append((camera_id, phase))
         return deepcopy(item)
 
+    async def async_update_record(self, camera_id, **updates):
+        item = self.paused.get(camera_id)
+        if item is None:
+            return None
+        item.update(deepcopy(updates))
+        return deepcopy(item)
+
     async def async_mark_active(self, camera_id, **updates):
         item = await self.async_transition_paused(camera_id, "active", **updates)
         self.paused[camera_id]["active"] = False

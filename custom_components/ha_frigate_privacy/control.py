@@ -17,6 +17,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 from . import channels as channel_control
+from .scope import adopt_unknown_targets, enforced_targets  # noqa: F401 - re-exported
 from . import restream as restream_control
 from .const import (
     CUSTOM_SCOPE,
@@ -455,6 +456,102 @@ async def _transition(
     current["phase"] = phase
     current["active"] = phase != "active"
     return await storage.async_set_paused(camera_id, current)
+
+
+def _scope_suffixes(stream_type: str | None, features: list[str] | None) -> tuple[tuple[str, ...], bool]:
+    """Switch suffixes and whether the camera belongs to a pause's scope."""
+    if features:
+        switch_features = [item for item in features if item in FEATURE_SCOPES and item != "camera"]
+        suffixes = tuple(dict.fromkeys(
+            suffix for item in switch_features for suffix in suffixes_for_stream_type(item)
+        ))
+        return suffixes, "camera" in features
+    return suffixes_for_stream_type(stream_type), stream_type in {"all", "camera"}
+
+
+def complete_scope(hass: HomeAssistant, base: str, record: dict[str, Any]) -> dict[str, Any]:
+    """Updates that extend an older pause record to its whole scope.
+
+    Records written before 6.11.0 D7 kept only the targets the pause turned
+    off. Nothing is turned on here: targets of the scope that the record does
+    not know are taken over as "state before the pause unknown".
+    """
+    if not record.get("active", True) or record.get("overridden"):
+        return {}
+    suffixes, want_camera = _scope_suffixes(record.get("stream_type") or "all", record.get("features"))
+    known = {*(record.get("switches") or []), *(record.get("preexisting_off") or []),
+             *(record.get("unknown_prepause") or [])}
+    extra = [item["entity_id"] for item in _switches_for_base(hass, base, suffixes)
+             if item["entity_id"] not in known]
+    updates: dict[str, Any] = {}
+    if extra:
+        updates["unknown_prepause"] = [*(record.get("unknown_prepause") or []), *extra]
+    camera = record.get("camera_entity_id")
+    if want_camera and camera and not (record.get("camera_toggled") or record.get("camera_preexisting_off")
+                                       or record.get("camera_unknown_prepause")):
+        if (record.get("target_outcomes") or {}).get(camera) == "preexisting_off":
+            updates["camera_preexisting_off"] = True
+        else:
+            updates["camera_unknown_prepause"] = True
+    return updates
+
+
+async def async_restore_after_override(
+    hass: HomeAssistant,
+    storage: FrigatePrivacyStorage,
+    base: str,
+    *,
+    keep_on: list[str],
+    keep_channels: list[str] | None = None,
+) -> dict[str, str]:
+    """After a manual override, return the other targets to their state before the pause.
+
+    The target someone turned on stays on; targets that were off before the
+    pause stay off; everything the pause turned off is turned on again, so a
+    manual override never leaves features off for good (owner decision 21.12,
+    6.11.0 D7).
+    """
+    record = await storage.async_get_record(base)
+    if not record:
+        return {}
+    results: dict[str, str] = {}
+    for entity_id in record.get("switches") or []:
+        if entity_id in keep_on:
+            continue
+        state = hass.states.get(entity_id)
+        if state is None or state.state in UNAVAILABLE_STATES:
+            results[entity_id] = "unavailable"
+            continue
+        if state.state == "on":
+            results[entity_id] = "restored"
+            continue
+        try:
+            await hass.services.async_call("switch", "turn_on", {"entity_id": entity_id}, blocking=True)
+            results[entity_id] = "restored" if await _confirm_state(hass, entity_id, "on") else "readback_failed"
+        except Exception as err:  # noqa: BLE001 - reported per target
+            _LOGGER.warning("Could not restore a target after a manual override (%s)", type(err).__name__)
+            results[entity_id] = "service_failed"
+    camera = record.get("camera_entity_id")
+    if record.get("camera_toggled") and camera and camera not in keep_on:
+        if _camera_is_enabled(hass, camera):
+            results[camera] = "restored"
+        else:
+            try:
+                await hass.services.async_call("camera", "turn_on", {"entity_id": camera}, blocking=True)
+                results[camera] = "restored" if await _confirm_camera_enabled(hass, camera) else "readback_failed"
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning("Could not restore a camera after a manual override (%s)", type(err).__name__)
+                results[camera] = "service_failed"
+    bridge = channel_control.get_bridge(hass)
+    for name, item in (record.get("channel_set") or {}).items():
+        if name in (keep_channels or []) or not isinstance(item, dict) or not item.get("confirmed"):
+            continue
+        if item.get("previous") is None:
+            continue
+        outcome = await channel_control.async_set_channel(hass, item, str(item.get("previous")), bridge=bridge)
+        results[f"channel:{name}"] = "restored" if outcome == "confirmed" else str(outcome)
+    await storage.async_update_record(base, override_restore=results)
+    return results
 
 
 def camera_base(value: str) -> str:
@@ -1434,6 +1531,13 @@ async def _async_pause_camera_locked(
             "planned_switches": planned_switches,
             "switches": [],
             "preexisting_off": preexisting_off,
+            # The pause owns its whole scope (owner decision 21.12, 6.11.0 D7):
+            # targets that were already off stay off until it ends, targets
+            # whose state was unknown (unavailable) are taken over once seen.
+            "unknown_prepause": [entity_id for entity_id in unavailable if entity_id != cam_entity],
+            "camera_preexisting_off": bool(want_camera and cam_entity and not camera_planned
+                                           and cam_entity not in unavailable),
+            "camera_unknown_prepause": bool(want_camera and cam_entity and cam_entity in unavailable),
             "skipped": skipped,
             "unavailable": unavailable,
             "failed": [],
@@ -1625,6 +1729,7 @@ async def _async_extend_schedule_pause_locked(
     )
     existing_switches = list(existing.get("switches") or [])
     preexisting_off = list(existing.get("preexisting_off") or [])
+    unknown_prepause = list(existing.get("unknown_prepause") or [])
     unavailable = list(existing.get("unavailable") or [])
     failed: list[str] = []
     outcomes = dict(existing.get("target_outcomes") or {})
@@ -1632,11 +1737,12 @@ async def _async_extend_schedule_pause_locked(
 
     for item in _switches_for_base(hass, base, ALL_SUFFIXES):
         entity_id = item["entity_id"]
-        if entity_id in existing_switches or entity_id in preexisting_off:
+        if entity_id in existing_switches or entity_id in preexisting_off or entity_id in unknown_prepause:
             continue
         state = hass.states.get(entity_id)
         if state is None or state.state in UNAVAILABLE_STATES:
             unavailable.append(entity_id)
+            unknown_prepause.append(entity_id)
             outcomes[entity_id] = "unavailable"
         elif state.state == "off":
             preexisting_off.append(entity_id)
@@ -1654,6 +1760,15 @@ async def _async_extend_schedule_pause_locked(
     )
     if camera_planned and cam_entity:
         outcomes[cam_entity] = "pending"
+    # The extended scope owns the camera even when it is already off (6.11.0 D7).
+    camera_scope: dict[str, bool] = {}
+    if cam_entity and not camera_toggled and not camera_planned:
+        cam_state = hass.states.get(cam_entity)
+        if cam_state is None or cam_state.state in UNAVAILABLE_STATES:
+            camera_scope["camera_unknown_prepause"] = not existing.get("camera_preexisting_off")
+        else:
+            camera_scope["camera_preexisting_off"] = True
+            camera_scope["camera_unknown_prepause"] = False
 
     channel_set = deepcopy(existing.get("channel_set") or {})
     channel_outcomes = dict(existing.get("channel_outcomes") or {})
@@ -1681,6 +1796,8 @@ async def _async_extend_schedule_pause_locked(
         extension_planned_switches=extension_planned,
         camera_planned=camera_planned,
         preexisting_off=list(dict.fromkeys(preexisting_off)),
+        unknown_prepause=list(dict.fromkeys(unknown_prepause)),
+        **camera_scope,
         unavailable=list(dict.fromkeys(unavailable)),
         target_outcomes=outcomes,
         updated_at=datetime.now(timezone.utc).isoformat(),
@@ -2767,7 +2884,7 @@ def _remap_identity_snapshot(hass: HomeAssistant, state: dict[str, Any]) -> dict
         mapping[old] = matches[0]
     if len(set(mapping.values())) != len(mapping):
         return None
-    fields = ("camera_entity_id", "switches", "planned_switches", "preexisting_off", "unavailable", "failed", "skipped", "extension_base_switches", "extension_planned_switches", "overridden_switches", "target_outcomes", "resume_target_outcomes", "last_verified_actual_state")
+    fields = ("camera_entity_id", "switches", "planned_switches", "preexisting_off", "unknown_prepause", "unavailable", "failed", "skipped", "extension_base_switches", "extension_planned_switches", "overridden_switches", "target_outcomes", "resume_target_outcomes", "last_verified_actual_state")
     def replace(value):
         if isinstance(value, str):
             return mapping.get(value, value)

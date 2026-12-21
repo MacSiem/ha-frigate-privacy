@@ -23,10 +23,13 @@ from .control import (
     async_finalize_recovery_pending,
     async_pause_cameras,
     async_recover_transitions,
+    async_restore_after_override,
     async_resume_camera,
+    complete_scope,
     discover_frigate_cameras,
 )
 from .failsafe import decide_manual_override
+from .scope import enforced_targets
 from .status import fire_public_event, notify_record_changed
 from .storage import FrigatePrivacyStorage
 
@@ -480,12 +483,19 @@ class FrigatePrivacyScheduler:
 
     def _override_decision(self, state: dict[str, Any], bridge: Any) -> tuple[dict[str, Any] | None, bool]:
         """The manual-override verdict for one pause and whether every managed switch reported a state."""
-        switches = list(state.get("switches") or [])
-        camera_entity = (
-            state.get("camera_entity_id")
-            if state.get("camera_toggled")
-            else None
-        )
+        # The whole scope of the pause (owner decision 21.12, 6.11.0 D7);
+        # a target unavailable since before the pause is not judged yet.
+        unknown = set(state.get("unknown_prepause") or [])
+        switches, camera_entity = enforced_targets(state)
+        switches = [
+            entity_id for entity_id in switches
+            if entity_id not in unknown
+            or ((st := self.hass.states.get(entity_id)) is not None and st.state not in _UNAVAILABLE_STATES)
+        ]
+        if camera_entity and state.get("camera_unknown_prepause") and (
+            (cam := self.hass.states.get(camera_entity)) is None or cam.state in _UNAVAILABLE_STATES
+        ):
+            camera_entity = None
         # An extra channel this pause confirmed off and that is back at its
         # pre-pause value was turned on by someone else, like a switch.
         channels_on = (
@@ -521,7 +531,7 @@ class FrigatePrivacyScheduler:
                 if camera_entity and camera_state
                 else None
             ),
-            camera_toggled=bool(state.get("camera_toggled")),
+            camera_toggled=bool(camera_entity),
         )
         targets_available = all(
             value is not None and value not in _UNAVAILABLE_STATES
@@ -589,6 +599,11 @@ class FrigatePrivacyScheduler:
             # the restart guard re-applies the pause instead of ending it.
             if bridge is not None and bridge.recently_disturbed(state.get("frigate_prefix")):
                 continue
+            # Older records knew only what the pause turned off: extend them to
+            # the whole scope once, without turning anything on (6.11.0 D7).
+            if updates := complete_scope(self.hass, camera_id, state):
+                await self.storage.async_update_record(camera_id, **updates)
+                state = {**state, **updates}
             interrupted = bool(state.get("interruption") or state.get("interrupted_from"))
             decision, targets_available = self._override_decision(state, bridge)
             if decision is None:
@@ -654,6 +669,12 @@ class FrigatePrivacyScheduler:
                 camera_id, on_switches=on_list,
                 **({"on_channels": on_channels} if on_channels else {}),
             )
+            # What someone turned on stays on; everything else returns to its
+            # state before the pause instead of staying off for good (owner
+            # decision 21.12, 6.11.0 D7).
+            await async_restore_after_override(
+                self.hass, self.storage, camera_id, keep_on=on_list, keep_channels=on_channels,
+            )
             notify_record_changed(self.hass, camera_id)
             fire_public_event(
                 self.hass, "overridden", camera_id, overridden or state,
@@ -692,9 +713,10 @@ class FrigatePrivacyScheduler:
         for state in paused_all.values():
             if state.get("resume_blocked") or state.get("overridden"):
                 continue
-            wanted.update(state.get("switches") or [])
-            if state.get("camera_toggled") and state.get("camera_entity_id"):
-                wanted.add(state["camera_entity_id"])
+            switches, camera = enforced_targets(state)
+            wanted.update(switches)
+            if camera:
+                wanted.add(camera)
 
         wanted_frozen = frozenset(wanted)
         if wanted_frozen == self._watched_targets:

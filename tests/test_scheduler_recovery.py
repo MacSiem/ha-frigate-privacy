@@ -54,6 +54,15 @@ def _load_scheduler():
     control.async_recover_transitions = None
     control.async_resume_camera = None
     control.discover_frigate_cameras = None
+    control.complete_scope = lambda *_args: {}
+    control.override_restores = []
+
+    async def restore_after_override(_hass, _storage, camera_id, **kwargs):
+        control.override_restores.append((camera_id, kwargs))
+        return {}
+
+    restore_after_override.calls = control.override_restores
+    control.async_restore_after_override = restore_after_override
     control.ResumeAuthority = types.SimpleNamespace(
         DEADLINE="deadline", SCHEDULE="schedule"
     )
@@ -68,6 +77,12 @@ def _load_scheduler():
     storage = types.ModuleType("fpr_scheduler_recovery.storage")
     storage.FrigatePrivacyStorage = object
     sys.modules["fpr_scheduler_recovery.storage"] = storage
+    scope_spec = importlib.util.spec_from_file_location(
+        "fpr_scheduler_recovery.scope", PKG / "scope.py"
+    )
+    scope_module = importlib.util.module_from_spec(scope_spec)
+    sys.modules["fpr_scheduler_recovery.scope"] = scope_module
+    scope_spec.loader.exec_module(scope_module)
 
     spec = importlib.util.spec_from_file_location(
         "fpr_scheduler_recovery.scheduler", PKG / "scheduler.py"
@@ -314,17 +329,22 @@ def test_manual_override_never_delegates_authority_to_resume_targets():
             raise AssertionError("external state changes must never authorize resume")
 
         scheduler_module.async_resume_camera = forbidden_resume
+        restores = scheduler_module.async_restore_after_override.calls
+        restores.clear()
         scheduler = _confirmed_scheduler(hass, storage)
         await scheduler._async_handle_manual_overrides()
-        return hass, storage
+        return hass, storage, list(restores)
 
-    hass, storage = asyncio.run(scenario())
+    hass, storage, restores = asyncio.run(scenario())
 
     assert storage.paused["front"]["overridden"] is True
     assert not any(
         domain in {"camera", "switch"}
         for domain, _service, _data in hass.services.calls
     )
+    # Not a resume: only the targets the pause turned off go back to their
+    # earlier state, the one turned on by someone stays theirs (6.11.0 D7).
+    assert restores == [("front", {"keep_on": ["camera.front"], "keep_channels": []})]
 
 
 def test_camera_entity_changed_by_pause_is_in_instant_override_watch():

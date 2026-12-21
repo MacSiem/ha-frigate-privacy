@@ -29,6 +29,7 @@ from .control import (
     _transition,
     frigate_instance,
 )
+from .scope import adopt_unknown_targets, enforced_targets
 from .status import fire_public_event
 
 _LOGGER = logging.getLogger(__name__)
@@ -160,6 +161,7 @@ class FrigateRestartGuard:
                 # complete readback can return the pause to its earlier phase.
                 updated = await _transition(
                     self.storage, camera_id, phase,
+                    **adopt_unknown_targets(record, outcomes),
                     reason=None if phase == "paused" else (kept or "pause_incomplete") if ok else reason,
                     interruption=None,
                     interrupted_from=None if ok else prior,
@@ -218,6 +220,8 @@ class FrigateRestartGuard:
                 return "pending"
             reapplied = any(value == "reapplied" for value in outcomes.values())
             if ok and not reapplied and not interrupted:
+                if adopted := adopt_unknown_targets(record, outcomes):
+                    await self.storage.async_update_record(camera_id, **adopted)
                 return phase_before
             prior = record.get("interrupted_from") or phase_before
             kept = record.get("reason_before_interruption") if record.get("interrupted_from") else record.get("reason")
@@ -235,6 +239,7 @@ class FrigateRestartGuard:
             }
             if ok:
                 updates["interruption"] = None
+            updates.update(adopt_unknown_targets(record, outcomes))
             updated = await _transition(self.storage, camera_id, phase, **updates)
         self.hass.bus.async_fire(EVENT_STATE_CHANGED, {"camera_id": camera_id})
         if phase != phase_before:
@@ -251,8 +256,15 @@ class FrigateRestartGuard:
         hass = self.hass
         outcomes: dict[str, str] = {}
         channel_outcomes: dict[str, str] = {}
-        camera = record.get("camera_entity_id")
-        if record.get("camera_toggled") and camera:
+        # The whole scope of the pause, also targets that were off before it
+        # (owner decision 21.12, 6.11.0 D7).
+        switches, camera = enforced_targets(record)
+        unknown = set(record.get("unknown_prepause") or [])
+        if camera and record.get("camera_unknown_prepause") and (
+            (cam_state := hass.states.get(camera)) is None or cam_state.state in UNAVAILABLE_STATES
+        ):
+            camera = None  # never seen yet: nothing to take over or confirm
+        if camera:
             state = hass.states.get(camera)
             if state is None or state.state in UNAVAILABLE_STATES:
                 # The HA Frigate camera is unavailable while Frigate reports no
@@ -272,9 +284,11 @@ class FrigateRestartGuard:
                     outcomes[camera] = "service_failed"
             else:
                 outcomes[camera] = "verified"
-        for entity_id in record.get("switches") or []:
+        for entity_id in switches:
             state = hass.states.get(entity_id)
             if state is None or state.state in UNAVAILABLE_STATES:
+                if entity_id in unknown:
+                    continue  # unavailable since before the pause: reported by the pause itself
                 outcomes[entity_id] = "unavailable"
             elif state.state == "off":
                 outcomes[entity_id] = "verified"

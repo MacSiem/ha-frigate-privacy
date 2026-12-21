@@ -162,3 +162,132 @@ async def test_reapply_keeps_retrying_after_a_failed_attempt_until_frigate_obeys
         await guard.async_stop()
     errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
     assert errors == [], [r.getMessage() for r in errors]
+
+
+SCOPE_SWITCHES = [
+    "switch.garden_detect", "switch.garden_recordings", "switch.garden_snapshots", "switch.garden_motion",
+    "switch.garden_audio_detection", "switch.garden_review_alerts", "switch.garden_review_detections",
+]
+
+
+def _frigate_garden(hass):
+    """Frigate's garden entities in the real registry, so the pause scope resolves them."""
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    source = MockConfigEntry(domain="frigate", data={}, unique_id="synthetic-frigate-d7")
+    source.add_to_hass(hass)
+    registry = er.async_get(hass)
+    for entity_id in [*SCOPE_SWITCHES, "camera.garden"]:
+        domain, object_id = entity_id.split(".", 1)
+        registry.async_get_or_create(domain, "frigate", f"{source.entry_id}:{domain}:{object_id}",
+                                     suggested_object_id=object_id, config_entry=source)
+
+
+def _defaults_after_start(hass):
+    for entity_id in SCOPE_SWITCHES:
+        hass.states.async_set(entity_id, "on")
+    hass.states.async_set("camera.garden", "streaming", {"supported_features": 2})
+
+
+async def test_restart_reapplies_and_confirms_the_whole_scope_not_only_the_switch_the_pause_turned_off(
+    hass: HomeAssistant, freezer, caplog, monkeypatch
+):
+    """QA D7 (kit oc160_2 on edec83c): pause garden, the user turns detect on
+    (manual override), resume, pause again. The second record held only detect,
+    the other targets were off after the override. After an HA restart with
+    Frigate's defaults (everything on) only detect was turned off and checked,
+    and the card said privacy was confirmed while camera.garden streamed.
+    """
+    from custom_components.ha_frigate_privacy import resilience
+
+    caplog.set_level(logging.INFO)
+    _frigate_garden(hass)
+    _defaults_after_start(hass)
+
+    async def switch_service(call):
+        ids = call.data["entity_id"] if isinstance(call.data["entity_id"], list) else [call.data["entity_id"]]
+        for entity_id in ids:
+            hass.states.async_set(entity_id, "on" if call.service == "turn_on" else "off")
+
+    async def camera_service(call):
+        ids = call.data["entity_id"] if isinstance(call.data["entity_id"], list) else [call.data["entity_id"]]
+        for entity_id in ids:
+            if call.service == "turn_on":
+                hass.states.async_set(entity_id, "streaming", {"supported_features": 2})
+            else:
+                hass.states.async_set(entity_id, "idle", {"supported_features": 0})
+
+    for service in ("turn_on", "turn_off"):
+        hass.services.async_register("switch", service, switch_service)
+        hass.services.async_register("camera", service, camera_service)
+
+    async def readback(_hass, entity_id, expected):
+        state = hass.states.get(entity_id)
+        return state is not None and state.state == expected
+
+    async def camera_off(_hass, entity_id, **_kwargs):
+        state = hass.states.get(entity_id)
+        return state is not None and state.state == "idle"
+
+    monkeypatch.setattr(resilience, "_confirm_state", readback)
+    monkeypatch.setattr(resilience, "_confirm_camera_disabled", camera_off)
+    storage = FrigatePrivacyStorage(hass)
+    guard = resilience.FrigateRestartGuard(hass, storage, _NoMqtt())
+    hass.data.setdefault(DOMAIN, {})["restart_guard"] = guard
+    start = dt_util.utcnow()
+    # The second pause exactly as edec83c stored it.
+    preexisting = SCOPE_SWITCHES[1:]
+    await storage.async_set_paused("garden", {
+        "phase": "paused", "source": "manual", "operation_id": "probe-oc160-2", "frigate_prefix": "frigate",
+        "stream_type": "all", "camera_entity_id": "camera.garden", "camera_toggled": False,
+        "switches": ["switch.garden_detect"], "planned_switches": ["switch.garden_detect"],
+        "preexisting_off": preexisting,
+        "target_outcomes": {"switch.garden_detect": "paused", "camera.garden": "preexisting_off",
+                            **{entity_id: "preexisting_off" for entity_id in preexisting}},
+        "started_at": (start - timedelta(minutes=2)).isoformat(),
+        "ends_at": (start + timedelta(minutes=45)).isoformat(),
+    })
+    scheduler = FrigatePrivacyScheduler(hass, storage)
+    scheduler._handle_started(None)
+    await hass.async_block_till_done()
+    try:
+        for _step in range(30):  # five minutes, past the settle window and grace
+            freezer.tick(timedelta(seconds=10))
+            async_fire_time_changed(hass)
+            await hass.async_block_till_done()
+            await scheduler.async_tick()
+            record = await storage.async_get_record("garden")
+            assert record["active"] is True and not record.get("overridden"), record.get("reason")
+        record = await storage.async_get_record("garden")
+        states = {entity_id: hass.states.get(entity_id).state for entity_id in [*SCOPE_SWITCHES, "camera.garden"]}
+        assert states == {**{entity_id: "off" for entity_id in SCOPE_SWITCHES}, "camera.garden": "idle"}, states
+        assert record["phase"] == "paused" and scheduler.reapplying() == []
+        # Nothing was turned on by the migration; the end of the pause returns
+        # each target to its state before the pause: on for what the restart
+        # turned on (unknown before), off for what was off before the pause.
+        assert record.get("camera_preexisting_off") is True
+        from custom_components.ha_frigate_privacy import control
+
+        async def camera_on(_hass, entity_id, **_kwargs):
+            return control._camera_is_enabled(hass, entity_id)
+
+        monkeypatch.setattr(control, "_confirm_state", readback)
+        monkeypatch.setattr(control, "_confirm_camera_enabled", camera_on)
+        resume = hass.async_create_task(control.async_resume_camera(hass, storage, "garden"))
+        for _step in range(60):  # the resume waits briefly for Frigate's side effects
+            if resume.done():
+                break
+            freezer.tick(timedelta(seconds=1))
+            async_fire_time_changed(hass)
+            await hass.async_block_till_done()
+        assert resume.done()
+        resume.result()
+        assert hass.states.get("switch.garden_detect").state == "on"
+        assert all(hass.states.get(entity_id).state == "off" for entity_id in preexisting)
+        assert hass.states.get("camera.garden").state == "idle"
+    finally:
+        await scheduler.async_stop()
+        await guard.async_stop()
+    errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert errors == [], [r.getMessage() for r in errors]

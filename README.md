@@ -32,8 +32,10 @@ created.
    targets, service failures, or readback mismatches never become a false success.
    Uncertain state stays visible for an administrator to review and retry safely.
    If a managed target is re-enabled outside the integration, that change is treated
-   as evidence of a manual override—not permission to enable any other target. The
-   record becomes terminal and the card stops claiming privacy is enforced.
+   as a manual override: that target stays on, every other target of the pause returns
+   to its state before the pause (what the pause turned off is turned on again, what was
+   already off stays off). The record becomes terminal and the card stops claiming
+   privacy is enforced.
 5. **Entities for automations.** Each camera gets
    `binary_sensor.<camera>_privacy_active` (an active privacy record exists),
    `binary_sensor.<camera>_privacy_enforced` (on only while paused and every
@@ -866,8 +868,10 @@ the changed targets pass readback. Task cancellation follows the same privacy-fi
 path: compensation and evidence persistence finish before cancellation propagates.
 
 **What happens if I manually re-enable a Frigate target during privacy mode?**
-The integration marks the pause as a terminal manual override and performs no
-additional camera or switch control. For a schedule, the same active coverage is not
+The integration marks the pause as a terminal manual override. The target you turned
+on stays on; the other targets of the pause return to their state before it (the
+ones the pause turned off are turned on again, the ones that were already off stay
+off), so a manual override never leaves functions off for good. For a schedule, the same active coverage is not
 immediately re-applied; a later schedule occurrence can start a fresh pause.
 
 A Home Assistant restart is never such a change. After a start Frigate's entities can
@@ -877,6 +881,9 @@ in the current run; until then the integration keeps privacy on and turns the ta
 off again through Home Assistant's switch and camera services, with growing intervals
 (15 seconds up to 5 minutes) until they read back off, also after an attempt that
 failed. The card shows "Restoring privacy after the Home Assistant restart" meanwhile.
+"Its targets" are the whole scope of the pause: the camera and every Frigate switch of
+the chosen scope, also those that were already off when the pause started. They stay
+off until the pause ends and then return to their state before it.
 
 **Can guests (non-admin users) view or control the card?**
 No. The card explains the permission boundary without requesting camera topology or
