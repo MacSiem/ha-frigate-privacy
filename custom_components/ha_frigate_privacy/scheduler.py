@@ -37,6 +37,9 @@ RECOVERY_ENTITY_GRACE = timedelta(seconds=30)
 # camera says ``streaming``) until Frigate's MQTT state arrives. Inside this
 # window a re-enabled target is re-enforced instead of ending the pause.
 TARGET_SETTLE = timedelta(seconds=120)
+# Re-apply of a pause whose targets were never read back off in this run.
+REAPPLY_RETRY_FIRST = timedelta(seconds=15)
+REAPPLY_RETRY_MAX = timedelta(minutes=5)
 _UNAVAILABLE_STATES = {"unavailable", "unknown"}
 
 
@@ -68,10 +71,13 @@ class FrigatePrivacyScheduler:
         self._settling_targets: dict[str, datetime] = {}
         self._settle_unsub = None
         self._settle_at: datetime | None = None
-        # Pauses that existed when Home Assistant started are re-applied and
-        # read back before any "manual override" verdict (6.11.0 QA, O1).
-        self._boot_at: datetime | None = None
-        self._boot_confirmed: set[str] = set()
+        # A pause can end as a "manual override" only after this run has read
+        # every one of its targets back off (6.11.0 QA, O1): camera id ->
+        # started_at of the pause that was confirmed. Until then an "on"
+        # target is re-applied with backoff, never treated as a user action.
+        self._confirmed: dict[str, Any] = {}
+        self._reapply: dict[str, tuple[datetime, timedelta]] = {}
+        self._reapply_unsub = None
         self._stopping = False
 
     def async_start(self) -> None:
@@ -109,6 +115,9 @@ class FrigatePrivacyScheduler:
             self._settle_unsub()
             self._settle_unsub = None
         self._settle_at = None
+        if self._reapply_unsub:
+            self._reapply_unsub()
+            self._reapply_unsub = None
         tasks = list(self._owned_tasks)
         for task in tasks:
             task.cancel()
@@ -151,9 +160,9 @@ class FrigatePrivacyScheduler:
     def _handle_started(self, _: Event) -> None:
         """Re-arm schedule state after Home Assistant startup."""
         self._unsub_start = None
-        self._boot_at = datetime.now(timezone.utc)
-        self._boot_confirmed.clear()
-        self._settle_until = self._boot_at + TARGET_SETTLE
+        now = datetime.now(timezone.utc)
+        self._confirmed.clear()
+        self._settle_until = now + TARGET_SETTLE
         self._arm_settle_recheck(self._settle_until)
         self._create_task(self.async_tick())
 
@@ -518,12 +527,45 @@ class FrigatePrivacyScheduler:
         )
         return decision, targets_available
 
-    def _needs_boot_confirmation(self, camera_id: str, state: dict[str, Any]) -> bool:
-        """A pause that existed before this Home Assistant start and was not yet read back."""
-        if self._boot_at is None or camera_id in self._boot_confirmed:
-            return False
-        started = _parse_datetime(state.get("started_at"))
-        return started is None or started < self._boot_at
+    def reapplying(self) -> list[str]:
+        """Cameras whose pause is being re-applied until its targets read back off."""
+        return sorted(self._reapply)
+
+    def _arm_reapply_tick(self) -> None:
+        """One owned tick at the earliest pending re-apply."""
+        if self._reapply_unsub:
+            self._reapply_unsub()
+            self._reapply_unsub = None
+        if self._stopping or not self._reapply:
+            return
+        when = min(due for due, _ in self._reapply.values())
+
+        @callback
+        def _due(_utc_now: datetime) -> None:
+            self._reapply_unsub = None
+            self._create_task(self.async_tick())
+
+        self._reapply_unsub = async_track_point_in_utc_time(self.hass, _due, when)
+
+    async def _async_reapply_unconfirmed(self, camera_id: str, reason: str) -> None:
+        """Turn an unconfirmed pause's targets off again, with backoff, until they read back off."""
+        now = datetime.now(timezone.utc)
+        due, delay = self._reapply.get(camera_id, (now, REAPPLY_RETRY_FIRST))
+        if now >= due:
+            first = camera_id not in self._reapply
+            if first:
+                _LOGGER.info("Frigate Privacy re-applies a pause whose targets are not confirmed off")
+            await self._async_reenforce(camera_id, reason)
+            self._reapply[camera_id] = (now + delay, min(delay * 2, REAPPLY_RETRY_MAX))
+            self._arm_reapply_tick()
+            if first:
+                # The card shows "restoring privacy after the restart".
+                self.hass.bus.async_fire(EVENT_STATE_CHANGED, {})
+
+    def _clear_reapply(self, camera_id: str) -> None:
+        if self._reapply.pop(camera_id, None) is not None:
+            self._arm_reapply_tick()
+            self.hass.bus.async_fire(EVENT_STATE_CHANGED, {})
 
     async def _async_handle_manual_overrides(self) -> None:
         """Detect pauses whose switches were re-enabled outside the integration.
@@ -535,8 +577,11 @@ class FrigatePrivacyScheduler:
         """
         paused_all = await self.storage.async_get_paused(None) or {}
         bridge = get_bridge(self.hass)
+        for camera_id in [cid for cid in self._reapply if cid not in paused_all]:
+            self._clear_reapply(camera_id)
         for camera_id, state in paused_all.items():
             if state.get("resume_blocked") or state.get("overridden"):
+                self._clear_reapply(camera_id)
                 continue
             # A Frigate restart or profile switch re-enables targets by itself;
             # the restart guard re-applies the pause instead of ending it.
@@ -547,17 +592,24 @@ class FrigatePrivacyScheduler:
             decision, targets_available = self._override_decision(state, bridge)
             if decision is None:
                 continue
-            if self._needs_boot_confirmation(camera_id, state):
-                # After an HA restart Frigate entities can report integration
-                # defaults (everything on). That is not a manual change: turn
-                # the targets off again, read them back, and only a change
-                # after this confirmed re-apply can end the pause.
-                if decision["override"]:
-                    _LOGGER.info("Frigate Privacy re-applies a pause after the Home Assistant start")
-                    await self._async_reenforce(camera_id, "ha_restarted")
-                    decision, targets_available = self._override_decision(state, bridge)
-                if decision is not None and not decision["override"] and targets_available:
-                    self._boot_confirmed.add(camera_id)
+            key = state.get("started_at")
+            if not decision["on_targets"]:
+                # Every target reads back off in this run: from now on an
+                # "on" target is a change someone made.
+                if targets_available:
+                    self._confirmed[camera_id] = key
+                    self._clear_reapply(camera_id)
+                continue
+            if self._confirmed.get(camera_id) != key:
+                # Not yet read back off since this Home Assistant start (or
+                # since this pause began): Frigate defaults, a pending MQTT
+                # connection or a lost command, never proof of a user action.
+                # Keep privacy and turn the targets off again with backoff.
+                reason = self._settle_reason(
+                    [t for t in decision["on_targets"] if not t.startswith("channel:")],
+                    datetime.now(timezone.utc),
+                )
+                await self._async_reapply_unconfirmed(camera_id, reason or "ha_restarted")
                 continue
             if not decision["override"]:
                 continue

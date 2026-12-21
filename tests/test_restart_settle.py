@@ -133,7 +133,8 @@ def test_startup_streaming_default_does_not_end_a_timed_pause():
     assert record["active"] is True and record["phase"] == "paused"
     assert not record.get("overridden")
     assert guard.calls == [("front", "ha_restarted")]
-    assert hass.bus.events == []
+    # Only the payload-free refresh for the card ("restoring privacy"), no public event.
+    assert hass.bus.events == [("ha_frigate_privacy_state_changed", {})]
     assert hass.services.calls == []
 
 
@@ -195,6 +196,11 @@ def test_settled_external_reenable_is_still_reported_as_override():
                 "switch.front_review_alerts": sched._State("off"),
             }, guard)
             scheduler = scheduler_module.FrigatePrivacyScheduler(hass, storage)
+            # This run reads the pause back: camera disabled, switch off.
+            hass.states.values["camera.front"] = _Camera("idle", features=0)
+            await scheduler._async_handle_manual_overrides()
+            # Then somebody turns the camera on again.
+            hass.states.values["camera.front"] = _Camera("streaming", features=2)
             await scheduler._async_handle_manual_overrides()
             await scheduler.async_stop()
             return storage, guard
@@ -392,10 +398,15 @@ def test_ha_restart_defaults_never_end_a_pause_before_a_confirmed_reapply():
             scheduler._settle_until = now - timedelta(seconds=1)
             await scheduler._async_handle_manual_overrides()
             still_paused = storage.paused["front"]["active"] is True and not storage.paused["front"].get("overridden")
-            # The re-apply now succeeds and is read back: confirmed.
+            # The next re-apply (after its backoff) succeeds; the state change
+            # triggers another check that reads the targets back off: confirmed.
             guard.effective = True
+            assert scheduler.reapplying() == ["front"]
+            scheduler._reapply["front"] = (datetime.now(timezone.utc), scheduler_module.REAPPLY_RETRY_FIRST)
             await scheduler._async_handle_manual_overrides()
-            confirmed = "front" in scheduler._boot_confirmed
+            await scheduler._async_handle_manual_overrides()
+            assert scheduler.reapplying() == []
+            confirmed = scheduler._confirmed.get("front") == storage.paused["front"]["started_at"]
             # A change after the confirmed re-apply is a real manual override.
             hass.states.values["switch.front_review_alerts"].state = "on"
             await scheduler._async_handle_manual_overrides()
@@ -413,13 +424,32 @@ def test_ha_restart_defaults_never_end_a_pause_before_a_confirmed_reapply():
     assert storage.paused["front"]["active"] is False
 
 
-def test_pause_started_after_the_ha_start_needs_no_extra_confirmation():
-    previous = _patch_scheduler()
+class _PendingGuard(_Guard):
+    """Frigate without MQTT: every re-apply stays pending, targets stay on."""
+
+    async def async_reenforce(self, camera_id, reason):
+        self.calls.append((camera_id, reason))
+        return "pending"
+
+
+def _o1_pending_run(started_offset):
+    """Targets report on for the whole settle window and long after; re-apply stays pending."""
+    scheduled = []
+    previous = _patch_scheduler(scheduled)
+    clock = {"now": datetime.now(timezone.utc)}
+    real_datetime = scheduler_module.datetime
+
+    class _Clock(real_datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock["now"] if tz else clock["now"].astimezone()
+
+    scheduler_module.datetime = _Clock
     try:
         async def scenario():
-            now = datetime.now(timezone.utc)
-            storage = sched._Storage({})
-            guard = _Guard()
+            start = clock["now"]
+            storage = sched._Storage({"front": _record(start, started_at=(start + started_offset).isoformat())})
+            guard = _PendingGuard()
             hass = _hass({
                 "camera.front": _Camera("streaming", features=2),
                 "switch.front_review_alerts": sched._State("on"),
@@ -428,18 +458,39 @@ def test_pause_started_after_the_ha_start_needs_no_extra_confirmation():
             scheduler._handle_started(None)
             for task in list(scheduler._owned_tasks):
                 task.cancel()
-            scheduler._settle_until = now - timedelta(seconds=1)
-            # Home Assistant started 10 minutes ago; this pause began 5 minutes ago
-            # and was confirmed by its own apply.
-            scheduler._boot_at = now - timedelta(minutes=10)
-            storage.paused["front"] = _record(now, started_at=(now - timedelta(minutes=5)).isoformat())
-            await scheduler._async_handle_manual_overrides()
+            seen = []
+            # Ten minutes of 10-second checks, well past the 120 s window and the 90 s grace.
+            for step in range(61):
+                clock["now"] = start + timedelta(seconds=10 * step)
+                await scheduler._async_handle_manual_overrides()
+                record = storage.paused["front"]
+                seen.append((record["active"], bool(record.get("overridden"))))
+            reapplying = getattr(scheduler, "reapplying", list)()
             await scheduler.async_stop()
-            return storage, guard
+            return storage, guard, seen, reapplying, start
 
-        storage, guard = asyncio.run(scenario())
+        return asyncio.run(scenario())
     finally:
+        scheduler_module.datetime = real_datetime
         _restore(previous)
 
-    assert storage.paused["front"]["overridden"] is True
-    assert guard.calls == []
+
+def test_ha_restart_with_reapply_pending_for_the_whole_window_never_ends_the_pause():
+    """O1 kit repro (9916d6a, 1 of 6): pause started before the restart, re-apply pending throughout."""
+    storage, guard, seen, reapplying, _start = _o1_pending_run(-timedelta(minutes=2))
+    assert all(active and not overridden for active, overridden in seen)
+    assert storage.paused["front"]["active"] is True and not storage.paused["front"].get("overridden")
+    assert reapplying == ["front"], "the card shows that privacy is being restored"
+    # Re-applied with backoff (15 s, 30 s, 60 s, 120 s, 240 s, 300 s ...), not on every check.
+    assert 4 <= len(guard.calls) <= 8
+    assert {reason for _camera, reason in guard.calls} == {"ha_restarted"}
+
+
+def test_pause_recorded_after_the_ha_start_but_never_read_back_off_is_not_overridden():
+    """O1 kit evidence: the record's started_at came after the start (o1-run1-period.json)."""
+    storage, guard, seen, reapplying, _start = _o1_pending_run(timedelta(seconds=5))
+    assert all(active and not overridden for active, overridden in seen)
+    assert reapplying == ["front"]
+    assert guard.calls
+
+

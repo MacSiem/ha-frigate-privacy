@@ -5,16 +5,16 @@ import {JSDOM} from 'jsdom';
 
 const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
 for(const path of ['ha-frigate-privacy.js','custom_components/ha_frigate_privacy/www/ha-frigate-privacy-card.js']){
- async function fixture({method='_getRoutes',lazy=false,reject=false,held=false}={}){
+ async function fixture({method='_getRoutes',lazy=false,reject=false,held=false,moreInfo=false}={}){
   const dom=new JSDOM('<html><body></body></html>',{runScripts:'dangerously',pretendToBeVisual:true,url:'http://localhost/'}),w=dom.window;
-  const made=[],loads=[];let complete,privacyEvent;
+  const made=[],loads=[],imports=[];let complete,privacyEvent;
   class Picture extends w.HTMLElement {
    setConfig(config){this.previewConfig=config;}
    set hass(value){assert.ok(this.previewConfig,'configuration precedes hass');this.realHass=value;}
   }
   const define=()=>{if(!w.customElements.get('hui-picture-entity-card'))w.customElements.define('hui-picture-entity-card',Picture);};
   if(!lazy)define();
-  const helpers={createCardElement(config){const node=w.document.createElement('hui-picture-entity-card');made.push(node);if(node.setConfig)node.setConfig(config);else w.customElements.whenDefined(node.localName).then(()=>{w.customElements.upgrade(node);node.setConfig(config);});return node;}};
+  const helpers={...(moreInfo?{importMoreInfoControl(domain){imports.push(domain);if(!w.customElements.get('ha-camera-stream'))w.customElements.define('ha-camera-stream',class extends w.HTMLElement{});}}:{}),createCardElement(config){const node=w.document.createElement('hui-picture-entity-card');made.push(node);if(node.setConfig)node.setConfig(config);else w.customElements.whenDefined(node.localName).then(()=>{w.customElements.upgrade(node);node.setConfig(config);});return node;}};
   class Resolver extends w.HTMLElement{}
   Resolver.prototype[method]=function(panels){assert.equal(this.isConnected,false);const name=panels[0].url_path;return {routes:{[name]:{load:async()=>{loads.push(name);if(held)await new Promise(resolve=>{complete=resolve;});if(reject)throw Error('PRIVATE_LOADER_ERROR');w.loadCardHelpers=async()=>helpers;}}}};};
   w.customElements.define('partial-panel-resolver',Resolver);
@@ -22,7 +22,7 @@ for(const path of ['ha-frigate-privacy.js','custom_components/ha_frigate_privacy
   const c=w.document.createElement('ha-frigate-privacy');c.setConfig({show_support:false});w.document.body.append(c);
   const state={cameras:[{camera_id:'front',entity_id:'camera.front',name:'Front',switches:[]}],paused:{},last_operations:{},schedules:[]};
   const hass={language:'en',user:{id:'admin',is_admin:true},connection:{connected:true,subscribeEvents:async callback=>{privacyEvent=callback;return ()=>{};}},config:{time_zone:'UTC'},states:{},callWS:async()=>state};c.hass=hass;await tick();
-  return {c,w,made,loads,hass,define,firePrivacy:data=>privacyEvent({data}),release:()=>complete(),open:()=>c.shadowRoot.querySelector('[data-preview-camera]').click(),close(){c.remove();w.close();}};
+  return {c,w,made,loads,imports,hass,define,firePrivacy:data=>privacyEvent({data}),release:()=>complete(),open:()=>c.shadowRoot.querySelector('[data-preview-camera]').click(),close(){c.remove();w.close();}};
  }
  for(const method of ['_getRoutes','getRoutes'])test(path+': standalone preview bootstraps native route via '+method,async()=>{
   const f=await fixture({method});try{assert.equal(f.loads.length,0);f.open();await tick();assert.equal(f.loads.length,1);assert.equal(f.made.length,1);assert.equal(f.made[0].isConnected,true);assert.equal(f.made[0].previewConfig.entity,'camera.front');assert.equal(f.made[0].realHass,f.hass);assert.equal(f.w.location.pathname,'/');assert.equal(f.w.document.querySelector('partial-panel-resolver'),null);}finally{f.close();}
@@ -105,6 +105,21 @@ for(const path of ['ha-frigate-privacy.js','custom_components/ha_frigate_privacy
    f.c.hass={...f.hass};await tick();
    assert.equal(f.c.shadowRoot.querySelector('ha-camera-stream'),null,value+': an open player closes when the camera goes off');
   }finally{f.close();}}
+ });
+ test(path+': the camera player is mounted without creating and dropping a picture-entity card (QA D5)',async()=>{
+  // HA's player module already loaded: no card at all.
+  let f=await fixture();try{
+   f.w.customElements.define('ha-camera-stream',class extends f.w.HTMLElement{});
+   f.hass.states['camera.front']={entity_id:'camera.front',state:'streaming',attributes:{}};
+   f.open();await tick();
+   assert.ok(f.c.shadowRoot.querySelector('ha-camera-stream'));assert.equal(f.made.length,0,'no picture-entity card is created');
+  }finally{f.close();}
+  // Not loaded yet: HA's camera more-info control loads it, still no card.
+  f=await fixture({moreInfo:true});try{
+   f.hass.states['camera.front']={entity_id:'camera.front',state:'streaming',attributes:{}};
+   f.open();await tick();await tick();
+   assert.deepEqual(f.imports,['camera']);assert.ok(f.c.shadowRoot.querySelector('ha-camera-stream'));assert.equal(f.made.length,0);
+  }finally{f.close();}
  });
  test(path+': combined checkbox sends selected features and live view',async()=>{
   const f=await fixture();try{

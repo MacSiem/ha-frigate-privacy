@@ -870,6 +870,14 @@ The integration marks the pause as a terminal manual override and performs no
 additional camera or switch control. For a schedule, the same active coverage is not
 immediately re-applied; a later schedule occurrence can start a fresh pause.
 
+A Home Assistant restart is never such a change. After a start Frigate's entities can
+report their defaults (everything on) until Frigate's MQTT state arrives. A pause
+counts as overridden only after Home Assistant has read all of its targets back off
+in the current run; until then the integration keeps privacy on and turns the targets
+off again through Home Assistant's switch and camera services, with growing intervals
+(15 seconds up to 5 minutes). The card shows "Restoring privacy after the Home
+Assistant restart" meanwhile.
+
 **Can guests (non-admin users) view or control the card?**
 No. The card explains the permission boundary without requesting camera topology or
 schedule data.

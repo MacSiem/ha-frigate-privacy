@@ -437,6 +437,10 @@ async def _ws_get_state(
         return
     state = project_camera_records(hass, state)
     state["recovery_ready"] = bucket.get(DATA_RECOVERY_READY, False)
+    scheduler = bucket.get(DATA_SCHEDULER)
+    reapplying = getattr(scheduler, "reapplying", None)
+    # Pauses being re-applied after a restart until their targets read back off.
+    state["reapplying"] = reapplying() if callable(reapplying) else []
     state["cameras"] = _cameras_with_channels(hass)
     try:
         from .scheduler import frigate_camera_groups  # noqa: PLC0415

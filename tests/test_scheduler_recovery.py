@@ -178,6 +178,18 @@ class _OverrideHass(_Hass):
         self.services = _Services()
 
 
+def _confirmed_scheduler(hass, storage):
+    """A scheduler that already read every paused target back off in this run.
+
+    Since 6.11.0 (QA O1) only a change after such a confirmation is a manual
+    override; tests/test_restart_settle.py covers the unconfirmed case.
+    """
+    scheduler = scheduler_module.FrigatePrivacyScheduler(hass, storage)
+    for camera_id, record in storage.paused.items():
+        scheduler._confirmed[camera_id] = record.get("started_at")
+    return scheduler
+
+
 def test_camera_entity_override_is_detected_and_notification_is_redacted():
     async def scenario():
         now = datetime.now(timezone.utc)
@@ -214,7 +226,7 @@ def test_camera_entity_override_is_detected_and_notification_is_redacted():
             }
 
         scheduler_module.decide_manual_override = decide
-        scheduler = scheduler_module.FrigatePrivacyScheduler(hass, storage)
+        scheduler = _confirmed_scheduler(hass, storage)
         await scheduler._async_handle_manual_overrides()
         return hass, storage
 
@@ -302,7 +314,7 @@ def test_manual_override_never_delegates_authority_to_resume_targets():
             raise AssertionError("external state changes must never authorize resume")
 
         scheduler_module.async_resume_camera = forbidden_resume
-        scheduler = scheduler_module.FrigatePrivacyScheduler(hass, storage)
+        scheduler = _confirmed_scheduler(hass, storage)
         await scheduler._async_handle_manual_overrides()
         return hass, storage
 
@@ -813,7 +825,7 @@ def test_mqtt_channel_turned_back_on_marks_pause_overridden():
             recently_disturbed=lambda _prefix: False,
         )
         hass.data = {scheduler_module.DOMAIN: {"channels": bridge}}
-        await scheduler_module.FrigatePrivacyScheduler(hass, storage)._async_handle_manual_overrides()
+        await _confirmed_scheduler(hass, storage)._async_handle_manual_overrides()
         return hass, storage.paused["front"]
 
     previous = scheduler_module.decide_manual_override

@@ -185,6 +185,20 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
     }
   });
 
+  test(sourcePath + ': a pause being re-applied after a restart says privacy is being restored (QA O1)', async () => {
+    for (const [language, pattern] of [['pl', /Przywracam prywatność po restarcie Home Assistant.*Prywatność pozostaje włączona/], ['en', /Restoring privacy after the Home Assistant restart.*Privacy stays on/]]) {
+      const record = {camera_id:'front', phase:'paused', active:true, stream_type:'all', source:'manual'};
+      const f = await fixture({admin:true, language, state:adminState({paused:{front:record}, reapplying:['front']})});
+      try {
+        const note = f.r.querySelector('[data-reapplying="front"]');
+        assert.ok(note, language);
+        assert.match(note.textContent, pattern);
+      } finally { f.close(); }
+    }
+    const f = await fixture({admin:true, state:adminState({paused:{front:{camera_id:'front', phase:'paused', active:true, stream_type:'all', source:'manual'}}})});
+    try { assert.equal(f.r.querySelector('[data-reapplying]'), null, 'no note once the targets read back off'); } finally { f.close(); }
+  });
+
   test(sourcePath + ': paused camera shows restream status, open sessions and who turned privacy on', async () => {
     const record = {camera_id:'front', phase:'paused', active:true, stream_type:'all', source:'manual', request_user_id:'u1',
       restream:{status:'detached', reason:null, cut:1, uncovered:0, open_sessions:2, verified_at:'2026-12-20T10:00:00+00:00', reapplied:0}};

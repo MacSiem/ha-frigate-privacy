@@ -1581,6 +1581,7 @@ const createPanelToolbar = () => {
       const n=safe.notifications;
       this._notifications=n&&typeof n==='object'&&!Array.isArray(n)&&typeof n.destination==='string'&&typeof n.available==='boolean'?{destination:n.destination,label:typeof n.label==='string'?n.label:n.destination,available:n.available,events:n.events&&typeof n.events==='object'?n.events:{}}:null;
       this._hardStop=this._parseHardStop(safe.hard_stop);
+      this._reapplying=Array.isArray(safe.reapplying)?safe.reapplying.filter(id=>typeof id==='string'):[];
       const producerKey = JSON.stringify([safe.paused || {}, safe.last_operations || {}]);
       if (producerKey !== this._periodProducerKey && (this._periodInfo || this._periodWire)) this._invalidatePeriods('discarded');
       this._periodProducerKey = producerKey;
@@ -2088,6 +2089,13 @@ const createPanelToolbar = () => {
       const record = records[id];
       return record && typeof record === 'object' && !Array.isArray(record) ? record : null;
     }
+    _reapplyNote(cameraId) {
+      if (!(this._reapplying||[]).includes(cameraId)) return '';
+      const text = this._lang==='pl'
+        ? 'Przywracam prywatność po restarcie Home Assistant: funkcje kamery są ponownie wyłączane, czekam na potwierdzenie z Frigate. Prywatność pozostaje włączona, a restart nie kończy jej sam.'
+        : 'Restoring privacy after the Home Assistant restart: the camera features are being turned off again, waiting for Frigate to confirm. Privacy stays on; a restart never ends it by itself.';
+      return `<div class="helper" data-reapplying="${_esc(cameraId)}">${_esc(text)}</div>`;
+    }
     _cameraFeedback(cam) {
       const activeRecord = this._ownCameraRecord(this._paused, cam.camera_id);
       const record = activeRecord || this._ownCameraRecord(this._lastOperations, cam.camera_id);
@@ -2117,7 +2125,7 @@ const createPanelToolbar = () => {
       const videoNote = videoUnconfirmed ? `<div class="helper" data-video-stop-unconfirmed>${_esc(this._lang==='pl'
         ? 'Stan encji HA nie potwierdza zatrzymania zewnętrznego obrazu.'
         : 'The HA entity state does not confirm that external video stopped.')}</div>` : '';
-      return `<div class="camera-feedback" data-camera-feedback="${_esc(cam.camera_id)}">${request}<span class="phase ${phase}" data-camera-phase="${phase}">${_esc(this._periodText(phase))}</span><div class="helper">${_esc(scopeLabel)}: ${_esc(scope)}${minutes !== null ? ` · ${_esc(this._lang==='pl'?'Czas timera':'Timer duration')}: ${minutes} min` : ''}</div>${activeRecord ? this._confirmedStopped(cam, record) : ''}${scheduleNote}${videoNote}${activeRecord ? this._restreamNote(record) : this._restreamNote(record, true)}${this._auditNote(record)}${this._streamBoundary(cam)}${activeRecord ? `<div class="camera-deadline-row"><span class="helper" data-camera-deadline="${_esc(cam.camera_id)}">${_esc(this._cameraDeadline(record))}</span><span class="camera-countdown" data-camera-countdown="${_esc(cam.camera_id)}" role="timer"></span></div>${this._cameraProgress(record)!==null?`<progress class="camera-progress" data-camera-progress="${_esc(cam.camera_id)}" max="100" value="0" aria-label="${_esc(this._lang==='pl'?'Upływ zaplanowanego czasu':'Planned time elapsed')}"></progress>`:''}` : ''}${evidence.length ? `<details class="evidence"><summary>${_esc(t.evidence)}</summary><div class="evidence-list">${evidence.map(text=>`<div>${_esc(text)}</div>`).join('')}</div></details>` : ''}</div>`;
+      return `<div class="camera-feedback" data-camera-feedback="${_esc(cam.camera_id)}">${request}<span class="phase ${phase}" data-camera-phase="${phase}">${_esc(this._periodText(phase))}</span><div class="helper">${_esc(scopeLabel)}: ${_esc(scope)}${minutes !== null ? ` · ${_esc(this._lang==='pl'?'Czas timera':'Timer duration')}: ${minutes} min` : ''}</div>${activeRecord ? this._confirmedStopped(cam, record) : ''}${scheduleNote}${videoNote}${activeRecord ? this._reapplyNote(cam.camera_id)+this._restreamNote(record) : this._restreamNote(record, true)}${this._auditNote(record)}${this._streamBoundary(cam)}${activeRecord ? `<div class="camera-deadline-row"><span class="helper" data-camera-deadline="${_esc(cam.camera_id)}">${_esc(this._cameraDeadline(record))}</span><span class="camera-countdown" data-camera-countdown="${_esc(cam.camera_id)}" role="timer"></span></div>${this._cameraProgress(record)!==null?`<progress class="camera-progress" data-camera-progress="${_esc(cam.camera_id)}" max="100" value="0" aria-label="${_esc(this._lang==='pl'?'Upływ zaplanowanego czasu':'Planned time elapsed')}"></progress>`:''}` : ''}${evidence.length ? `<details class="evidence"><summary>${_esc(t.evidence)}</summary><div class="evidence-list">${evidence.map(text=>`<div>${_esc(text)}</div>`).join('')}</div></details>` : ''}</div>`;
     }
     _featureLabel(name) {
       const pl=this._lang==='pl', t=this._t;
@@ -2293,17 +2301,15 @@ const createPanelToolbar = () => {
       try {
         const helpers = await this._loadPreviewHelpers();
         if (!current()) return;
-        // Native HA card owns authentication and stream lifecycle. No external camera URLs or secrets.
-        const node = await helpers.createCardElement({type:'picture-entity',entity,camera_view:'live',show_name:false,show_state:false,tap_action:{action:'none'},hold_action:{action:'none'},double_tap_action:{action:'none'}});
-        if (!current()) { node?.remove(); return; }
-        if (node?.localName !== 'hui-picture-entity-card') throw new Error('preview_unavailable');
-        // createCardElement starts the lazy import but can return before upgrade.
-        await this._previewWait(customElements.whenDefined(node.localName));
-        if (!current()) { node.remove(); return; }
-        customElements.upgrade(node);
-        if (typeof node.setConfig !== 'function') throw new Error('preview_unavailable');
-        // Picture-entity imports ha-camera-stream in supported HA frontends. Use its
-        // public muted/stateObj properties without reaching into another shadow root.
+        // HA's own camera player (auth and stream lifecycle stay in HA; no camera
+        // URLs or secrets here). Its module is loaded by the camera more-info
+        // control; a picture-entity card is only the fallback for frontends
+        // without that helper. A card created and then dropped for the player
+        // made HA's image request /undefined (6.11.0 QA, D5).
+        if (this._hass?.states?.[entity] && !customElements.get('ha-camera-stream') && typeof helpers.importMoreInfoControl === 'function') {
+          try { helpers.importMoreInfoControl('camera'); await this._previewWait(customElements.whenDefined('ha-camera-stream')); } catch (_) { /* fall back to the card */ }
+          if (!current()) return;
+        }
         const state = this._hass?.states?.[entity];
         if (state && customElements.get('ha-camera-stream')) {
           const stream=document.createElement('ha-camera-stream');
@@ -2312,10 +2318,18 @@ const createPanelToolbar = () => {
           const label=()=>{button.textContent=this._lang==='pl'?(stream.muted?'Włącz dźwięk podglądu':'Wycisz dźwięk podglądu'):(stream.muted?'Enable preview sound':'Mute preview sound');button.setAttribute('aria-pressed',String(!stream.muted));};
           button.addEventListener('click',()=>{if(!current())return;stream.muted=!stream.muted;label();}); label();
           this._previewNode=stream; this.shadowRoot.querySelector('[data-preview-host]').replaceChildren(stream,button);
-        } else {
-          node.hass = this._hass; this._previewNode = node;
-          this.shadowRoot.querySelector('[data-preview-host]').replaceChildren(node);
+          return;
         }
+        const node = await helpers.createCardElement({type:'picture-entity',entity,camera_view:'live',show_name:false,show_state:false,tap_action:{action:'none'},hold_action:{action:'none'},double_tap_action:{action:'none'}});
+        if (!current()) { node?.remove(); return; }
+        if (node?.localName !== 'hui-picture-entity-card') throw new Error('preview_unavailable');
+        // createCardElement starts the lazy import but can return before upgrade.
+        await this._previewWait(customElements.whenDefined(node.localName));
+        if (!current()) { node.remove(); return; }
+        customElements.upgrade(node);
+        if (typeof node.setConfig !== 'function') throw new Error('preview_unavailable');
+        node.hass = this._hass; this._previewNode = node;
+        this.shadowRoot.querySelector('[data-preview-host]').replaceChildren(node);
       } catch (_) {
         if (current()) { this._previewFailed = true; this.shadowRoot.querySelector('[data-preview-host]').textContent = this._cameraStrings().failed; }
       } finally { if (this._previewLoad === wire) this._previewLoad = null; }
