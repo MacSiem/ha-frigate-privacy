@@ -486,6 +486,7 @@ def complete_scope(hass: HomeAssistant, base: str, record: dict[str, Any]) -> di
     updates: dict[str, Any] = {}
     if extra:
         updates["unknown_prepause"] = [*(record.get("unknown_prepause") or []), *extra]
+        updates["migrated_unknown"] = [*(record.get("migrated_unknown") or []), *extra]
     camera = record.get("camera_entity_id")
     if want_camera and camera and not (record.get("camera_toggled") or record.get("camera_preexisting_off")
                                        or record.get("camera_unknown_prepause")):
@@ -493,7 +494,59 @@ def complete_scope(hass: HomeAssistant, base: str, record: dict[str, Any]) -> di
             updates["camera_preexisting_off"] = True
         else:
             updates["camera_unknown_prepause"] = True
+            updates["camera_migrated_unknown"] = True
     return updates
+
+
+def unknown_left_off(hass: HomeAssistant, record: dict[str, Any]) -> list[str]:
+    """Targets whose state before the pause is unknown and that are off now."""
+    left = []
+    for entity_id in record.get("unknown_prepause") or []:
+        state = hass.states.get(entity_id)
+        if state is not None and state.state == "off":
+            left.append(entity_id)
+    camera = record.get("camera_entity_id")
+    if (record.get("camera_unknown_prepause") and camera and hass.states.get(camera) is not None
+            and hass.states.get(camera).state not in UNAVAILABLE_STATES and not _camera_is_enabled(hass, camera)):
+        left.append(camera)
+    return left
+
+
+async def async_report_unknown_left_off(
+    hass: HomeAssistant, storage: FrigatePrivacyStorage, base: str, record: dict[str, Any]
+) -> list[str]:
+    """At the end of a pause, leave targets of unknown earlier state off and say so.
+
+    Owner decision 21.12 (6.11.0): nothing is turned on without knowing it was
+    on before the pause; one notification and a note in the card name them.
+    """
+    left = unknown_left_off(hass, record)
+    if not left:
+        return []
+    await storage.async_update_record(base, unknown_left_off=left)
+    names = ", ".join(
+        str((hass.states.get(entity_id).attributes or {}).get("friendly_name") or entity_id) for entity_id in left
+    )
+    polish = str(getattr(getattr(hass, "config", None), "language", "") or "").lower().startswith("pl")
+    reference = hashlib.sha256(f"unknown-left-off\0{base}".encode()).hexdigest()[:16]
+    try:
+        await hass.services.async_call(
+            "persistent_notification",
+            "create",
+            {
+                "notification_id": f"{DOMAIN}_unknown_left_off_{reference}",
+                "title": "Frigate Privacy: pozostawiono wyłączone" if polish else "Frigate Privacy: left off",
+                "message": (
+                    f"Stan sprzed pauzy nieznany — {names} pozostały wyłączone, włącz ręcznie, jeśli trzeba."
+                    if polish else
+                    f"State before the pause unknown — {names} stayed off, turn on manually if needed."
+                ),
+            },
+            blocking=False,
+        )
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("Could not create the left-off notification (%s)", type(err).__name__)
+    return left
 
 
 async def async_restore_after_override(
@@ -551,6 +604,7 @@ async def async_restore_after_override(
         outcome = await channel_control.async_set_channel(hass, item, str(item.get("previous")), bridge=bridge)
         results[f"channel:{name}"] = "restored" if outcome == "confirmed" else str(outcome)
     await storage.async_update_record(base, override_restore=results)
+    await async_report_unknown_left_off(hass, storage, base, record)
     return results
 
 
@@ -2517,6 +2571,7 @@ async def _async_resume_camera_locked(
                 operation_history=failed_history,
             )
             return result
+        await async_report_unknown_left_off(hass, storage, base, paused)
         hass.bus.async_fire(EVENT_STATE_CHANGED, {"camera_id": base})
         fire_public_event(
             hass, "resumed", base, await _latest_record(storage, base),
@@ -2884,7 +2939,7 @@ def _remap_identity_snapshot(hass: HomeAssistant, state: dict[str, Any]) -> dict
         mapping[old] = matches[0]
     if len(set(mapping.values())) != len(mapping):
         return None
-    fields = ("camera_entity_id", "switches", "planned_switches", "preexisting_off", "unknown_prepause", "unavailable", "failed", "skipped", "extension_base_switches", "extension_planned_switches", "overridden_switches", "target_outcomes", "resume_target_outcomes", "last_verified_actual_state")
+    fields = ("camera_entity_id", "switches", "planned_switches", "preexisting_off", "unknown_prepause", "migrated_unknown", "unknown_left_off", "unavailable", "failed", "skipped", "extension_base_switches", "extension_planned_switches", "overridden_switches", "target_outcomes", "resume_target_outcomes", "last_verified_actual_state")
     def replace(value):
         if isinstance(value, str):
             return mapping.get(value, value)

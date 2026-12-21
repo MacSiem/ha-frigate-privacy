@@ -185,6 +185,21 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
     }
   });
 
+  test(sourcePath + ': targets of unknown earlier state left off after a pause are named (owner 21.12)', async () => {
+    for (const [language, pattern] of [['pl', /Stan sprzed pauzy nieznany — .+, .+ pozostały wyłączone, włącz ręcznie, jeśli trzeba/], ['en', /State before the pause unknown — .+, .+ stayed off, turn on manually if needed/]]) {
+      const record = {camera_id:'front', phase:'active', active:false, stream_type:'all', source:'manual',
+        unknown_left_off:['camera.front', 'switch.front_motion']};
+      const f = await fixture({admin:true, language, state:adminState({last_operations:{front:record}})});
+      try {
+        const note = f.r.querySelector('[data-unknown-left-off]');
+        assert.ok(note, language);
+        assert.match(note.textContent, pattern);
+      } finally { f.close(); }
+    }
+    const f = await fixture({admin:true, state:adminState({last_operations:{front:{camera_id:'front', phase:'active', active:false, stream_type:'all', source:'manual'}}})});
+    try { assert.equal(f.r.querySelector('[data-unknown-left-off]'), null); } finally { f.close(); }
+  });
+
   test(sourcePath + ': a pause being re-applied after a restart says privacy is being restored (QA O1)', async () => {
     for (const [language, pattern] of [['pl', /Przywracam prywatność po restarcie Home Assistant.*Prywatność pozostaje włączona/], ['en', /Restoring privacy after the Home Assistant restart.*Privacy stays on/]]) {
       const record = {camera_id:'front', phase:'paused', active:true, stream_type:'all', source:'manual'};

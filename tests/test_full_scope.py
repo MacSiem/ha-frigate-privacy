@@ -113,7 +113,7 @@ def test_after_a_manual_override_the_other_targets_return_to_their_state_before_
     assert results["switch.front_recordings"] == "restored" and results["camera.front"] == "restored"
 
 
-def test_older_records_are_completed_to_the_whole_scope_without_turning_anything_on():
+def test_older_records_are_completed_without_turning_anything_on_and_unknown_targets_stay_off():
     async def scenario():
         hass, storage, broker, bridge = _hass()
         guard = resilience.FrigateRestartGuard(hass, storage, bridge)
@@ -131,14 +131,41 @@ def test_older_records_are_completed_to_the_whole_scope_without_turning_anything
         await guard.async_reenforce("front", "ha_restarted", allow_interrupted=True)
         record = dict(storage.paused["front"])
         await control.async_resume_camera(hass, storage, "front")
+        hass.final_record = dict(storage.paused["front"])
         await guard.async_stop()
         return hass, updates, calls_during_migration, record
 
     hass, updates, calls, record = asyncio.run(scenario())
     assert calls == []
     assert set(updates["unknown_prepause"]) == set(SWITCHES[1:]) and updates["camera_unknown_prepause"] is True
-    # Seen on after the restart and turned off: restored when the pause ends.
-    assert set(record["switches"]) == set(SWITCHES) and record["camera_toggled"] is True
-    assert record["unknown_prepause"] == [] and record["phase"] == "paused"
-    assert all(_state(hass, entity_id) == "on" for entity_id in SWITCHES)
-    assert _state(hass, "camera.front") == "streaming"
+    # Turned off after the restart, but on after a restart says nothing about
+    # the state before the pause: they stay off when the pause ends, with one
+    # notification and a note (owner decision 21.12).
+    assert record["switches"] == ["switch.front_detect"] and not record.get("camera_toggled")
+    assert set(record["unknown_prepause"]) == set(SWITCHES[1:]) and record["phase"] == "paused"
+    assert _state(hass, "switch.front_detect") == "on"
+    assert all(_state(hass, entity_id) == "off" for entity_id in SWITCHES[1:])
+    assert not control._camera_is_enabled(hass, "camera.front")
+    assert ("camera", "turn_on", "camera.front") not in hass.services.calls
+    notes = [call for call in hass.services.calls if call[0] == "persistent_notification"]
+    assert len(notes) == 1
+    assert set(hass.final_record["unknown_left_off"]) == {*SWITCHES[1:], "camera.front"}
+
+
+def test_a_target_unavailable_at_the_pause_and_seen_on_is_turned_on_again_at_the_end():
+    async def scenario():
+        hass, storage, broker, bridge = _hass(switch__front_motion="unavailable")
+        guard = resilience.FrigateRestartGuard(hass, storage, bridge)
+        await bridge.async_ensure(resil.PREFIX)
+        await control.async_pause_camera(hass, storage, "front")
+        unknown = list(storage.paused["front"]["unknown_prepause"])
+        hass.states.values["switch.front_motion"].state = "on"
+        await guard.async_reenforce("front", "ha_restarted", allow_interrupted=True)
+        await control.async_resume_camera(hass, storage, "front")
+        await guard.async_stop()
+        return hass, storage, unknown
+
+    hass, storage, unknown = asyncio.run(scenario())
+    assert unknown == ["switch.front_motion"]
+    assert _state(hass, "switch.front_motion") == "on"
+    assert not storage.paused["front"].get("unknown_left_off")

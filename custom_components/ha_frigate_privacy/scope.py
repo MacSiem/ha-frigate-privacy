@@ -33,7 +33,11 @@ def adopt_unknown_targets(record: dict[str, Any], outcomes: dict[str, str]) -> d
     off (like a target that was already off).
     """
     updates: dict[str, Any] = {}
-    unknown = list(record.get("unknown_prepause") or [])
+    # Targets added by the migration of an older record: seen on after a
+    # restart says nothing about their state before the pause (owner decision
+    # 21.12), so they stay unknown and are left off when the pause ends.
+    migrated = set(record.get("migrated_unknown") or [])
+    unknown = [entity_id for entity_id in record.get("unknown_prepause") or [] if entity_id not in migrated]
     switches = list(record.get("switches") or [])
     preexisting = list(record.get("preexisting_off") or [])
     left = []
@@ -49,12 +53,12 @@ def adopt_unknown_targets(record: dict[str, Any], outcomes: dict[str, str]) -> d
     unavailable = list(record.get("unavailable") or [])
     if left != unknown:
         updates.update(switches=list(dict.fromkeys(switches)), preexisting_off=list(dict.fromkeys(preexisting)),
-                       unknown_prepause=left)
+                       unknown_prepause=[*left, *(e for e in record.get("unknown_prepause") or [] if e in migrated)])
         for entity_id in unknown:
             if entity_id not in left:
                 target_outcomes[entity_id] = "paused" if outcomes.get(entity_id) == "reapplied" else "preexisting_off"
     camera = record.get("camera_entity_id")
-    if record.get("camera_unknown_prepause") and camera:
+    if record.get("camera_unknown_prepause") and camera and not record.get("camera_migrated_unknown"):
         outcome = outcomes.get(camera)
         if outcome == "reapplied":
             updates.update(camera_toggled=True, camera_unknown_prepause=False)

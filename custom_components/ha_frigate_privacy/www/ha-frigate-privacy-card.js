@@ -2125,7 +2125,7 @@ const createPanelToolbar = () => {
       const videoNote = videoUnconfirmed ? `<div class="helper" data-video-stop-unconfirmed>${_esc(this._lang==='pl'
         ? 'Stan encji HA nie potwierdza zatrzymania zewnętrznego obrazu.'
         : 'The HA entity state does not confirm that external video stopped.')}</div>` : '';
-      return `<div class="camera-feedback" data-camera-feedback="${_esc(cam.camera_id)}">${request}<span class="phase ${phase}" data-camera-phase="${phase}">${_esc(this._periodText(phase))}</span><div class="helper">${_esc(scopeLabel)}: ${_esc(scope)}${minutes !== null ? ` · ${_esc(this._lang==='pl'?'Czas timera':'Timer duration')}: ${minutes} min` : ''}</div>${activeRecord ? this._confirmedStopped(cam, record) : ''}${scheduleNote}${videoNote}${activeRecord ? this._reapplyNote(cam.camera_id)+this._restreamNote(record) : this._restreamNote(record, true)}${this._auditNote(record)}${this._streamBoundary(cam)}${activeRecord ? `<div class="camera-deadline-row"><span class="helper" data-camera-deadline="${_esc(cam.camera_id)}">${_esc(this._cameraDeadline(record))}</span><span class="camera-countdown" data-camera-countdown="${_esc(cam.camera_id)}" role="timer"></span></div>${this._cameraProgress(record)!==null?`<progress class="camera-progress" data-camera-progress="${_esc(cam.camera_id)}" max="100" value="0" aria-label="${_esc(this._lang==='pl'?'Upływ zaplanowanego czasu':'Planned time elapsed')}"></progress>`:''}` : ''}${evidence.length ? `<details class="evidence"><summary>${_esc(t.evidence)}</summary><div class="evidence-list">${evidence.map(text=>`<div>${_esc(text)}</div>`).join('')}</div></details>` : ''}</div>`;
+      return `<div class="camera-feedback" data-camera-feedback="${_esc(cam.camera_id)}">${request}<span class="phase ${phase}" data-camera-phase="${phase}">${_esc(this._periodText(phase))}</span><div class="helper">${_esc(scopeLabel)}: ${_esc(scope)}${minutes !== null ? ` · ${_esc(this._lang==='pl'?'Czas timera':'Timer duration')}: ${minutes} min` : ''}</div>${activeRecord ? this._confirmedStopped(cam, record) : ''}${scheduleNote}${videoNote}${activeRecord ? this._reapplyNote(cam.camera_id)+this._restreamNote(record) : this._restreamNote(record, true)+this._unknownLeftNote(record)}${this._auditNote(record)}${this._streamBoundary(cam)}${activeRecord ? `<div class="camera-deadline-row"><span class="helper" data-camera-deadline="${_esc(cam.camera_id)}">${_esc(this._cameraDeadline(record))}</span><span class="camera-countdown" data-camera-countdown="${_esc(cam.camera_id)}" role="timer"></span></div>${this._cameraProgress(record)!==null?`<progress class="camera-progress" data-camera-progress="${_esc(cam.camera_id)}" max="100" value="0" aria-label="${_esc(this._lang==='pl'?'Upływ zaplanowanego czasu':'Planned time elapsed')}"></progress>`:''}` : ''}${evidence.length ? `<details class="evidence"><summary>${_esc(t.evidence)}</summary><div class="evidence-list">${evidence.map(text=>`<div>${_esc(text)}</div>`).join('')}</div></details>` : ''}</div>`;
     }
     _featureLabel(name) {
       const pl=this._lang==='pl', t=this._t;
@@ -2174,6 +2174,13 @@ const createPanelToolbar = () => {
       const record = cam && this._ownCameraRecord(this._previewRecords, cam.camera_id);
       const active = record && record.phase !== 'active' && (record.active !== false || ['pausing','paused','partial','resuming','error'].includes(record.phase));
       return !!(active && (record.extension === true || ['all','camera','live_view'].includes(record.stream_type) || (Array.isArray(record.features) && record.features.some(item=>['camera','live_view'].includes(item)))));
+    }
+    _unknownLeftNote(record) {
+      // Owner decision 21.12 (6.11.0): targets of unknown earlier state stay off after the pause.
+      const left=Array.isArray(record?.unknown_left_off)?record.unknown_left_off:[];
+      if(!left.length)return '';
+      const pl=this._lang==='pl', names=[...new Set(left.map(target=>this._featureLabel(this._targetFeature(target)||target)))].join(', ');
+      return `<div class="helper not-confirmed" data-unknown-left-off>${_esc(pl?`Stan sprzed pauzy nieznany — ${names} pozostały wyłączone, włącz ręcznie, jeśli trzeba`:`State before the pause unknown — ${names} stayed off, turn on manually if needed`)}</div>`;
     }
     _restreamNote(record, ended=false) {
       const r=record?.restream; if(!r||typeof r!=='object')return '';

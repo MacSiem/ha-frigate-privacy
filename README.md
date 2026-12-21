@@ -883,7 +883,10 @@ off again through Home Assistant's switch and camera services, with growing inte
 failed. The card shows "Restoring privacy after the Home Assistant restart" meanwhile.
 "Its targets" are the whole scope of the pause: the camera and every Frigate switch of
 the chosen scope, also those that were already off when the pause started. They stay
-off until the pause ends and then return to their state before it.
+off until the pause ends and then return to their state before it. A target whose state
+before the pause is unknown (for example one added to a pause stored by an earlier version)
+is not turned on when the pause ends: it stays off, and a Home Assistant notification and
+the card name it so you can turn it on manually if needed.
 
 **Can guests (non-admin users) view or control the card?**
 No. The card explains the permission boundary without requesting camera topology or
