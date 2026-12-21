@@ -253,3 +253,66 @@ async def test_literal_password_goes_only_to_go2rtc_directly(hass: HomeAssistant
         assert not any("Sup3rSecret" in line for line in ha_side)
     finally:
         await server.close()
+
+
+class _GuardStorage:
+    """The storage calls the restream guard makes, over one in-memory record."""
+
+    def __init__(self, records):
+        self.records = records
+
+    async def async_get_paused(self, camera_id, *, include_inactive=False):
+        if camera_id is None:
+            return {k: deepcopy(v) for k, v in self.records.items() if include_inactive or v.get("active", True)}
+        record = self.records.get(camera_id)
+        return deepcopy(record) if record and (include_inactive or record.get("active", True)) else None
+
+    async def async_get_record(self, camera_id):
+        return deepcopy(self.records.get(camera_id))
+
+    async def async_transition_paused(self, camera_id, phase, **updates):
+        self.records[camera_id].update(deepcopy(updates), phase=phase)
+        return deepcopy(self.records[camera_id])
+
+    async def async_update_record(self, camera_id, **updates):
+        self.records[camera_id].update(deepcopy(updates))
+        return deepcopy(self.records[camera_id])
+
+
+class _NoMqtt:
+    def add_listener(self, _listener):
+        return lambda: None
+
+
+async def test_restream_guard_runs_every_30_s_in_the_event_loop(hass: HomeAssistant, frigate, caplog):
+    """QA D1: the periodic check ran in the executor and failed; it must cut a returned stream again."""
+    from datetime import timedelta
+
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    from custom_components.ha_frigate_privacy.resilience import RESTREAM_CHECK_SECONDS, FrigateRestartGuard
+
+    caplog.set_level(logging.INFO)
+    cut = await restream.async_detach(hass, _instance())
+    assert cut["status"] == "detached" and "bedroom" not in frigate.streams
+    storage = _GuardStorage({"bedroom": {"camera_id": "bedroom", "phase": "paused", "active": True, "restream": cut}})
+    guard = FrigateRestartGuard(hass, storage, _NoMqtt())
+    guard.async_start_restream_watch()
+    await hass.async_block_till_done()
+    try:
+        for cycle in (1, 2):
+            # go2rtc or Frigate restarted outside Home Assistant: the stream is back.
+            frigate.streams["bedroom"] = {"producers": [], "consumers": []}
+            async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=RESTREAM_CHECK_SECONDS * cycle + 1))
+            await hass.async_block_till_done()
+            task = guard._restream_task  # a background task: block_till_done does not wait for it
+            assert task is not None, "the interval callback started a check in the event loop"
+            await task
+            assert "bedroom" not in frigate.streams, f"cycle {cycle}: the guard cut the returned restream again"
+            assert storage.records["bedroom"]["restream"]["reapplied"] == cycle
+    finally:
+        await guard.async_stop()
+    errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert errors == [], [r.getMessage() for r in errors]
+    assert not any("no current event loop" in r.getMessage() for r in caplog.records)

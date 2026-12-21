@@ -2108,6 +2108,7 @@ async def _async_resume_camera_locked(
         if (state := hass.states.get(target)) is not None and state.state == "on"
     ]
     preexisting_guarded = [target for target in preexisting_off if target not in preexisting_changed]
+    restream_orphan = False
     try:
         # Restream first: Frigate reads its own restream once the camera is on.
         restream_state = paused.get("restream")
@@ -2117,7 +2118,15 @@ async def _async_resume_camera_locked(
                 storage, base, "resuming", restream=restored_stream,
                 updated_at=datetime.now(timezone.utc).isoformat(),
             )
-            if (restored_stream or {}).get("status") != "restored":
+            if restream_control.held_orphan(restored_stream):
+                # Owner decision 21.12 (6.11.0, D2): a literal camera password
+                # may only go to go2rtc's own API. When that API is unreachable
+                # the pause still ends as designed (camera and switches on);
+                # the cut stays owned as an orphan that the restream guard
+                # restores once go2rtc answers or Frigate restarts. Frigate's
+                # logged API is never used for it.
+                restream_orphan = True
+            elif (restored_stream or {}).get("status") != "restored":
                 failed.append(RESTREAM_TARGET)
         if not failed and paused.get("camera_toggled") and cam_entity:
             if _camera_is_enabled(hass, cam_entity):
@@ -2300,6 +2309,8 @@ async def _async_resume_camera_locked(
         result["channel_outcomes"] = dict(channel_resume)
         if channel_restore_failed:
             result["channel_restore_failed"] = True
+        if restream_orphan:
+            result["restream"] = restream_control.public(restored_stream)
         operation_history = _upsert_operation(
             operation_history,
             operation_id=operation_id,
@@ -2393,7 +2404,8 @@ async def _async_resume_camera_locked(
         fire_public_event(
             hass, "resumed", base, await _latest_record(storage, base),
             phase="active", source=event_source, operation_id=operation_id,
-            reason="channel_restore_incomplete" if channel_restore_failed else None,
+            reason=("restream_not_restored" if restream_orphan
+                    else "channel_restore_incomplete" if channel_restore_failed else None),
         )
         return result
 

@@ -341,6 +341,20 @@ def owns_streams(record: Mapping[str, Any] | None) -> bool:
     return isinstance(record, Mapping) and record.get("status") in OWNED_STATES and bool(record.get("roots"))
 
 
+def held_orphan(record: Mapping[str, Any] | None) -> bool:
+    """A restore that waits for go2rtc's own API (literal password, never via Frigate).
+
+    The pause may end anyway: the guard restores the stream once go2rtc
+    answers, or closes the record when a Frigate restart recreated it.
+    """
+    return (
+        isinstance(record, Mapping)
+        and record.get("status") == "restore_failed"
+        and record.get("reason") == "go2rtc_unreachable"
+        and owns_streams(record)
+    )
+
+
 def pending(instance: Mapping[str, Any] | None, previous: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """The durable intent saved before any stream is removed (crash-safe)."""
     planned = plan(instance)

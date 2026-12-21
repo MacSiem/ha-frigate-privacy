@@ -68,6 +68,10 @@ class FrigatePrivacyScheduler:
         self._settling_targets: dict[str, datetime] = {}
         self._settle_unsub = None
         self._settle_at: datetime | None = None
+        # Pauses that existed when Home Assistant started are re-applied and
+        # read back before any "manual override" verdict (6.11.0 QA, O1).
+        self._boot_at: datetime | None = None
+        self._boot_confirmed: set[str] = set()
         self._stopping = False
 
     def async_start(self) -> None:
@@ -147,7 +151,9 @@ class FrigatePrivacyScheduler:
     def _handle_started(self, _: Event) -> None:
         """Re-arm schedule state after Home Assistant startup."""
         self._unsub_start = None
-        self._settle_until = datetime.now(timezone.utc) + TARGET_SETTLE
+        self._boot_at = datetime.now(timezone.utc)
+        self._boot_confirmed.clear()
+        self._settle_until = self._boot_at + TARGET_SETTLE
         self._arm_settle_recheck(self._settle_until)
         self._create_task(self.async_tick())
 
@@ -461,6 +467,64 @@ class FrigatePrivacyScheduler:
             self._recovery_grace_unsub = None
         self._recovery_grace_until = None
 
+    def _override_decision(self, state: dict[str, Any], bridge: Any) -> tuple[dict[str, Any] | None, bool]:
+        """The manual-override verdict for one pause and whether every managed switch reported a state."""
+        switches = list(state.get("switches") or [])
+        camera_entity = (
+            state.get("camera_entity_id")
+            if state.get("camera_toggled")
+            else None
+        )
+        # An extra channel this pause confirmed off and that is back at its
+        # pre-pause value was turned on by someone else, like a switch.
+        channels_on = (
+            [
+                name for name, item in (state.get("channel_set") or {}).items()
+                if isinstance(item, dict) and item.get("confirmed")
+                and current_value(self.hass, item, bridge) == item.get("previous")
+            ]
+            if (state.get("phase") or "paused") in {"paused", "partial"} else []
+        )
+        if not switches and not camera_entity and not channels_on:
+            return None, False
+        switch_states = {
+            entity_id: (st.state if (st := self.hass.states.get(entity_id)) else None)
+            for entity_id in switches
+        }
+        switch_states.update({f"channel:{name}": "on" for name in channels_on})
+        decision = decide_manual_override(
+            started_at=_parse_datetime(state.get("started_at")),
+            now=datetime.now(timezone.utc),
+            switch_states=switch_states,
+            camera_entity_id=camera_entity,
+            camera_state=(
+                camera_state.state
+                if camera_entity
+                and (camera_state := self.hass.states.get(camera_entity))
+                else None
+            ),
+            camera_supported_features=(
+                (getattr(camera_state, "attributes", {}) or {}).get(
+                    "supported_features"
+                )
+                if camera_entity and camera_state
+                else None
+            ),
+            camera_toggled=bool(state.get("camera_toggled")),
+        )
+        targets_available = all(
+            value is not None and value not in _UNAVAILABLE_STATES
+            for key, value in switch_states.items() if not key.startswith("channel:")
+        )
+        return decision, targets_available
+
+    def _needs_boot_confirmation(self, camera_id: str, state: dict[str, Any]) -> bool:
+        """A pause that existed before this Home Assistant start and was not yet read back."""
+        if self._boot_at is None or camera_id in self._boot_confirmed:
+            return False
+        started = _parse_datetime(state.get("started_at"))
+        return started is None or started < self._boot_at
+
     async def _async_handle_manual_overrides(self) -> None:
         """Detect pauses whose switches were re-enabled outside the integration.
 
@@ -480,49 +544,21 @@ class FrigatePrivacyScheduler:
                 bridge is not None and bridge.recently_disturbed(state.get("frigate_prefix"))
             ):
                 continue
-            switches = list(state.get("switches") or [])
-            camera_entity = (
-                state.get("camera_entity_id")
-                if state.get("camera_toggled")
-                else None
-            )
-            # An extra channel this pause confirmed off and that is back at its
-            # pre-pause value was turned on by someone else, like a switch.
-            channels_on = (
-                [
-                    name for name, item in (state.get("channel_set") or {}).items()
-                    if isinstance(item, dict) and item.get("confirmed")
-                    and current_value(self.hass, item, bridge) == item.get("previous")
-                ]
-                if (state.get("phase") or "paused") in {"paused", "partial"} else []
-            )
-            if not switches and not camera_entity and not channels_on:
+            decision, targets_available = self._override_decision(state, bridge)
+            if decision is None:
                 continue
-            switch_states = {
-                entity_id: (st.state if (st := self.hass.states.get(entity_id)) else None)
-                for entity_id in switches
-            }
-            switch_states.update({f"channel:{name}": "on" for name in channels_on})
-            decision = decide_manual_override(
-                started_at=_parse_datetime(state.get("started_at")),
-                now=datetime.now(timezone.utc),
-                switch_states=switch_states,
-                camera_entity_id=camera_entity,
-                camera_state=(
-                    camera_state.state
-                    if camera_entity
-                    and (camera_state := self.hass.states.get(camera_entity))
-                    else None
-                ),
-                camera_supported_features=(
-                    (getattr(camera_state, "attributes", {}) or {}).get(
-                        "supported_features"
-                    )
-                    if camera_entity and camera_state
-                    else None
-                ),
-                camera_toggled=bool(state.get("camera_toggled")),
-            )
+            if self._needs_boot_confirmation(camera_id, state):
+                # After an HA restart Frigate entities can report integration
+                # defaults (everything on). That is not a manual change: turn
+                # the targets off again, read them back, and only a change
+                # after this confirmed re-apply can end the pause.
+                if decision["override"]:
+                    _LOGGER.info("Frigate Privacy re-applies a pause after the Home Assistant start")
+                    await self._async_reenforce(camera_id, "ha_restarted")
+                    decision, targets_available = self._override_decision(state, bridge)
+                if decision is not None and not decision["override"] and targets_available:
+                    self._boot_confirmed.add(camera_id)
+                continue
             if not decision["override"]:
                 continue
             # Right after an HA start, or when a managed Frigate entity just

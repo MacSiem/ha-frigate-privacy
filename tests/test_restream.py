@@ -525,3 +525,66 @@ def test_literal_cut_is_never_restored_through_frigate_when_go2rtc_is_gone():
     assert held["status"] == "restore_failed" and held["reason"] == "go2rtc_unreachable"
     assert restream.owns_streams(held) and "front" not in backend.streams
     assert not any(call[0] == "PUT" for call in backend.calls)
+
+
+def _held_resume(monkeypatch):
+    """A literal-password cut via go2rtc, then a resume while go2rtc's API is gone (QA D2)."""
+    _patch_instance(monkeypatch)
+    resilience = _load_resilience()
+    monkeypatch.setattr(resilience, "async_reclaim_restream", control.async_reclaim_restream)
+    backend = _literal_backend()
+    backend.direct = True
+    hass, storage = _hass_with(backend), _GuardStorage()
+    paused = run(control.async_pause_camera(hass, storage, "front", stream_type="all"))
+    assert paused["restream"]["status"] == "detached" and paused["restream"]["via"] == "go2rtc"
+    backend.direct = False
+    hass.services.calls.clear()
+    resumed = run(control.async_resume_camera(hass, storage, "front"))
+    return resilience, backend, hass, storage, resumed
+
+
+def test_resume_ends_the_pause_when_go2rtc_is_unreachable_and_keeps_an_orphan(monkeypatch):
+    resilience, backend, hass, storage, resumed = _held_resume(monkeypatch)
+    assert resumed["resumed"] is True and resumed.get("fail_safe") is not True
+    assert resumed["restream"]["status"] == "restore_failed" and resumed["restream"]["reason"] == "go2rtc_unreachable"
+    assert ("camera", "turn_on", "camera.front") in hass.services.calls
+    record = storage.paused["front"]
+    assert record["active"] is False and record["phase"] == "active"
+    assert record["restream"]["status"] == "restore_failed" and record["restream"]["reason"] == "go2rtc_unreachable"
+    assert restream.owns_streams(record["restream"])
+    assert "front" not in backend.streams
+    assert not any(call[0] == "PUT" for call in backend.calls), "never through Frigate's logged API"
+    resumed_events = [data for kind, data in hass.bus.events if kind.endswith("_resumed")]
+    assert resumed_events and resumed_events[-1].get("reason") == "restream_not_restored"
+
+
+def test_guard_never_cuts_an_orphan_and_restores_it_once_go2rtc_answers(monkeypatch):
+    resilience, backend, hass, storage, _ = _held_resume(monkeypatch)
+    guard = resilience.FrigateRestartGuard(hass, storage, _Bridge())
+    hass.bus.events.clear()
+    calls_before = list(backend.calls)
+    assert run(guard.async_check_restream()) == {"front": "restore_failed"}
+    assert run(guard.async_check_restream()) == {"front": "restore_failed"}
+    assert hass.bus.events == [], "an unchanged orphan does not spam state events"
+    assert not any(call[0] in {"PUT", "DELETE"} for call in backend.calls[len(calls_before):])
+    assert storage.paused["front"]["restream"]["reason"] == "go2rtc_unreachable"
+
+    backend.direct = True
+    assert run(guard.async_check_restream()) == {"front": "restored"}
+    assert "front" in backend.streams
+    assert ("PUT", "api/streams", {"name": "front", "src": LITERAL}) in backend.direct_calls
+    assert not any(call[0] == "PUT" for call in backend.calls)
+    assert storage.paused["front"]["restream"]["status"] == "restored"
+    assert run(guard.async_check_restream()) == {}
+
+
+def test_frigate_restart_recreating_the_stream_closes_the_orphan_as_restored(monkeypatch):
+    resilience, backend, hass, storage, _ = _held_resume(monkeypatch)
+    guard = resilience.FrigateRestartGuard(hass, storage, _Bridge())
+    backend.streams["front"] = {"producers": [{"url": "masked"}], "consumers": []}  # Frigate restarted
+    seen, direct_seen = len(backend.calls), len(backend.direct_calls)
+    assert run(guard.async_check_restream()) == {"front": "restored"}
+    assert "front" in backend.streams, "an ended pause is never cut again"
+    assert not any(call[0] in {"PUT", "DELETE"} for call in backend.calls[seen:])
+    assert not any(call[0] in {"PUT", "DELETE"} for call in backend.direct_calls[direct_seen:])
+    assert storage.paused["front"]["restream"]["status"] == "restored"

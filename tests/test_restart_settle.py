@@ -351,3 +351,95 @@ def test_guard_reenforce_waits_for_an_unavailable_camera_without_touching_the_re
     assert result == "pending"
     assert record == before
     assert [call for call in hass.services.calls if call[0] == "camera"] == []
+
+
+class _SwitchingGuard(_Guard):
+    """Turns the pause's targets off, like a confirmed re-apply."""
+
+    def __init__(self, hass_ref):
+        super().__init__()
+        self.hass_ref = hass_ref
+        self.effective = True
+
+    async def async_reenforce(self, camera_id, reason):
+        self.calls.append((camera_id, reason))
+        if self.effective:
+            self.hass_ref[0].states.values["switch.front_review_alerts"].state = "off"
+            self.hass_ref[0].states.values["camera.front"] = _Camera("idle", features=0)
+        return "paused"
+
+
+def test_ha_restart_defaults_never_end_a_pause_before_a_confirmed_reapply():
+    """O1: Frigate defaults (all on) after an HA restart are re-applied, even after the settle window."""
+    previous = _patch_scheduler()
+    try:
+        async def scenario():
+            now = datetime.now(timezone.utc)
+            storage = sched._Storage({"front": _record(now)})
+            ref = [None]
+            guard = _SwitchingGuard(ref)
+            guard.effective = False  # Frigate keeps reporting its defaults for a while
+            hass = _hass({
+                "camera.front": _Camera("streaming", features=2),
+                "switch.front_review_alerts": sched._State("on"),
+            }, guard)
+            ref[0] = hass
+            scheduler = scheduler_module.FrigatePrivacyScheduler(hass, storage)
+            scheduler._handle_started(None)
+            for task in list(scheduler._owned_tasks):
+                task.cancel()
+            # The 120 s settle window passed without a successful re-apply.
+            scheduler._settle_until = now - timedelta(seconds=1)
+            await scheduler._async_handle_manual_overrides()
+            still_paused = storage.paused["front"]["active"] is True and not storage.paused["front"].get("overridden")
+            # The re-apply now succeeds and is read back: confirmed.
+            guard.effective = True
+            await scheduler._async_handle_manual_overrides()
+            confirmed = "front" in scheduler._boot_confirmed
+            # A change after the confirmed re-apply is a real manual override.
+            hass.states.values["switch.front_review_alerts"].state = "on"
+            await scheduler._async_handle_manual_overrides()
+            await scheduler.async_stop()
+            return storage, guard, still_paused, confirmed
+
+        storage, guard, still_paused, confirmed = asyncio.run(scenario())
+    finally:
+        _restore(previous)
+
+    assert still_paused, "privacy never ends by itself because of a restart"
+    assert confirmed
+    assert guard.calls == [("front", "ha_restarted"), ("front", "ha_restarted")]
+    assert storage.paused["front"]["overridden"] is True
+    assert storage.paused["front"]["active"] is False
+
+
+def test_pause_started_after_the_ha_start_needs_no_extra_confirmation():
+    previous = _patch_scheduler()
+    try:
+        async def scenario():
+            now = datetime.now(timezone.utc)
+            storage = sched._Storage({})
+            guard = _Guard()
+            hass = _hass({
+                "camera.front": _Camera("streaming", features=2),
+                "switch.front_review_alerts": sched._State("on"),
+            }, guard)
+            scheduler = scheduler_module.FrigatePrivacyScheduler(hass, storage)
+            scheduler._handle_started(None)
+            for task in list(scheduler._owned_tasks):
+                task.cancel()
+            scheduler._settle_until = now - timedelta(seconds=1)
+            # Home Assistant started 10 minutes ago; this pause began 5 minutes ago
+            # and was confirmed by its own apply.
+            scheduler._boot_at = now - timedelta(minutes=10)
+            storage.paused["front"] = _record(now, started_at=(now - timedelta(minutes=5)).isoformat())
+            await scheduler._async_handle_manual_overrides()
+            await scheduler.async_stop()
+            return storage, guard
+
+        storage, guard = asyncio.run(scenario())
+    finally:
+        _restore(previous)
+
+    assert storage.paused["front"]["overridden"] is True
+    assert guard.calls == []
