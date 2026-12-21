@@ -186,14 +186,15 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
   });
 
   test(sourcePath + ': targets of unknown earlier state left off after a pause are named (owner 21.12)', async () => {
-    for (const [language, pattern] of [['pl', /Stan sprzed pauzy nieznany — .+, .+ pozostały wyłączone, włącz ręcznie, jeśli trzeba/], ['en', /State before the pause unknown — .+, .+ stayed off, turn on manually if needed/]]) {
+    for (const [language, text] of [['pl', 'Stan sprzed pauzy nieznany. Pozostawiono wyłączone: Front Door, Front Door Motion. Włącz ręcznie, jeśli trzeba.'], ['en', 'State before the pause unknown. Left off: Front Door, Front Door Motion. Turn on manually if needed.']]) {
       const record = {camera_id:'front', phase:'active', active:false, stream_type:'all', source:'manual',
-        unknown_left_off:['camera.front', 'switch.front_motion']};
+        unknown_left_off:['camera.front', 'switch.front_motion'], unknown_left_off_names:['Front Door', 'Front Door Motion']};
       const f = await fixture({admin:true, language, state:adminState({last_operations:{front:record}})});
       try {
         const note = f.r.querySelector('[data-unknown-left-off]');
         assert.ok(note, language);
-        assert.match(note.textContent, pattern);
+        assert.equal(note.textContent, text, 'the same names and wording as the notification');
+        assert.doesNotMatch(note.textContent, /HA camera entity|Encja kamery HA/);
       } finally { f.close(); }
     }
     const f = await fixture({admin:true, state:adminState({last_operations:{front:{camera_id:'front', phase:'active', active:false, stream_type:'all', source:'manual'}}})});

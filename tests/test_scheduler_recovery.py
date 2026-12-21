@@ -945,3 +945,41 @@ def test_schedule_targets_only_its_cameras_and_frigate_groups():
     assert ("resume", "back", "schedule_window_ended") in calls
     assert not any(call[0] == "pause" and "back" in call[1] for call in calls)
     assert scheduler_module.schedule_targets(None, {"id": "X"}, ["a", "b"]) == ["a", "b"]
+
+
+def test_a_target_turned_on_right_after_a_pause_read_back_off_in_this_run_is_an_override_at_once():
+    """QA O3: no 90 s grace after the start; the pause's own readback in this
+    run confirms it, an earlier run's readback or a pausing record does not."""
+    async def scenario(phase, observed_offset):
+        now = datetime.now(timezone.utc)
+        storage = _Storage({"front": {
+            "camera_id": "front", "phase": phase, "active": True, "source": "manual",
+            "switches": ["switch.front_detect"], "last_verified_state": "paused",
+            "started_at": (now - timedelta(seconds=5)).isoformat(),
+            "observed_at": (now + observed_offset).isoformat(),
+        }})
+        hass = _OverrideHass({"switch.front_detect": _State("on")})
+        scheduler = scheduler_module.FrigatePrivacyScheduler(hass, storage)
+        reapplied = []
+
+        async def reapply(camera_id, reason):
+            reapplied.append(camera_id)
+
+        scheduler._async_reapply_unconfirmed = reapply
+        await scheduler._async_handle_manual_overrides()
+        return storage.paused["front"], reapplied
+
+    spec = importlib.util.spec_from_file_location("fpr_scheduler_recovery.real_failsafe_o3", PKG / "failsafe.py")
+    real_failsafe = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(real_failsafe)
+    previous = scheduler_module.decide_manual_override
+    scheduler_module.decide_manual_override = real_failsafe.decide_manual_override
+    try:
+        record, reapplied = asyncio.run(scenario("paused", timedelta(seconds=1)))
+        earlier_run, earlier_reapplied = asyncio.run(scenario("paused", -timedelta(minutes=5)))
+        pausing, pausing_reapplied = asyncio.run(scenario("pausing", timedelta(seconds=1)))
+    finally:
+        scheduler_module.decide_manual_override = previous
+    assert record.get("overridden") is True and record["reason"] == "manual_override" and reapplied == []
+    assert not earlier_run.get("overridden") and earlier_reapplied == ["front"]
+    assert not pausing.get("overridden") and pausing_reapplied == []

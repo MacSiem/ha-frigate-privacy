@@ -2179,8 +2179,10 @@ const createPanelToolbar = () => {
       // Owner decision 21.12 (6.11.0): targets of unknown earlier state stay off after the pause.
       const left=Array.isArray(record?.unknown_left_off)?record.unknown_left_off:[];
       if(!left.length)return '';
-      const pl=this._lang==='pl', names=[...new Set(left.map(target=>this._featureLabel(this._targetFeature(target)||target)))].join(', ');
-      return `<div class="helper not-confirmed" data-unknown-left-off>${_esc(pl?`Stan sprzed pauzy nieznany — ${names} pozostały wyłączone, włącz ręcznie, jeśli trzeba`:`State before the pause unknown — ${names} stayed off, turn on manually if needed`)}</div>`;
+      // Same names and wording as the Home Assistant notification (6.11.0 QA, O4).
+      const stored=Array.isArray(record?.unknown_left_off_names)&&record.unknown_left_off_names.length===left.length?record.unknown_left_off_names:null;
+      const pl=this._lang==='pl', names=(stored||left.map(target=>this._hass?.states?.[target]?.attributes?.friendly_name||target)).join(', ');
+      return `<div class="helper not-confirmed" data-unknown-left-off>${_esc(pl?`Stan sprzed pauzy nieznany. Pozostawiono wyłączone: ${names}. Włącz ręcznie, jeśli trzeba.`:`State before the pause unknown. Left off: ${names}. Turn on manually if needed.`)}</div>`;
     }
     _restreamNote(record, ended=false) {
       const r=record?.restream; if(!r||typeof r!=='object')return '';

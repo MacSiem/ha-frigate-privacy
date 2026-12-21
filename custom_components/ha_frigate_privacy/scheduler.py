@@ -65,6 +65,8 @@ class FrigatePrivacyScheduler:
         self._unsub_start = None
         self._unsub_states = None
         self._watched_targets: frozenset[str] = frozenset()
+        # Readbacks stored at or after this moment were made in this run.
+        self._run_started = datetime.now(timezone.utc)
         self._tick_lock = asyncio.Lock()
         self._owned_tasks: set[asyncio.Task] = set()
         self._deadline_unsubs: dict[str, tuple[str, Any]] = {}
@@ -164,6 +166,7 @@ class FrigatePrivacyScheduler:
         """Re-arm schedule state after Home Assistant startup."""
         self._unsub_start = None
         now = datetime.now(timezone.utc)
+        self._run_started = now
         self._confirmed.clear()
         self._settle_until = now + TARGET_SETTLE
         self._arm_settle_recheck(self._settle_until)
@@ -516,6 +519,10 @@ class FrigatePrivacyScheduler:
         decision = decide_manual_override(
             started_at=_parse_datetime(state.get("started_at")),
             now=datetime.now(timezone.utc),
+            # No time grace (6.11.0 QA, O3): targets are judged only once this
+            # run has read the whole scope back off (see _confirmed), so a
+            # change to on after that is someone's action and is acted on at once.
+            grace_seconds=0,
             switch_states=switch_states,
             camera_entity_id=camera_entity,
             camera_state=(
@@ -538,6 +545,13 @@ class FrigatePrivacyScheduler:
             for key, value in switch_states.items() if not key.startswith("channel:")
         )
         return decision, targets_available
+
+    def _verified_this_run(self, state: dict[str, Any]) -> bool:
+        """Whether the stored readback of a paused record was made since this run started."""
+        if state.get("last_verified_state") != "paused" or (state.get("phase") or "paused") != "paused":
+            return False
+        observed = _parse_datetime(state.get("observed_at"))
+        return observed is not None and observed >= self._run_started
 
     def reapplying(self) -> list[str]:
         """Cameras whose pause is being re-applied until its targets read back off."""
@@ -604,11 +618,19 @@ class FrigatePrivacyScheduler:
             if updates := complete_scope(self.hass, camera_id, state):
                 await self.storage.async_update_record(camera_id, **updates)
                 state = {**state, **updates}
+            # Only a settled pause is judged: pausing, resuming and error are
+            # the integration's own transitions (6.11.0 QA, O3).
+            if (state.get("phase") or "paused") not in {"paused", "partial"}:
+                continue
             interrupted = bool(state.get("interruption") or state.get("interrupted_from"))
+            key = state.get("started_at")
+            if not interrupted and self._verified_this_run(state):
+                # The pause itself (or a re-apply) read every target of its
+                # scope back off in this run: that is the confirmation.
+                self._confirmed[camera_id] = key
             decision, targets_available = self._override_decision(state, bridge)
             if decision is None:
                 continue
-            key = state.get("started_at")
             if not decision["on_targets"]:
                 # Every target reads back off in this run: from now on an
                 # "on" target is a change someone made.

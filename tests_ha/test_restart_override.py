@@ -291,3 +291,124 @@ async def test_restart_reapplies_and_confirms_the_whole_scope_not_only_the_switc
         await guard.async_stop()
     errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
     assert errors == [], [r.getMessage() for r in errors]
+
+
+def _garden_services(hass, monkeypatch):
+    """Frigate-like switch/camera services and instant readbacks for a real pause."""
+    from custom_components.ha_frigate_privacy import control, resilience
+
+    async def switch_service(call):
+        ids = call.data["entity_id"] if isinstance(call.data["entity_id"], list) else [call.data["entity_id"]]
+        for entity_id in ids:
+            hass.states.async_set(entity_id, "on" if call.service == "turn_on" else "off", context=call.context)
+
+    async def camera_service(call):
+        ids = call.data["entity_id"] if isinstance(call.data["entity_id"], list) else [call.data["entity_id"]]
+        for entity_id in ids:
+            on = call.service == "turn_on"
+            hass.states.async_set(entity_id, "streaming" if on else "idle", {"supported_features": 2 if on else 0},
+                                  context=call.context)
+
+    for service in ("turn_on", "turn_off"):
+        hass.services.async_register("switch", service, switch_service)
+        hass.services.async_register("camera", service, camera_service)
+
+    async def readback(_hass, entity_id, expected, *_args, **_kwargs):
+        state = hass.states.get(entity_id)
+        return state is not None and state.state == expected
+
+    async def camera_off(_hass, entity_id, **_kwargs):
+        return not control._camera_is_enabled(hass, entity_id)
+
+    async def camera_on(_hass, entity_id, **_kwargs):
+        return control._camera_is_enabled(hass, entity_id)
+
+    for module in (control, resilience):
+        monkeypatch.setattr(module, "_confirm_state", readback)
+        monkeypatch.setattr(module, "_confirm_camera_disabled", camera_off)
+    monkeypatch.setattr(control, "_confirm_camera_enabled", camera_on)
+
+
+async def _settle(hass, freezer, seconds):
+    for _step in range(seconds):
+        freezer.tick(timedelta(seconds=1))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+
+
+async def test_a_target_turned_on_during_a_pause_ends_it_within_seconds(
+    hass: HomeAssistant, freezer, caplog, monkeypatch, hass_admin_user
+):
+    """QA O3 (kit c23daf6, also v6.9.1): turning detect on during a pause was
+    noticed only after 93-135 s (90 s grace after the start plus the minute
+    tick); meanwhile the card said "Paused" and "Confirmed stopped"."""
+    from homeassistant.core import Context
+    from custom_components.ha_frigate_privacy import control, resilience
+
+    caplog.set_level(logging.INFO)
+    _frigate_garden(hass)
+    _defaults_after_start(hass)
+    _garden_services(hass, monkeypatch)
+    storage = FrigatePrivacyStorage(hass)
+    guard = resilience.FrigateRestartGuard(hass, storage, _NoMqtt())
+    hass.data.setdefault(DOMAIN, {})["restart_guard"] = guard
+    scheduler = FrigatePrivacyScheduler(hass, storage)
+    try:
+        result = await control.async_pause_camera(hass, storage, "garden", duration_minutes=45)
+        assert result["phase"] == "paused", result
+        await scheduler.async_tick()  # the pause kicks one tick, as the websocket does
+        await hass.async_block_till_done()
+        # Someone turns detection on: a manual override within 5 seconds.
+        hass.states.async_set("switch.garden_detect", "on", context=Context(user_id=hass_admin_user.id))
+        await _settle(hass, freezer, 5)
+        record = await storage.async_get_record("garden")
+        assert record.get("overridden") is True and record["reason"] == "manual_override", record.get("phase")
+        assert hass.states.get("switch.garden_detect").state == "on"
+    finally:
+        await scheduler.async_stop()
+        await guard.async_stop()
+    errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert errors == [], [r.getMessage() for r in errors]
+
+
+async def test_own_reapply_and_a_target_back_from_unavailable_never_end_the_pause(
+    hass: HomeAssistant, freezer, caplog, monkeypatch
+):
+    """QA O3 counterpart: without the time grace the integration's own changes
+    and Frigate defaults after an entity returns must still not count."""
+    from custom_components.ha_frigate_privacy import control, resilience
+
+    caplog.set_level(logging.INFO)
+    _frigate_garden(hass)
+    _defaults_after_start(hass)
+    _garden_services(hass, monkeypatch)
+    storage = FrigatePrivacyStorage(hass)
+    guard = resilience.FrigateRestartGuard(hass, storage, _NoMqtt())
+    hass.data.setdefault(DOMAIN, {})["restart_guard"] = guard
+    scheduler = FrigatePrivacyScheduler(hass, storage)
+    try:
+        result = await control.async_pause_camera(hass, storage, "garden", duration_minutes=45)
+        assert result["phase"] == "paused", result
+        await scheduler.async_tick()
+        await hass.async_block_till_done()
+        # The integration's own re-apply (all targets already off) never counts.
+        await guard.async_reenforce("garden", "frigate_restarted", allow_interrupted=True)
+        await _settle(hass, freezer, 3)
+        assert not (await storage.async_get_record("garden")).get("overridden")
+        # A Frigate entity coming back from unavailable reports its default first:
+        # the pause turns it off again instead of ending.
+        hass.states.async_set("switch.garden_motion", "unavailable")
+        await hass.async_block_till_done()
+        hass.states.async_set("switch.garden_motion", "on")
+        await _settle(hass, freezer, 5)
+        record = await storage.async_get_record("garden")
+        assert record["active"] is True and not record.get("overridden"), record.get("reason")
+        assert hass.states.get("switch.garden_motion").state == "off"
+        await _settle(hass, freezer, 120)
+        record = await storage.async_get_record("garden")
+        assert record["active"] is True and not record.get("overridden"), record.get("reason")
+    finally:
+        await scheduler.async_stop()
+        await guard.async_stop()
+    errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert errors == [], [r.getMessage() for r in errors]

@@ -523,10 +523,12 @@ async def async_report_unknown_left_off(
     left = unknown_left_off(hass, record)
     if not left:
         return []
-    await storage.async_update_record(base, unknown_left_off=left)
-    names = ", ".join(
+    # The card shows the same names as the notification (6.11.0 QA, O4).
+    labels = [
         str((hass.states.get(entity_id).attributes or {}).get("friendly_name") or entity_id) for entity_id in left
-    )
+    ]
+    await storage.async_update_record(base, unknown_left_off=left, unknown_left_off_names=labels)
+    names = ", ".join(labels)
     polish = str(getattr(getattr(hass, "config", None), "language", "") or "").lower().startswith("pl")
     reference = hashlib.sha256(f"unknown-left-off\0{base}".encode()).hexdigest()[:16]
     try:
@@ -537,9 +539,9 @@ async def async_report_unknown_left_off(
                 "notification_id": f"{DOMAIN}_unknown_left_off_{reference}",
                 "title": "Frigate Privacy: pozostawiono wyłączone" if polish else "Frigate Privacy: left off",
                 "message": (
-                    f"Stan sprzed pauzy nieznany — {names} pozostały wyłączone, włącz ręcznie, jeśli trzeba."
+                    f"Stan sprzed pauzy nieznany. Pozostawiono wyłączone: {names}. Włącz ręcznie, jeśli trzeba."
                     if polish else
-                    f"State before the pause unknown — {names} stayed off, turn on manually if needed."
+                    f"State before the pause unknown. Left off: {names}. Turn on manually if needed."
                 ),
             },
             blocking=False,
