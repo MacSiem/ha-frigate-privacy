@@ -4,6 +4,16 @@
 
 ![Frigate Privacy — pause Frigate camera channels on demand or on a schedule](banner.png)
 
+
+<!-- marketing-gallery -->
+<p align="center">
+  <a href="docs/screenshots/marketing/showcase-01.jpg"><img src="docs/screenshots/marketing/showcase-01-800.jpg" alt="Pause a camera in one tap" width="400"></a>
+  <a href="docs/screenshots/marketing/showcase-02.jpg"><img src="docs/screenshots/marketing/showcase-02-800.jpg" alt="Privacy on a schedule" width="400"></a><br>
+  <a href="docs/screenshots/marketing/showcase-03.jpg"><img src="docs/screenshots/marketing/showcase-03-800.jpg" alt="See every privacy window" width="400"></a>
+  <a href="docs/screenshots/marketing/showcase-04.jpg"><img src="docs/screenshots/marketing/showcase-04-800.jpg" alt="Buttons, alerts and automations" width="400"></a>
+</p>
+<!-- /marketing-gallery -->
+
 Pause and resume Frigate camera detection and recordings on a schedule or on demand.
 The Home Assistant integration is the only control authority: the bundled card sends
 admin-only WebSocket requests, while schedules, deadlines, state transitions, and
