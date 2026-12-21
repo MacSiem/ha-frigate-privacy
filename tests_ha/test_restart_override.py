@@ -10,7 +10,7 @@ import logging
 import pytest
 from datetime import timedelta
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
@@ -70,7 +70,8 @@ async def test_reapply_pending_through_the_settle_window_never_ends_the_pause(
         await hass.async_block_till_done()
         await scheduler.async_tick()
         assert scheduler.reapplying() == []
-        hass.states.async_set("switch.garden_detect", "on")
+        # A Home Assistant user's change (6.11.0 QA, D8: no stabilization window).
+        hass.states.async_set("switch.garden_detect", "on", context=Context(user_id="synthetic-user"))
         await hass.async_block_till_done()
         await scheduler.async_tick()
         record = await storage.async_get_record("garden")
@@ -152,7 +153,8 @@ async def test_reapply_keeps_retrying_after_a_failed_attempt_until_frigate_obeys
         assert record["phase"] == "paused" and not record.get("interrupted_from"), record
         assert all(hass.states.get(entity_id).state == "off" for entity_id in targets)
         # A re-enable after the confirmed re-apply is a real manual override.
-        hass.states.async_set("switch.garden_detect", "on")
+        # A Home Assistant user's change (6.11.0 QA, D8: no stabilization window).
+        hass.states.async_set("switch.garden_detect", "on", context=Context(user_id="synthetic-user"))
         await hass.async_block_till_done()
         await scheduler.async_tick()
         record = await storage.async_get_record("garden")
@@ -293,21 +295,43 @@ async def test_restart_reapplies_and_confirms_the_whole_scope_not_only_the_switc
     assert errors == [], [r.getMessage() for r in errors]
 
 
-def _garden_services(hass, monkeypatch):
-    """Frigate-like switch/camera services and instant readbacks for a real pause."""
+def _garden_services(hass, monkeypatch, echo=None):
+    """Frigate-like switch/camera services and instant readbacks for a real pause.
+
+    ``echo`` ("once" or "loop") imitates the kit's delayed MQTT echo (6.11.0
+    QA, D8): 1 s after a turn_off Frigate's stale "on" arrives with the same
+    context, 1 s later the real "off". Every service call is recorded.
+    """
+    from homeassistant.core import callback
+    from homeassistant.helpers.event import async_call_later
     from custom_components.ha_frigate_privacy import control, resilience
 
-    async def switch_service(call):
-        ids = call.data["entity_id"] if isinstance(call.data["entity_id"], list) else [call.data["entity_id"]]
-        for entity_id in ids:
-            hass.states.async_set(entity_id, "on" if call.service == "turn_on" else "off", context=call.context)
+    calls = []
+    echoed = set()
 
-    async def camera_service(call):
+    def _write(entity_id, on, context):
+        if entity_id.startswith("camera."):
+            hass.states.async_set(entity_id, "streaming" if on else "idle", {"supported_features": 2 if on else 0},
+                                  context=context)
+        else:
+            hass.states.async_set(entity_id, "on" if on else "off", context=context)
+
+    def _echo(entity_id, context):
+        if echo is None or (echo == "once" and entity_id in echoed):
+            return
+        echoed.add(entity_id)
+        async_call_later(hass, 1, callback(lambda _now: _write(entity_id, True, context)))
+        async_call_later(hass, 2, callback(lambda _now: _write(entity_id, False, context)))
+
+    async def service(call):
         ids = call.data["entity_id"] if isinstance(call.data["entity_id"], list) else [call.data["entity_id"]]
         for entity_id in ids:
-            on = call.service == "turn_on"
-            hass.states.async_set(entity_id, "streaming" if on else "idle", {"supported_features": 2 if on else 0},
-                                  context=call.context)
+            calls.append((call.service, entity_id))
+            _write(entity_id, call.service == "turn_on", call.context)
+            if call.service == "turn_off":
+                _echo(entity_id, call.context)
+
+    switch_service = camera_service = service
 
     for service in ("turn_on", "turn_off"):
         hass.services.async_register("switch", service, switch_service)
@@ -327,6 +351,7 @@ def _garden_services(hass, monkeypatch):
         monkeypatch.setattr(module, "_confirm_state", readback)
         monkeypatch.setattr(module, "_confirm_camera_disabled", camera_off)
     monkeypatch.setattr(control, "_confirm_camera_enabled", camera_on)
+    return calls
 
 
 async def _settle(hass, freezer, seconds):
@@ -407,6 +432,140 @@ async def test_own_reapply_and_a_target_back_from_unavailable_never_end_the_paus
         await _settle(hass, freezer, 120)
         record = await storage.async_get_record("garden")
         assert record["active"] is True and not record.get("overridden"), record.get("reason")
+    finally:
+        await scheduler.async_stop()
+        await guard.async_stop()
+    errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert errors == [], [r.getMessage() for r in errors]
+
+
+ALL_GARDEN = [*SCOPE_SWITCHES, "camera.garden"]
+
+
+def _all_off(hass):
+    return {entity_id: hass.states.get(entity_id).state for entity_id in ALL_GARDEN} == {
+        **{entity_id: "off" for entity_id in SCOPE_SWITCHES}, "camera.garden": "idle"}
+
+
+@pytest.mark.parametrize("echo", ["once", "loop"])
+async def test_a_delayed_mqtt_echo_after_the_pause_never_ends_it(
+    hass: HomeAssistant, freezer, caplog, monkeypatch, echo
+):
+    """QA D8 (kit 34e0db9 on 2774e80): Frigate's stale "on" 0.5-3 s after the
+    pause's own "off" ended the pause as a manual override and the integration
+    turned the whole scope on. An "on" without a Home Assistant user counts
+    only when it stays on for 10 s."""
+    from custom_components.ha_frigate_privacy import control, resilience
+
+    caplog.set_level(logging.INFO)
+    _frigate_garden(hass)
+    _defaults_after_start(hass)
+    calls = _garden_services(hass, monkeypatch, echo=echo)
+    storage = FrigatePrivacyStorage(hass)
+    guard = resilience.FrigateRestartGuard(hass, storage, _NoMqtt())
+    hass.data.setdefault(DOMAIN, {})["restart_guard"] = guard
+    scheduler = FrigatePrivacyScheduler(hass, storage)
+    try:
+        result = await control.async_pause_camera(hass, storage, "garden", duration_minutes=45)
+        assert result["phase"] == "paused", result
+        await scheduler.async_tick()
+        phases = set()
+        for _step in range(60):
+            freezer.tick(timedelta(seconds=1))
+            async_fire_time_changed(hass)
+            await hass.async_block_till_done()
+            record = await storage.async_get_record("garden")
+            phases.add(record["phase"])
+            assert record["active"] is True and not record.get("overridden"), record.get("reason")
+        record = await storage.async_get_record("garden")
+        assert record["phase"] == "paused" and not record.get("verifying_targets"), record
+        assert [c for c in calls if c[0] == "turn_on"] == []
+        assert _all_off(hass)
+        assert "partial" in phases, "not reported as paused while the echo was checked"
+    finally:
+        await scheduler.async_stop()
+        await guard.async_stop()
+    errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert errors == [], [r.getMessage() for r in errors]
+
+
+@pytest.mark.parametrize("echo", ["once", "loop"])
+async def test_a_delayed_mqtt_echo_after_the_reapply_on_restart_never_ends_the_pause(
+    hass: HomeAssistant, freezer, caplog, monkeypatch, echo
+):
+    """QA D8, restart variant: each re-apply after an HA restart is answered by
+    a stale "on"; the pause must stay, with no turn_on and everything off."""
+    from custom_components.ha_frigate_privacy import resilience
+
+    caplog.set_level(logging.INFO)
+    _frigate_garden(hass)
+    _defaults_after_start(hass)
+    calls = _garden_services(hass, monkeypatch, echo=echo)
+    storage = FrigatePrivacyStorage(hass)
+    guard = resilience.FrigateRestartGuard(hass, storage, _NoMqtt())
+    hass.data.setdefault(DOMAIN, {})["restart_guard"] = guard
+    start = dt_util.utcnow()
+    await storage.async_set_paused("garden", {
+        "phase": "paused", "source": "manual", "operation_id": "probe-d8", "frigate_prefix": "frigate",
+        "stream_type": "all", "camera_entity_id": "camera.garden", "camera_toggled": True,
+        "switches": list(SCOPE_SWITCHES), "planned_switches": list(SCOPE_SWITCHES), "preexisting_off": [],
+        "target_outcomes": {entity_id: "paused" for entity_id in ALL_GARDEN},
+        "started_at": (start - timedelta(minutes=2)).isoformat(),
+        "ends_at": (start + timedelta(minutes=45)).isoformat(),
+    })
+    scheduler = FrigatePrivacyScheduler(hass, storage)
+    scheduler._handle_started(None)
+    await hass.async_block_till_done()
+    try:
+        for _step in range(240):  # four minutes, past the settle window
+            freezer.tick(timedelta(seconds=1))
+            async_fire_time_changed(hass)
+            await hass.async_block_till_done()
+            record = await storage.async_get_record("garden")
+            assert record["active"] is True and not record.get("overridden"), record.get("reason")
+        record = await storage.async_get_record("garden")
+        assert record["phase"] == "paused" and not record.get("verifying_targets"), record
+        assert [c for c in calls if c[0] == "turn_on"] == []
+        assert _all_off(hass)
+        assert scheduler.reapplying() == []
+    finally:
+        await scheduler.async_stop()
+        await guard.async_stop()
+    errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert errors == [], [r.getMessage() for r in errors]
+
+
+async def test_an_on_without_a_user_that_stays_on_for_10_s_ends_the_pause(
+    hass: HomeAssistant, freezer, caplog, monkeypatch
+):
+    """QA D8: a change in the Frigate UI (no Home Assistant user) is an
+    override once it has stayed on for 10 s; before that the pause is partial."""
+    from homeassistant.core import Context
+    from custom_components.ha_frigate_privacy import control, resilience
+
+    caplog.set_level(logging.INFO)
+    _frigate_garden(hass)
+    _defaults_after_start(hass)
+    calls = _garden_services(hass, monkeypatch)
+    storage = FrigatePrivacyStorage(hass)
+    guard = resilience.FrigateRestartGuard(hass, storage, _NoMqtt())
+    hass.data.setdefault(DOMAIN, {})["restart_guard"] = guard
+    scheduler = FrigatePrivacyScheduler(hass, storage)
+    try:
+        result = await control.async_pause_camera(hass, storage, "garden", duration_minutes=45)
+        assert result["phase"] == "paused", result
+        await scheduler.async_tick()
+        before = len(calls)
+        hass.states.async_set("switch.garden_detect", "on", context=Context())
+        await _settle(hass, freezer, 5)
+        record = await storage.async_get_record("garden")
+        assert record["phase"] == "partial" and record["verifying_targets"] == ["switch.garden_detect"]
+        assert not record.get("overridden")
+        assert hass.states.get("switch.garden_detect").state == "on", "not turned off while it is checked"
+        await _settle(hass, freezer, 7)
+        record = await storage.async_get_record("garden")
+        assert record.get("overridden") is True and record["reason"] == "manual_override"
+        assert ("turn_off", "switch.garden_detect") not in calls[before:]
     finally:
         await scheduler.async_stop()
         await guard.async_stop()

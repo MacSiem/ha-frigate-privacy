@@ -2151,6 +2151,12 @@ const createPanelToolbar = () => {
       const unique=list=>[...new Set(list)].map(item=>this._featureLabel(item));
       const confirmed=unique(stopped), unconfirmed=unique(open.filter(item=>!stopped.includes(item)));
       const live=this._liveViewBlocked(cam);
+      const verifying=Array.isArray(record.verifying_targets)?record.verifying_targets:[];
+      if (verifying.length) {
+        // An on target without a Home Assistant user may be an echo: nothing is confirmed until it settles (6.11.0 QA, D8).
+        const names=unique(verifying.map(target=>this._targetFeature(target)||String(target).replace(/^channel:/,'')));
+        return `<div class="helper not-confirmed" data-not-confirmed data-verifying>${_esc(pl?'Sprawdzam zmianę spoza Frigate Privacy (do 10 s)':'Checking a change made outside Frigate Privacy (up to 10 s)')}: ${_esc(names.join(', '))}</div>${live?`<div class="helper live-view-blocked" data-live-view-blocked>${_esc(pl?'Podgląd zablokowany w panelu Frigate Privacy':'Live view blocked in the Frigate Privacy panel')}</div>`:''}`;
+      }
       if ((this._reapplying||[]).includes(cam.camera_id)) {
         // Outcomes stored before the restart are not a readback of this run (6.11.0 QA, D6b).
         const all=unique([...stopped,...open]);

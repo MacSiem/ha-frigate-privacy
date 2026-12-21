@@ -200,8 +200,15 @@ def _confirmed_scheduler(hass, storage):
     override; tests/test_restart_settle.py covers the unconfirmed case.
     """
     scheduler = scheduler_module.FrigatePrivacyScheduler(hass, storage)
+    # Every target that reads on was turned on 11 s ago without a Home
+    # Assistant user and stayed on: past the D8 stabilization window.
+    earlier = datetime.now(timezone.utc) - timedelta(seconds=11)
     for camera_id, record in storage.paused.items():
         scheduler._confirmed[camera_id] = record.get("started_at")
+        for target in [*(record.get("switches") or []), record.get("camera_entity_id"),
+                       *(f"channel:{name}" for name in record.get("channel_set") or {})]:
+            if target:
+                scheduler._on_since[target] = earlier
     return scheduler
 
 
@@ -948,9 +955,12 @@ def test_schedule_targets_only_its_cameras_and_frigate_groups():
 
 
 def test_a_target_turned_on_right_after_a_pause_read_back_off_in_this_run_is_an_override_at_once():
-    """QA O3: no 90 s grace after the start; the pause's own readback in this
-    run confirms it, an earlier run's readback or a pausing record does not."""
-    async def scenario(phase, observed_offset):
+    """QA O3 + D8: no 90 s grace after the start. A Home Assistant user's change
+    ends a pause read back off in this run at once; a change without a user
+    (Frigate UI, MQTT, an echo of the pause's own command) only after it stayed
+    on for 10 s, and until then the pause is "partial" (verifying), nothing is
+    turned off or on. An earlier run's readback or a pausing record is not judged."""
+    async def scenario(phase, observed_offset, *, user=False, on_for=None, back_off=False):
         now = datetime.now(timezone.utc)
         storage = _Storage({"front": {
             "camera_id": "front", "phase": phase, "active": True, "source": "manual",
@@ -966,20 +976,37 @@ def test_a_target_turned_on_right_after_a_pause_read_back_off_in_this_run_is_an_
             reapplied.append(camera_id)
 
         scheduler._async_reapply_unconfirmed = reapply
+        if user:
+            scheduler._user_on.add("switch.front_detect")
+        if on_for is not None:
+            scheduler._on_since["switch.front_detect"] = now - on_for
         await scheduler._async_handle_manual_overrides()
-        return storage.paused["front"], reapplied
+        verifying = dict(storage.paused["front"])
+        if back_off:
+            hass.states.values["switch.front_detect"] = _State("off")
+            scheduler._on_since.pop("switch.front_detect", None)
+            await scheduler._async_handle_manual_overrides()
+        await scheduler.async_stop()
+        return storage.paused["front"], reapplied, verifying, hass
 
+    previous = scheduler_module.decide_manual_override
     spec = importlib.util.spec_from_file_location("fpr_scheduler_recovery.real_failsafe_o3", PKG / "failsafe.py")
     real_failsafe = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(real_failsafe)
-    previous = scheduler_module.decide_manual_override
     scheduler_module.decide_manual_override = real_failsafe.decide_manual_override
     try:
-        record, reapplied = asyncio.run(scenario("paused", timedelta(seconds=1)))
-        earlier_run, earlier_reapplied = asyncio.run(scenario("paused", -timedelta(minutes=5)))
-        pausing, pausing_reapplied = asyncio.run(scenario("pausing", timedelta(seconds=1)))
+        by_user, user_reapplied, _v, _h = asyncio.run(scenario("paused", timedelta(seconds=1), user=True))
+        echo, echo_reapplied, during, echo_hass = asyncio.run(scenario("paused", timedelta(seconds=1), back_off=True))
+        stayed, _r, _v, _h = asyncio.run(scenario("paused", timedelta(seconds=1), on_for=timedelta(seconds=10)))
+        earlier_run, earlier_reapplied, _v, _h = asyncio.run(scenario("paused", -timedelta(minutes=5), user=True))
+        pausing, pausing_reapplied, _v, _h = asyncio.run(scenario("pausing", timedelta(seconds=1), user=True))
     finally:
         scheduler_module.decide_manual_override = previous
-    assert record.get("overridden") is True and record["reason"] == "manual_override" and reapplied == []
+    assert by_user.get("overridden") is True and by_user["reason"] == "manual_override" and user_reapplied == []
+    # An echo: not paused while it is checked, back to paused once it is off, no command at all.
+    assert during["phase"] == "partial" and during["verifying_targets"] == ["switch.front_detect"]
+    assert not echo.get("overridden") and echo["phase"] == "paused" and not echo.get("verifying_targets")
+    assert echo_reapplied == [] and not [call for call in echo_hass.services.calls if call[0] in {"switch", "camera"}]
+    assert stayed.get("overridden") is True
     assert not earlier_run.get("overridden") and earlier_reapplied == ["front"]
     assert not pausing.get("overridden") and pausing_reapplied == []

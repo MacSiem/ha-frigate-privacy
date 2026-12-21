@@ -199,8 +199,9 @@ def test_settled_external_reenable_is_still_reported_as_override():
             # This run reads the pause back: camera disabled, switch off.
             hass.states.values["camera.front"] = _Camera("idle", features=0)
             await scheduler._async_handle_manual_overrides()
-            # Then somebody turns the camera on again.
+            # Then somebody turns the camera on again in Home Assistant.
             hass.states.values["camera.front"] = _Camera("streaming", features=2)
+            scheduler._user_on.add("camera.front")
             await scheduler._async_handle_manual_overrides()
             await scheduler.async_stop()
             return storage, guard
@@ -451,6 +452,7 @@ def test_reapply_retries_with_backoff_after_a_failed_attempt_until_frigate_obeys
                         confirmed_at = step * 10
                 phase = storage.paused["front"]["phase"]
                 hass.states.values["switch.front_review_alerts"].state = "on"
+                scheduler._user_on.add("switch.front_review_alerts")  # a user's change (6.11.0 QA, D8)
                 await scheduler._async_handle_manual_overrides()
                 await scheduler.async_stop()
                 return storage, guard, confirmed_at, phase
@@ -514,6 +516,7 @@ def test_ha_restart_defaults_never_end_a_pause_before_a_confirmed_reapply():
             confirmed = scheduler._confirmed.get("front") == storage.paused["front"]["started_at"]
             # A change after the confirmed re-apply is a real manual override.
             hass.states.values["switch.front_review_alerts"].state = "on"
+            scheduler._user_on.add("switch.front_review_alerts")  # a user's change (6.11.0 QA, D8)
             await scheduler._async_handle_manual_overrides()
             await scheduler.async_stop()
             return storage, guard, still_paused, confirmed

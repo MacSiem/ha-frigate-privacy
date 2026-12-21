@@ -201,6 +201,20 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
     try { assert.equal(f.r.querySelector('[data-unknown-left-off]'), null); } finally { f.close(); }
   });
 
+  test(sourcePath + ': an on target being checked as a possible echo is never shown as confirmed (QA D8)', async () => {
+    for (const [language, pattern] of [['pl', /Sprawdzam zmianę spoza Frigate Privacy \(do 10 s\)/], ['en', /Checking a change made outside Frigate Privacy \(up to 10 s\)/]]) {
+      const record = {camera_id:'front', phase:'partial', active:true, stream_type:'all', source:'manual',
+        verifying_targets:['switch.front_motion'], target_outcomes:{'switch.front_motion':'paused', 'switch.front_detect':'paused'}};
+      const f = await fixture({admin:true, language, state:adminState({paused:{front:record}})});
+      try {
+        const note = f.r.querySelector('[data-verifying]');
+        assert.ok(note, language);
+        assert.match(note.textContent, pattern);
+        assert.equal(f.r.querySelector('[data-confirmed-stopped]'), null, 'nothing confirmed while checking');
+      } finally { f.close(); }
+    }
+  });
+
   test(sourcePath + ': a pause being re-applied after a restart says privacy is being restored (QA O1)', async () => {
     for (const [language, pattern] of [['pl', /Przywracam prywatność po restarcie Home Assistant.*Prywatność pozostaje włączona/], ['en', /Restoring privacy after the Home Assistant restart.*Privacy stays on/]]) {
       const record = {camera_id:'front', phase:'paused', active:true, stream_type:'all', source:'manual'};

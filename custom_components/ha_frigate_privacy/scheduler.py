@@ -40,6 +40,11 @@ RECOVERY_ENTITY_GRACE = timedelta(seconds=30)
 # camera says ``streaming``) until Frigate's MQTT state arrives. Inside this
 # window a re-enabled target is re-enforced instead of ending the pause.
 TARGET_SETTLE = timedelta(seconds=120)
+# A target turned on without a Home Assistant user behind it (Frigate UI, MQTT,
+# a delayed echo of the integration's own command) ends a pause only when it is
+# still on this long after the change (owner decision 21.12, 6.11.0 QA D8).
+ON_STABLE = timedelta(seconds=10)
+EVENT_CALL_SERVICE = "call_service"  # homeassistant.const.EVENT_CALL_SERVICE
 # Re-apply of a pause whose targets were never read back off in this run.
 REAPPLY_RETRY_FIRST = timedelta(seconds=15)
 REAPPLY_RETRY_MAX = timedelta(minutes=5)
@@ -67,6 +72,16 @@ class FrigatePrivacyScheduler:
         self._watched_targets: frozenset[str] = frozenset()
         # Readbacks stored at or after this moment were made in this run.
         self._run_started = datetime.now(timezone.utc)
+        # Managed targets turned on by a Home Assistant user (6.11.0 QA, D8),
+        # targets on without one since when, targets just back from unavailable,
+        # and recent service-call contexts of users (for parent contexts).
+        self._user_on: set[str] = set()
+        self._on_since: dict[str, datetime] = {}
+        self._from_unavailable: set[str] = set()
+        self._user_contexts: dict[str, datetime] = {}
+        self._unsub_calls = None
+        self._stable_unsub = None
+        self._stable_at: datetime | None = None
         self._tick_lock = asyncio.Lock()
         self._owned_tasks: set[asyncio.Task] = set()
         self._deadline_unsubs: dict[str, tuple[str, Any]] = {}
@@ -123,6 +138,12 @@ class FrigatePrivacyScheduler:
         if self._reapply_unsub:
             self._reapply_unsub()
             self._reapply_unsub = None
+        if self._stable_unsub:
+            self._stable_unsub()
+            self._stable_unsub = None
+        if self._unsub_calls:
+            self._unsub_calls()
+            self._unsub_calls = None
         tasks = list(self._owned_tasks)
         for task in tasks:
             task.cancel()
@@ -553,6 +574,87 @@ class FrigatePrivacyScheduler:
         observed = _parse_datetime(state.get("observed_at"))
         return observed is not None and observed >= self._run_started
 
+    def _user_context(self, old_state: Any, new_state: Any) -> bool:
+        """Whether a state change was made by a Home Assistant user (6.11.0 QA, D8).
+
+        ``context.user_id`` on the new state, or a parent context that a user's
+        service call created (an automation or script a user ran). A state that
+        keeps the context of the previous state is a delayed write for the
+        same command (Frigate's MQTT echo of the integration's own call keeps
+        the pausing user's context): never a new user action.
+        """
+        context = getattr(new_state, "context", None)
+        if context is None:
+            return False
+        old_context = getattr(old_state, "context", None)
+        if old_context is not None and getattr(old_context, "id", None) == context.id:
+            return False
+        if getattr(context, "user_id", None):
+            return True
+        parent = getattr(context, "parent_id", None)
+        return bool(parent and parent in self._user_contexts)
+
+    def _note_target_change(self, entity_id: str, old_state: Any, new_state: Any) -> None:
+        state = getattr(new_state, "state", None)
+        domain = entity_id.split(".", 1)[0]
+        on = state == "on" or (domain == "camera" and state not in {*_UNAVAILABLE_STATES, "off", "idle"})
+        if domain == "camera" and state == "idle":
+            features = (getattr(new_state, "attributes", None) or {}).get("supported_features")
+            on = isinstance(features, int) and bool(features & 1)
+        if not on:
+            self._user_on.discard(entity_id)
+            self._on_since.pop(entity_id, None)
+            self._from_unavailable.discard(entity_id)
+            return
+        was = getattr(old_state, "state", None)
+        if old_state is None or was in _UNAVAILABLE_STATES:
+            self._from_unavailable.add(entity_id)
+            return
+        if self._user_context(old_state, new_state):
+            self._user_on.add(entity_id)
+        else:
+            self._on_since.setdefault(entity_id, datetime.now(timezone.utc))
+
+    def _arm_stable_check(self, when: datetime) -> None:
+        """One tick when the earliest stabilization window ends."""
+        if self._stopping or (self._stable_at is not None and self._stable_at <= when and self._stable_unsub):
+            return
+        if self._stable_unsub:
+            self._stable_unsub()
+
+        @callback
+        def _due(_utc_now: datetime) -> None:
+            self._stable_unsub = None
+            self._stable_at = None
+            self._create_task(self.async_tick())
+
+        self._stable_at = when
+        self._stable_unsub = async_track_point_in_utc_time(self.hass, _due, when)
+
+    async def _async_set_verifying(self, camera_id: str, state: dict[str, Any], targets: list[str]) -> None:
+        """While an on target may be an echo, the pause is not reported as confirmed."""
+        if sorted(state.get("verifying_targets") or []) == sorted(targets):
+            return
+        prior = state.get("verify_from") or state.get("phase") or "paused"
+        updates: dict[str, Any] = {"verifying_targets": list(targets), "verify_from": prior}
+        if not state.get("verifying_targets"):
+            updates["reason_before_verify"] = state.get("reason")
+        await self.storage.async_transition_paused(camera_id, "partial", reason="verifying_state_change", **updates)
+        notify_record_changed(self.hass, camera_id)
+        self.hass.bus.async_fire(EVENT_STATE_CHANGED, {})
+
+    async def _async_end_verifying(self, camera_id: str, state: dict[str, Any]) -> None:
+        """Every target is off again: it was an echo, the pause stays as it was."""
+        prior = state.get("verify_from") or "paused"
+        now = datetime.now(timezone.utc).isoformat()
+        await self.storage.async_transition_paused(
+            camera_id, prior, verifying_targets=None, verify_from=None,
+            reason=state.get("reason_before_verify"), reason_before_verify=None,
+            **({"last_verified_state": prior, "observed_at": now} if prior == "paused" else {}),
+        )
+        notify_record_changed(self.hass, camera_id)
+        self.hass.bus.async_fire(EVENT_STATE_CHANGED, {})
+
     def reapplying(self) -> list[str]:
         """Cameras whose pause is being re-applied until its targets read back off."""
         return sorted(self._reapply)
@@ -631,7 +733,15 @@ class FrigatePrivacyScheduler:
             decision, targets_available = self._override_decision(state, bridge)
             if decision is None:
                 continue
+            for target in [t for t in self._on_since if t.startswith("channel:")]:
+                if target not in (decision.get("on_targets") or []):
+                    self._on_since.pop(target, None)
             if not decision["on_targets"]:
+                if state.get("verifying_targets"):
+                    # An echo that went back off by itself: nothing to do.
+                    await self._async_end_verifying(camera_id, state)
+                    self._confirmed[camera_id] = key
+                    continue
                 # Every target reads back off in this run: from now on an
                 # "on" target is a change someone made.
                 if targets_available:
@@ -655,27 +765,45 @@ class FrigatePrivacyScheduler:
                 continue
             if not decision["override"]:
                 continue
-            # Right after an HA start, or when a managed Frigate entity just
-            # came back, an "on" state can be the integration's default before
-            # Frigate's real state arrives. On uncertainty keep privacy: turn
-            # the targets off again and keep the pause and its deadline.
-            settle_reason = self._settle_reason(
-                [
-                    target if not target.startswith("channel:") else ""
-                    for target in decision.get("on_targets") or []
-                ],
-                datetime.now(timezone.utc),
-            )
-            if settle_reason is not None:
+            now = datetime.now(timezone.utc)
+            on_targets = list(decision.get("on_targets") or [])
+            entity_targets = [target for target in on_targets if not target.startswith("channel:")]
+            # A Frigate entity that just came back from unavailable reports its
+            # default first: turn it off again at once, as before (6.11.0 QA, D8).
+            returned = [target for target in entity_targets if target in self._from_unavailable]
+            settle_reason = self._settle_reason(entity_targets, now)
+            if returned and settle_reason is not None:
                 _LOGGER.info(
                     "Frigate Privacy re-enforces a pause while targets settle (%s)",
                     settle_reason,
                 )
+                self._from_unavailable.difference_update(returned)
                 await self._async_reenforce(camera_id, settle_reason)
                 continue
+            by_user = [target for target in entity_targets if target in self._user_on]
+            if not by_user:
+                # No Home Assistant user behind the change: a delayed echo of
+                # the integration's own command looks exactly like this. Wait
+                # until it has stayed on for ON_STABLE, without turning
+                # anything off meanwhile (an echo would answer every command).
+                waiting = []
+                for target in on_targets:
+                    since = self._on_since.setdefault(target, now)
+                    if now - since < ON_STABLE:
+                        waiting.append((target, since))
+                if len(waiting) == len(on_targets):
+                    await self._async_set_verifying(camera_id, state, on_targets)
+                    self._arm_stable_check(min(since for _t, since in waiting) + ON_STABLE)
+                    continue
+                if settle_reason is not None:
+                    # Still on after the window, but Home Assistant just
+                    # started or the entity just came back: re-apply with
+                    # backoff instead of ending the pause.
+                    await self._async_reapply_unconfirmed(camera_id, settle_reason)
+                    continue
 
-            on_list = [target for target in decision["on_targets"] if not target.startswith("channel:")]
-            on_channels = [target.split(":", 1)[1] for target in decision["on_targets"] if target.startswith("channel:")]
+            on_list = [target for target in on_targets if not target.startswith("channel:")]
+            on_channels = [target.split(":", 1)[1] for target in on_targets if target.startswith("channel:")]
             _LOGGER.info(
                 "Frigate Privacy pause overridden manually (%s targets on)",
                 len(on_list) + len(on_channels),
@@ -762,7 +890,24 @@ class FrigatePrivacyScheduler:
                 or getattr(old_state, "state", None) in _UNAVAILABLE_STATES
             ):
                 self._mark_target_settling(entity_id)
+            if entity_id:
+                self._note_target_change(entity_id, old_state, new_state)
             self._create_task(self.async_tick())
+
+        if self._unsub_calls is None:
+            @callback
+            def _on_call(event: Event) -> None:
+                context = getattr(event, "context", None)
+                if context is not None and getattr(context, "user_id", None):
+                    now = datetime.now(timezone.utc)
+                    self._user_contexts[context.id] = now
+                    if len(self._user_contexts) > 256:
+                        for key in sorted(self._user_contexts, key=self._user_contexts.get)[:64]:
+                            self._user_contexts.pop(key, None)
+
+            listen = getattr(self.hass.bus, "async_listen", None)
+            if listen is not None:
+                self._unsub_calls = listen(EVENT_CALL_SERVICE, _on_call)
 
         self._unsub_states = async_track_state_change_event(
             self.hass, sorted(wanted_frozen), _on_switch_change

@@ -868,7 +868,7 @@ the changed targets pass readback. Task cancellation follows the same privacy-fi
 path: compensation and evidence persistence finish before cancellation propagates.
 
 **What happens if I manually re-enable a Frigate target during privacy mode?**
-Within seconds the integration marks the pause as a terminal manual override. The target you turned
+The integration marks the pause as a terminal manual override: within seconds for a change made by a Home Assistant user, after about 10 seconds for a change without one (Frigate UI, MQTT), once the target is still on; a target that goes back off by itself (a delayed MQTT echo) does not end the pause. The target you turned
 on stays on; the other targets of the pause return to their state before it (the
 ones the pause turned off are turned on again, the ones that were already off stay
 off), so a manual override never leaves functions off for good. For a schedule, the same active coverage is not

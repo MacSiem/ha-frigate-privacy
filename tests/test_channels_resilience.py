@@ -356,6 +356,7 @@ def test_scheduler_does_not_end_pause_during_frigate_interruption():
             # A run that already read the pause back off (6.11.0 QA, O1).
             scheduler = module.FrigatePrivacyScheduler(hass, storage)
             scheduler._confirmed["front"] = storage.paused["front"].get("started_at")
+            scheduler._user_on.add("switch.front_detect")  # a user's change (6.11.0 QA, D8)
             await scheduler._async_handle_manual_overrides()
         finally:
             module.decide_manual_override = previous
