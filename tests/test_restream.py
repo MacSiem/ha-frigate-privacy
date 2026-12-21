@@ -56,6 +56,26 @@ class _Go2rtc:
         self.put_effective = True
         self.down = False
         self.raw_status = 200
+        self.direct = False  # go2rtc's own API on port 1984 (not behind nginx)
+        self.direct_calls = []
+
+    def handle_direct(self, method, path, params):
+        """go2rtc ``/api/streams``: name and src only in the query, no auth."""
+        self.direct_calls.append((method, path, dict(params or {})))
+        if not self.direct or self.down:
+            raise OSError("connection refused")
+        assert path == "api/streams"
+        if method == "GET":
+            return 200, deepcopy(self.streams)
+        if method == "DELETE":
+            self.streams.pop(params["src"], None)
+            return 200, None
+        if method == "PUT":
+            assert params["src"] == self.sources[params["name"]]
+            if self.put_effective:
+                self.streams[params["name"]] = {"producers": [], "consumers": []}
+            return 200, None
+        return 400, None
 
     def handle(self, method, path, params):
         self.calls.append((method, path, dict(params or {})))
@@ -99,8 +119,12 @@ class _Session:
 
     def request(self, method, url, *, params=None, headers=None, ssl=None, allow_redirects=True):
         assert allow_redirects is False
+        hostport, path = url.split("://", 1)[1].split("/", 1)
+        if hostport.endswith(":1984"):
+            assert headers == {}, "no Frigate credential is sent to go2rtc"
+            status, body = self.backend.handle_direct(method, path, params)
+            return _Response(status, body)
         assert headers == {"Authorization": "Bearer t"}
-        path = url.split("://", 1)[1].split("/", 1)[1]
         status, body = self.backend.handle(method, path, params)
         return _Response(status, body)
 
@@ -159,7 +183,7 @@ def test_detach_removes_root_reads_back_and_never_keeps_sources():
     assert "FRIGATE_CAM_PASSWORD" not in repr(record)
     public = restream.public(record)
     assert public == {"status": "detached", "reason": None, "cut": 1, "uncovered": 0, "open_sessions": 1,
-                      "verified_at": record["verified_at"], "reapplied": 0}
+                      "verified_at": record["verified_at"], "reapplied": 0, "via": "frigate"}
     assert "front" not in repr(public)
 
 
@@ -466,3 +490,38 @@ def test_pause_with_literal_password_still_pauses_and_says_why(monkeypatch):
     assert "front" in backend.streams
     resumed = run(control.async_resume_camera(hass, storage, "front"))
     assert resumed["resumed"] is True and not any(call[0] == "PUT" for call in backend.calls)
+
+
+def test_direct_go2rtc_carries_a_literal_password_without_nginx():
+    backend = _literal_backend()
+    backend.direct = True
+    hass = _hass_with(backend)
+    record = run(restream.async_detach(hass, _instance()))
+    assert record["status"] == "detached" and record["via"] == "go2rtc" and "front" not in backend.streams
+    assert ("DELETE", "api/streams", {"src": "front"}) in backend.direct_calls
+    restored = run(restream.async_restore(hass, record))
+    assert restored["status"] == "restored"
+    assert ("PUT", "api/streams", {"name": "front", "src": LITERAL}) in backend.direct_calls
+    assert not any(call[0] in {"PUT", "DELETE"} for call in backend.calls), "nothing through Frigate's logged API"
+
+
+def test_placeholder_source_is_restored_through_frigate_even_with_direct_go2rtc():
+    backend = _Go2rtc()
+    backend.direct = True
+    hass = _hass_with(backend)
+    record = run(restream.async_detach(hass, _instance()))
+    run(restream.async_restore(hass, record))
+    assert ("PUT", "api/go2rtc/streams/front", {"src": SECRET}) in backend.calls, "go2rtc cannot resolve {FRIGATE_*}"
+    assert not any(call[0] == "PUT" for call in backend.direct_calls)
+
+
+def test_literal_cut_is_never_restored_through_frigate_when_go2rtc_is_gone():
+    backend = _literal_backend()
+    backend.direct = True
+    hass = _hass_with(backend)
+    record = run(restream.async_detach(hass, _instance()))
+    backend.direct = False
+    held = run(restream.async_restore(hass, record))
+    assert held["status"] == "restore_failed" and held["reason"] == "go2rtc_unreachable"
+    assert restream.owns_streams(held) and "front" not in backend.streams
+    assert not any(call[0] == "PUT" for call in backend.calls)

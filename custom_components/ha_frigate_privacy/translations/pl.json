@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Frigate Privacy",
-        "description": "Rejestruje integrację Frigate Privacy. Harmonogramy i stan zapauzowanych kamer są zapisywane na serwerze, a wbudowana karta Lovelace ładuje się automatycznie. Pauza zatrzymuje tylko te funkcje Frigate, które potwierdzi. Restream go2rtc (RTSP/WebRTC) oraz własny strumień lub aplikacja kamery mogą nadal przesyłać obraz i dźwięk, także do już połączonych klientów. Pauza pojedynczej kamery pozostawia te strumienie dostępne."
+        "description": "Rejestruje integrację Frigate Privacy. Harmonogramy i stan zapauzowanych kamer są zapisywane na serwerze, a wbudowana karta Lovelace ładuje się automatycznie. Pauza zatrzymuje tylko te funkcje Frigate, które potwierdzi. Przetwarzanie we Frigate i wyłączenie kamery usuwają też restream go2rtc (RTSP/WebRTC) kamery dla nowych widzów, gdy da się to zrobić bez zapisania hasła kamery w logu; karta mówi, gdy się nie da. Już połączeni klienci oraz własny strumień lub aplikacja kamery nie są zatrzymywani."
       }
     },
     "abort": {
@@ -119,7 +119,7 @@
           "hard_stop_enabled": "Domyślnie wyłączone. Widoczne tylko w Home Assistant OS lub instalacji Supervised z dodatkiem Frigate.",
           "hard_stop_addon": "Używane tylko, gdy zainstalowano kilka dodatków Frigate.",
           "household_can_pause": "Domyślnie wyłączone. Aktywni użytkownicy bez uprawnień administratora mogą włączać i wyłączać prywatność (nie gdy trzyma ją harmonogram). Harmonogramy, zakresy i ustawienia zostają tylko dla administratora.",
-          "restream_literal_credentials": "Domyślnie wyłączone. Kamera, której źródło strumienia ma hasło wpisane wprost (a nie zmienną FRIGATE_*), zachowuje restream go2rtc, bo jego przywrócenie wysyła hasło do Frigate, który zapisuje je w logu dodatku. Włącz tylko, jeśli to akceptujesz, albo przenieś hasło do zmiennej FRIGATE_*."
+          "restream_literal_credentials": "Domyślnie wyłączone. Ma znaczenie tylko wtedy, gdy API go2rtc (port 1984 w sieci dodatków) jest nieosiągalne: kamera z hasłem wpisanym wprost w źródło strumienia zachowuje wtedy restream go2rtc, bo przywrócenie przez API Frigate zapisuje hasło w logu dodatku Frigate, który bywa dołączany do zgłoszeń błędów. Włącz tylko, jeśli to akceptujesz."
         }
       }
     },

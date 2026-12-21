@@ -220,3 +220,36 @@ async def test_admin_switches_the_household_option(hass: HomeAssistant, hass_ws_
     response = await client.receive_json()
     assert response["success"] is True
     assert entry.options == {"notify_errors": True, OPTION_HOUSEHOLD_CAN_PAUSE: True}
+
+
+async def test_literal_password_goes_only_to_go2rtc_directly(hass: HomeAssistant, frigate, caplog, monkeypatch):
+    """With go2rtc's own API reachable, nothing with the password touches Frigate's logged API."""
+    caplog.set_level(logging.DEBUG)
+    frigate.sources["bedroom"] = LITERAL
+    direct_calls = []
+
+    async def streams(request):
+        direct_calls.append((request.method, dict(request.query), request.headers.get("Authorization")))
+        if request.method == "DELETE":
+            frigate.streams.pop(request.query["src"], None)
+        elif request.method == "PUT":
+            assert request.query["src"] == LITERAL
+            frigate.streams[request.query["name"]] = {"producers": [], "consumers": []}
+        return web.json_response(deepcopy(frigate.streams))
+
+    app = web.Application()
+    app.router.add_route("*", "/api/streams", streams)
+    server = TestServer(app, host="127.0.0.1")
+    await server.start_server()
+    try:
+        monkeypatch.setattr(restream, "_go2rtc_base", lambda client: str(server.make_url("")).rstrip("/"))
+        record = await restream.async_detach(hass, _instance())
+        assert record["status"] == "detached" and record["via"] == "go2rtc"
+        restored = await restream.async_restore(hass, record)
+        assert restored["status"] == "restored" and "bedroom" in frigate.streams
+        assert all(auth is None for _m, _q, auth in direct_calls), "no Frigate token to go2rtc"
+        assert [m for m, _p, _a in frigate.requests if m in {"PUT", "DELETE"}] == []
+        ha_side = [r.getMessage() for r in caplog.records if r.name != "aiohttp.access"]
+        assert not any("Sup3rSecret" in line for line in ha_side)
+    finally:
+        await server.close()

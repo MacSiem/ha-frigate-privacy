@@ -13,14 +13,23 @@ endpoint) only to check them before a cut and to restore the stream, and are
 never stored, logged, returned or included in events. Only stream names and
 counts are persisted.
 
-Restoring is the one place a source leaves Home Assistant: Frigate's ``PUT``
-takes it only as the ``src`` query parameter (FastAPI ``src: str``), go2rtc
-reads it only from the URL query, and Frigate's nginx ``main`` log format
-writes ``$request`` (path and query string) to the add-on log. A source whose
-password is written literally in the Frigate config would therefore end up in
-that log. Such a stream is not cut unless the administrator explicitly allows
-it; ``{FRIGATE_*}`` placeholders stay unresolved in ``/api/config/raw_paths``
-and Frigate substitutes them itself, so only the placeholder is logged.
+Restoring is the one place a source leaves Home Assistant, and both APIs take
+it only as the ``src`` query parameter (Frigate ``camera.py`` ``src: str``,
+go2rtc ``internal/streams/api.go``). Two routes exist:
+
+* go2rtc's own API on the Frigate host, port 1984 (``listen: ":1984"`` by
+  default; the Home Assistant add-on keeps it unmapped but reachable on the
+  internal add-on network). It is not behind nginx and go2rtc logs API
+  requests only at trace level, so a literal password is not logged. It cannot
+  resolve ``{FRIGATE_*}`` placeholders.
+* Frigate's ``PUT /api/go2rtc/streams/<name>`` (admin), which resolves
+  ``{FRIGATE_*}`` placeholders itself, but sits behind nginx whose ``main``
+  log format writes ``$request`` (path and query string) to the add-on log.
+
+So placeholders go through Frigate (only the placeholder is logged), a literal
+password only through go2rtc directly. When go2rtc is not reachable, a stream
+with a literal password is not cut unless the administrator explicitly allows
+it (the password is then written to Frigate's add-on log at every restore).
 """
 
 from __future__ import annotations
@@ -85,7 +94,47 @@ def literal_allowed(hass: Any) -> bool:
     return isinstance(options, Mapping) and options.get(OPTION_RESTREAM_LITERAL_CREDENTIALS) is True
 
 
-async def _vet(hass: Any, client: Any, aliases: list[str]) -> tuple[list[str], list[str], str | None]:
+GO2RTC_PORT = 1984
+PROBE_TIMEOUT = 3.0
+
+
+def _go2rtc_base(client: Any) -> str | None:
+    """go2rtc's API on the same host as the Frigate integration's URL."""
+    try:
+        host = urlsplit(client._host).hostname  # noqa: SLF001 - documented client attribute
+    except (ValueError, AttributeError):
+        return None
+    if not host:
+        return None
+    return f"http://[{host}]:{GO2RTC_PORT}" if ":" in host else f"http://{host}:{GO2RTC_PORT}"
+
+
+async def _direct(client: Any) -> str | None:
+    """The go2rtc API base when it answers with a stream map, else ``None``.
+
+    No Frigate credential is sent to go2rtc.
+    """
+    base = _go2rtc_base(client)
+    if base is None:
+        return None
+    status, body = await _http(client, "GET", f"{base}/api/streams", None, auth=False, timeout=PROBE_TIMEOUT)
+    return base if status == 200 and isinstance(body, dict) else None
+
+
+def _route(source: str, direct: str | None, allow: bool) -> str | None:
+    """Which API may carry this source: ``frigate``, ``go2rtc`` or ``None``."""
+    if _PLACEHOLDER.search(source):
+        return "frigate"  # Frigate substitutes the placeholder; only it is logged
+    if direct is not None:
+        return "go2rtc"  # not behind nginx: nothing is logged
+    if literal_credentials(source) and not allow:
+        return None
+    return "frigate"
+
+
+async def _vet(
+    hass: Any, client: Any, aliases: list[str], direct: str | None = None
+) -> tuple[list[str], list[str], str | None]:
     """Split roots into those that may be cut and those with literal passwords.
 
     Returns ``(allowed, skipped, error)``; ``error`` is ``frigate_admin_required``
@@ -106,8 +155,8 @@ async def _vet(hass: Any, client: Any, aliases: list[str]) -> tuple[list[str], l
     skipped: list[str] = []
     for alias in aliases:
         sources = _sources(streams.get(alias))
-        secret = len(sources) != 1 or literal_credentials(sources[0])
-        (skipped if secret and not allow else allowed).append(alias)
+        ok = len(sources) == 1 and isinstance(sources[0], str) and _route(sources[0], direct, allow) is not None
+        (allowed if ok else skipped).append(alias)
     streams = raw = go2rtc = None
     return allowed, skipped, None
 
@@ -209,11 +258,18 @@ def _client(hass: Any, entry_id: str | None) -> Any:
 
 
 async def _request(client: Any, method: str, path: str, params: dict[str, str] | None = None) -> tuple[int | None, Any]:
-    """One request on the Frigate integration's session; never logs URL, params or body."""
+    """One request to Frigate's API on the integration's session."""
     url = f"{client._host.rstrip('/')}/{path}"  # noqa: SLF001 - documented client attribute
+    return await _http(client, method, url, params, auth=True)
+
+
+async def _http(
+    client: Any, method: str, url: str, params: dict[str, str] | None, *, auth: bool, timeout: float = REQUEST_TIMEOUT
+) -> tuple[int | None, Any]:
+    """One request on the Frigate integration's session; never logs URL, params or body."""
     try:
-        async with asyncio.timeout(REQUEST_TIMEOUT):
-            headers = await client.get_auth_headers()
+        async with asyncio.timeout(timeout):
+            headers = await client.get_auth_headers() if auth else {}
             async with client._session.request(  # noqa: SLF001
                 method, url, params=params, headers=headers, ssl=client.validate_ssl,
                 allow_redirects=False,
@@ -231,9 +287,28 @@ async def _request(client: Any, method: str, path: str, params: dict[str, str] |
         return None, None
 
 
-async def _streams(client: Any) -> dict[str, Any] | None:
-    status, body = await _request(client, "GET", "api/go2rtc/streams")
+async def _streams(client: Any, direct: str | None = None) -> dict[str, Any] | None:
+    if direct is not None:
+        status, body = await _http(client, "GET", f"{direct}/api/streams", None, auth=False)
+    else:
+        status, body = await _request(client, "GET", "api/go2rtc/streams")
     return body if status == 200 and isinstance(body, dict) else None
+
+
+async def _delete(client: Any, direct: str | None, alias: str) -> int | None:
+    if direct is not None:
+        status, _ = await _http(client, "DELETE", f"{direct}/api/streams", {"src": alias}, auth=False)
+    else:
+        status, _ = await _request(client, "DELETE", f"api/go2rtc/streams/{quote(alias, safe='')}")
+    return status
+
+
+async def _put(client: Any, route: str, direct: str | None, alias: str, source: str) -> None:
+    # The source holds credentials: one request, nothing kept or logged.
+    if route == "go2rtc" and direct is not None:
+        await _http(client, "PUT", f"{direct}/api/streams", {"name": alias, "src": source}, auth=False)
+    else:
+        await _request(client, "PUT", f"api/go2rtc/streams/{quote(alias, safe='')}", params={"src": source})
 
 
 def _consumers(streams: Mapping[str, Any], aliases: list[str]) -> int:
@@ -257,6 +332,7 @@ def public(record: Mapping[str, Any] | None) -> dict[str, Any] | None:
         "open_sessions": record.get("open_sessions"),
         "verified_at": record.get("verified_at"),
         "reapplied": int(record.get("reapplied") or 0),
+        "via": record.get("via") if record.get("via") in {"go2rtc", "frigate"} else None,
     }
 
 
@@ -296,7 +372,8 @@ async def async_detach(
     if client is None:
         # Nothing was removed: no stream is owned.
         return {**record, "roots": [], "status": "unsupported", "reason": "frigate_client_unavailable"}
-    listed = await _streams(client)
+    direct = await _direct(client)
+    listed = await _streams(client, direct)
     if listed is None:
         # Keep the intent: the guard removes the roots once Frigate answers.
         return {**record, "status": "unavailable", "reason": "frigate_unreachable"}
@@ -305,7 +382,7 @@ async def async_detach(
         inherited |= {alias for alias in previous.get("roots") or [] if isinstance(alias, str)}
     roots = [alias for alias in record["roots"] if alias in listed or alias in inherited]
     fresh = [alias for alias in roots if alias in listed and alias not in inherited]
-    allowed, skipped, error = await _vet(hass, client, fresh)
+    allowed, skipped, error = await _vet(hass, client, fresh, direct)
     if error is not None:
         roots = [alias for alias in roots if alias not in fresh]
         if error == "frigate_unreachable" and fresh:
@@ -326,13 +403,14 @@ async def async_detach(
     for alias in roots:
         if alias not in listed:
             continue
-        status, _ = await _request(client, "DELETE", f"api/go2rtc/streams/{quote(alias, safe='')}")
-        if status in {401, 403, 404, 405} and alias == roots[0]:
+        status = await _delete(client, direct, alias)
+        if direct is None and status in {401, 403, 404, 405} and alias == roots[0]:
             reason = "frigate_admin_required" if status in {401, 403} else "frigate_api_unsupported"
             return {**record, "roots": [], "status": "unsupported", "reason": reason}
-    after = await _streams(client)
+    after = await _streams(client, direct)
     if after is None:
         return {**record, "status": "unavailable", "reason": "frigate_unreachable"}
+    record["via"] = "go2rtc" if direct is not None else "frigate"
     # The HTTP status of DELETE is not proof: only the read-back list counts.
     if any(alias in after for alias in roots):
         return {**record, "status": "failed", "reason": "readback_failed"}
@@ -352,12 +430,13 @@ async def async_enforce(hass: Any, record: Mapping[str, Any] | None) -> tuple[st
         return "none", dict(record) if isinstance(record, Mapping) else None
     updated = dict(record)
     client = _client(hass, record.get("entry_id"))
-    listed = await _streams(client) if client is not None else None
+    direct = await _direct(client) if client is not None else None
+    listed = await _streams(client, direct) if client is not None else None
     if listed is None:
         return "unavailable", updated
     back = [alias for alias in record["roots"] if alias in listed]
     if back and record.get("vetted") is False:
-        allowed, skipped, error = await _vet(hass, client, back)
+        allowed, skipped, error = await _vet(hass, client, back, direct)
         if error is not None:
             return ("unavailable" if error == "frigate_unreachable" else "failed"), updated
         if skipped:
@@ -371,8 +450,8 @@ async def async_enforce(hass: Any, record: Mapping[str, Any] | None) -> tuple[st
         updated["vetted"] = True
     if back:
         for alias in back:
-            await _request(client, "DELETE", f"api/go2rtc/streams/{quote(alias, safe='')}")
-        listed = await _streams(client)
+            await _delete(client, direct, alias)
+        listed = await _streams(client, direct)
         if listed is None or any(alias in listed for alias in back):
             updated.update(status="failed", reason="readback_failed")
             return "failed", updated
@@ -398,10 +477,12 @@ async def async_restore(hass: Any, record: Mapping[str, Any] | None) -> dict[str
     updated = dict(record)
     aliases = [alias for alias in record["roots"] if isinstance(alias, str)]
     client = _client(hass, record.get("entry_id"))
-    listed = await _streams(client) if client is not None else None
+    direct = await _direct(client) if client is not None else None
+    listed = await _streams(client, direct) if client is not None else None
     if listed is None:
         updated.update(status="restore_failed", reason="frigate_unreachable")
         return updated
+    held = False
     missing = [alias for alias in aliases if alias not in listed]
     if missing:
         status, raw = await _request(client, "GET", "api/config/raw_paths")
@@ -410,18 +491,23 @@ async def async_restore(hass: Any, record: Mapping[str, Any] | None) -> dict[str
         if not isinstance(streams, Mapping):
             updated.update(status="restore_failed", reason="frigate_config_unavailable")
             return updated
+        allow = literal_allowed(hass)
         for alias in missing:
             sources = _sources(streams.get(alias))
             if len(sources) != 1 or not isinstance(sources[0], str) or not sources[0]:
                 continue
-            # The source holds credentials: one request to Frigate, nothing kept.
-            await _request(
-                client, "PUT", f"api/go2rtc/streams/{quote(alias, safe='')}", params={"src": sources[0]}
-            )
+            route = _route(sources[0], direct, allow)
+            if route is None:
+                # Only Frigate's logged API is reachable: never send a literal
+                # password there. The camera stays private; a Frigate restart
+                # or a reachable go2rtc brings the stream back.
+                held = True
+                continue
+            await _put(client, route, direct, alias, sources[0])
         streams = raw = go2rtc = None
-        listed = await _streams(client)
+        listed = await _streams(client, direct)
     if listed is None or any(alias not in listed for alias in aliases):
-        updated.update(status="restore_failed", reason="readback_failed")
+        updated.update(status="restore_failed", reason="go2rtc_unreachable" if held else "readback_failed")
         return updated
     updated.update(status="restored", reason=None, verified_at=_now())
     return updated

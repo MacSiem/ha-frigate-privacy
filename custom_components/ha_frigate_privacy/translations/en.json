@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Frigate Privacy",
-        "description": "Registers the Frigate Privacy integration. Schedules and paused-camera state are stored server-side, and the bundled Lovelace card is loaded automatically. A pause stops only the Frigate functions it confirms. The go2rtc restream (RTSP/WebRTC) and the camera's own stream or app may still send video and audio, including to clients that are already connected. A per-camera pause leaves these streams available."
+        "description": "Registers the Frigate Privacy integration. Schedules and paused-camera state are stored server-side, and the bundled Lovelace card is loaded automatically. A pause stops only the Frigate functions it confirms. Frigate processing and Camera Off also remove the camera's go2rtc restream (RTSP/WebRTC) for new viewers when that can be done without logging a camera password; the card says when it cannot. Clients that are already connected and the camera's own stream or app are not stopped."
       }
     },
     "abort": {
@@ -119,7 +119,7 @@
           "hard_stop_enabled": "Off by default. Shown only on Home Assistant OS or Supervised installs with a Frigate add-on.",
           "hard_stop_addon": "Used only when several Frigate add-ons are installed.",
           "household_can_pause": "Off by default. Active non-admin users can enable privacy and resume it (not while a schedule holds it). Schedules, scopes and settings stay admin-only.",
-          "restream_literal_credentials": "Off by default. A camera whose stream source has a password written in plain text (not a FRIGATE_* variable) keeps its go2rtc restream, because restoring it sends the password to Frigate, which writes it to its add-on log. Turn on only if you accept that, or move the password to a FRIGATE_* variable."
+          "restream_literal_credentials": "Off by default. Only matters when go2rtc's own API (port 1984 on the add-on network) cannot be reached: then a camera whose stream source has a password written in plain text keeps its go2rtc restream, because restoring it through Frigate's API writes the password to the Frigate add-on log, which is often attached to bug reports. Turn on only if you accept that."
         }
       }
     },
