@@ -1,4 +1,5 @@
 """User-selected notifications must not change privacy control or disclose topology."""
+import pytest
 from homeassistant.core import HomeAssistant
 from custom_components.ha_frigate_privacy.const import DOMAIN, EVENT_STATE_CHANGED
 from tests_ha.test_frontend import _setup
@@ -138,3 +139,52 @@ async def test_changing_notification_recipient_while_storage_waits_rechecks_pref
             await task
     assert delivered == ['qa_new'], 'changed recipient and disable must take effect before delivery'
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.parametrize('language', ['en', 'pl'])
+@pytest.mark.parametrize('scope', [{'stream_type':'detect'}, {'stream_type':'custom', 'features':['recordings', 'live_view']},
+                                   {'stream_type':'detect', 'extension':True}, {'stream_type':'all'}])
+async def test_a_partial_scope_is_never_announced_as_camera_privacy(hass: HomeAssistant, scope, language):
+    delivered = await _phone(hass, language)
+    await _announce(hass, {'phase':'paused', 'operation_id':'one', **scope})
+    partial = {'en':'Some camera functions are paused. The camera may still record.',
+               'pl':'Wstrzymano część funkcji kamery. Kamera może nadal nagrywać.'}[language]
+    if scope.get('extension') or scope['stream_type'] == 'all':
+        assert len(delivered) == 1 and delivered[0] != partial
+        assert ('privacy is on' if language == 'en' else 'Prywatność kamery włączona') in delivered[0]
+    else:
+        assert delivered == [partial]
+
+@pytest.mark.parametrize('language', ['en', 'pl'])
+@pytest.mark.parametrize('source', ['manual', 'schedule'])
+@pytest.mark.parametrize('missing', [
+    None, {'resume_completed':['switch.qa_detect']}, {'unknown_prepause':['switch.qa_motion'], 'unknown_left_off':['switch.qa_motion']},
+    {'channel_resume_outcomes':{'birdseye':'restore_readback_failed'}}, {'restream':{'status':'restore_failed', 'roots':['qa']}},
+    {'check_after_end':{'at':'2026-12-22T10:00:00+00:00', 'targets':['switch.qa_detect']}},
+])
+async def test_everything_on_again_is_said_only_when_it_is_true(hass: HomeAssistant, missing, source, language):
+    delivered = await _phone(hass, language)
+    await _announce(hass, {
+        'phase':'active', 'active':False, 'operation_id':'one', 'source':source, 'switches':['switch.qa_detect'],
+        'camera_entity_id':'camera.qa', 'camera_toggled':True, 'resume_completed':['camera.qa', 'switch.qa_detect'],
+        'channel_resume_outcomes':{'birdseye':'restored'}, 'restream':{'status':'restored', 'roots':['qa']}, **(missing or {})})
+    again, check = {'en':('was turned on again', 'Check the camera in the Frigate Privacy card.'),
+                    'pl':('zostało włączone ponownie', 'Sprawdź kamerę na karcie Frigate Privacy.')}[language]
+    assert len(delivered) == 1
+    assert (again in delivered[0]) is (missing is None) and (check in delivered[0]) is (missing is not None)
+
+async def _phone(hass, language):
+    hass.config.language = language
+    entry = await _setup(hass)
+    delivered = []
+    async def deliver(call):
+        delivered.append(call.data['message'])
+    hass.services.async_register('notify', 'qa_phone', deliver)
+    hass.config_entries.async_update_entry(entry, options={
+        'notify_destination':'notify.qa_phone', 'notify_paused':True, 'notify_resumed':True, 'notify_scheduled':True})
+    return delivered
+
+async def _announce(hass, record):
+    await hass.data[DOMAIN]['storage'].async_set_paused('qa', record)
+    hass.bus.async_fire(EVENT_STATE_CHANGED, {'camera_id':'qa'})
+    await hass.async_block_till_done()

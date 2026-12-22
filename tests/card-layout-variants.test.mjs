@@ -12,7 +12,7 @@ const inMinutes = minutes => new Date(Date.now() + minutes * 60000).toISOString(
 for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate_privacy/www/ha-frigate-privacy-card.js']) {
   const source = readFileSync(new URL('../' + sourcePath, import.meta.url), 'utf8');
 
-  async function fixture(config = {}, {admin = true, language = 'en', names = {}, paused = {}} = {}) {
+  async function fixture(config = {}, {admin = true, language = 'en', names = {}, paused = {}, hard_stop} = {}) {
     const dom = new JSDOM('<html><body></body></html>', {runScripts:'dangerously', pretendToBeVisual:true, url:'http://localhost/'}), w = dom.window;
     if (w.HTMLDialogElement && !w.HTMLDialogElement.prototype.showModal) { w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); }; w.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); this.dispatchEvent(new w.Event('close')); }; }
     w.eval(source);
@@ -20,7 +20,7 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
     const state = {cameras:[
       {camera_id:'front', entity_id:'camera.front', name:names.front || 'Front', switches:[]},
       {camera_id:'garden', entity_id:'camera.garden', name:names.garden || 'Garden', switches:[]},
-    ], schedules:[], paused:{...paused}, last_operations:{}, recovery_ready:true};
+    ], schedules:[], paused:{...paused}, last_operations:{}, recovery_ready:true, hard_stop};
     const hass = {language, themes:{darkMode:true}, config:{time_zone:'UTC'}, user:{id:admin ? 'owner' : 'member', is_admin:admin, is_active:true}, connection:{connected:true}, states:{}, entities:{}, devices:{},
       callWS:async message => {
         calls.push(message);
@@ -113,6 +113,16 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
       assert.equal(f.r.querySelectorAll('[data-hat-action]').length, 1);
       assert.equal(f.r.querySelector('[data-hat-action]').dataset.hatAction, 'resume_all');
     } finally { f.close(); }
+  });
+
+  test(sourcePath + ': the small sizes say in plain words that Frigate is stopped', async () => {
+    for (const [language, text] of [['pl', 'Frigate stoi'], ['en', 'Frigate stopped']]) {
+      const hard_stop = {available:true, allowed:true, phase:'stopped', active:true, frigate_stopped:true, problem:false};
+      const f = await fixture({variant:'tile'}, {language, hard_stop});
+      try {
+        assert.equal(f.r.querySelector('.hat-l-value').textContent, text);
+      } finally { f.close(); }
+    }
   });
 
   test(sourcePath + ': a household member gets a read-only summary from the entities', async () => {

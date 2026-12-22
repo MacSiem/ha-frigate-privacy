@@ -110,7 +110,11 @@ def channel_capability(
                     "entity_id": switch_entity, "topic": None, "prefix": None,
                     "state": normalize(state.state)}
     result = {"via": None, "entity_id": None, "topic": None, "prefix": None, "state": None}
-    if bridge is None or not bridge.available():
+    # Disconnected for a moment is not the same as no MQTT: a channel that was
+    # read in this run exists, and the pause turns it off once MQTT is back.
+    known = bridge is not None and bridge.current(
+        f"{instance.get('prefix')}/{instance.get('camera')}/{channel}/state") is not None
+    if bridge is None or not (bridge.available() or known):
         return {**result, "status": "unsupported", "reason": "mqtt_unavailable"}
     camera_config = instance.get("camera_config")
     if not instance.get("prefix") or not instance.get("camera") or camera_config is None:

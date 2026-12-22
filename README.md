@@ -171,7 +171,7 @@ Frigate Live view. Frigate's own recording input is stopped by Camera Off first.
 If go2rtc becomes unreachable while such a stream is cut, Frigate Privacy does not fall back to Frigate's logged API. Resuming still ends privacy as usual: the camera and its Frigate switches are turned on again, and the stream stays cut, recorded as "restore failed (go2rtc unreachable)". The card says what happened and that viewing from outside comes back after a Frigate restart or once go2rtc answers. Frigate Privacy retries every 30 seconds through go2rtc only, never removes that stream again, and marks it restored when go2rtc answers or a Frigate restart has recreated it. If Frigate reads the camera through its own restream (`preset-rtsp-restream`), recording resumes only once the stream is back. In all routes go2rtc keeps the restored source in Frigate's `/config/go2rtc_homekit.yml` until go2rtc restarts, as for any stream added at runtime. Frigate Privacy itself never stores, logs or shows a source.
 
 Full or Camera Off privacy that was turned on in a version without this cut (for example
-6.9.1) and is still on after the update removes the stream once, shortly after the start.
+6.9.1) and is still on after the update removes the stream once, as soon as Frigate's configuration is loaded.
 
 If a resume cannot restore the stream for another reason, the camera stays private and
 the card says so. If privacy ends outside a resume (for example a manual override), the
@@ -298,7 +298,9 @@ cached state and late responses.
 Open Settings → Devices & services → Frigate Privacy → Configure to select a
 notification destination and events: errors/partial privacy, manual selected-scope
 pause and verified restoration, plus scheduled pause start/restoration. Extra notifications default to off. Messages contain
-no camera names, addresses, images or schedule details, and are in English or Polish like Home Assistant. Notification delivery failures
+no camera names, addresses, images or schedule details, and are in English or Polish like Home Assistant. When
+only some functions are paused, the message says that the camera may still record. When not everything is known to be
+on again after the end, it asks you to check the camera in the card. Notification delivery failures
 do not change camera control. Alerts inside Home Assistant always work: privacy ended because
 someone turned the camera on, privacy could not be turned off, or something stayed off. They name the camera.
 
@@ -368,6 +370,15 @@ it off takes the controls away.
   again, also when it still reads as on, so a late "off" does not stay. About a minute
   later Frigate Privacy looks once more. It switches nothing then; a notification names
   what is still off, unless a Home Assistant user turned it off.
+- **Frigate answers late when privacy ends.** Frigate Privacy waits up to 30 seconds for
+  each step (the stream, the camera, then all switches together). Until then the card shows
+  that privacy is ending. Without an answer the camera stays private, and a notification says so.
+- **Privacy turned on again right after it ended.** Late commands from the pause before
+  can still turn something on. For two minutes that does not end the new pause: what
+  stays on for about 10 seconds is turned off again. Someone who turns it on in Home
+  Assistant still ends privacy at once. A change made in Frigate or over MQTT cannot be
+  told apart from a late command in these two minutes. When privacy ends, everything
+  returns to its state before the first pause.
 - **Not allowed:** ending privacy that a schedule holds, and changing schedules,
   scopes or any other setting.
 
@@ -945,7 +956,7 @@ the changed targets pass readback. Task cancellation follows the same privacy-fi
 path: compensation and evidence persistence finish before cancellation propagates.
 
 **What happens if I manually re-enable a Frigate target during privacy mode?**
-The integration marks the pause as a terminal manual override: within seconds for a change made by a Home Assistant user, after about 10 seconds for a change without one (Frigate UI, MQTT), once the target is still on; a target that goes back off by itself (a delayed MQTT echo) does not end the pause. The target you turned
+The integration marks the pause as a terminal manual override: within seconds for a change made by a Home Assistant user, after about 10 seconds for a change without one (Frigate UI, MQTT), once the target is still on; a target that goes back off by itself (a delayed MQTT echo) does not end the pause, and neither does a late command from a pause that ended less than about two minutes before this one, or a change in the first seconds after the pause's own command that Home Assistant attributes to that command: both are turned off again. The target you turned
 on stays on; the other targets of the pause return to their state before it (the
 ones the pause turned off are turned on again, the ones that were already off stay
 off), so a manual override never leaves functions off for good. A Home Assistant

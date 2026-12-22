@@ -6,6 +6,7 @@ guard and the scheduler.
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from .const import CUSTOM_SCOPE, FEATURE_SCOPES, FEATURES
@@ -15,6 +16,8 @@ UNFINISHED = frozenset({"pending", "readback_failed", "service_failed"})
 CONFIRMED_OFF = frozenset({"paused", "preexisting_off"})
 RESTREAM = "restream"  # restream.TARGET: the stream cut in ``failed`` and in re-apply outcomes
 _SEEN = {"reapplied": "paused", "verified": "preexisting_off"}
+# How long a new pause expects the "on" commands from the end of the last one.
+RETURNING_FOR = timedelta(minutes=2)
 
 
 def enforced_targets(record: dict[str, Any]) -> tuple[list[str], str | None]:
@@ -106,9 +109,28 @@ def never_off(record: dict[str, Any]) -> set[str]:
         **{f"channel:{name}": outcome for name, outcome in (record.get("channel_outcomes") or {}).items()},
     }
     return {
-        *(record.get("failed") or []), *(record.get("unavailable") or []),
-        *(target for target, outcome in outcomes.items() if outcome in {*UNFINISHED, "unavailable"}),
+        *(record.get("failed") or []),
+        *(target for target, outcome in outcomes.items() if outcome in UNFINISHED),
+        *({
+            *(record.get("unavailable") or []),
+            *(target for target, outcome in outcomes.items() if outcome == "unavailable"),
+        } - set(record.get("confirmed_off") or [])),  # seen off before it became unavailable
     }
+
+
+def returning_targets(record: dict[str, Any], at: datetime | None = None) -> list[str]:
+    """Targets of this pause that the end of the last one told to go on, moments ago.
+
+    Frigate obeys late, but in order: that "on" can still arrive, before the
+    "off" of this pause. For a short time it is no proof of a manual change.
+    ``at``: when the target went on (default: now).
+    """
+    returning = record.get("returning") or {}
+    try:
+        expected = (at or datetime.now(timezone.utc)) < datetime.fromisoformat(returning["until"])
+    except (KeyError, TypeError, ValueError):
+        return []
+    return list(returning.get("targets") or []) if expected else []
 
 
 def told_off(record: dict[str, Any]) -> set[str]:
@@ -125,12 +147,20 @@ def told_off(record: dict[str, Any]) -> set[str]:
         late.add(RESTREAM)
     else:
         late.discard(RESTREAM)
-    return late
+    # Read back off, but maybe only from the "off" of the pause before this one.
+    return late | set(returning_targets(record))
 
 
 def wants_cut(record: dict[str, Any]) -> bool:
     """Whether the scope of the pause includes cutting the go2rtc stream."""
     return full_scope(record) or record.get("stream_type") == "camera" or "camera" in (record.get("features") or ())
+
+
+def cut_untried(record: dict[str, Any]) -> bool:
+    """Whether the stream should be cut and Frigate's configuration was never there to try it."""
+    cut = record.get("restream")
+    return wants_cut(record) and (
+        cut is None or (cut.get("status"), cut.get("reason")) == ("unknown", "frigate_config_unavailable"))
 
 
 def cut_missing(record: dict[str, Any]) -> bool:
@@ -233,6 +263,19 @@ def full_scope(record: dict[str, Any]) -> bool:
     if features or record.get("stream_type") == CUSTOM_SCOPE:
         return set(features or ()) >= set(FEATURES) - {"live_view"}
     return (record.get("stream_type") or "all") == "all"
+
+
+def all_returned(record: dict[str, Any]) -> bool:
+    """Whether everything an ended pause had turned off was read back on."""
+    owned = {*(record.get("switches") or []), *([record.get("camera_entity_id")] if record.get("camera_toggled") else [])}
+    channels = (record.get("channel_resume_outcomes") or {}).values()
+    return not (
+        owned - set(record.get("resume_completed") or [])
+        or record.get("check_after_end")  # a late "off" may still arrive
+        or record.get("unknown_prepause") or record.get("camera_unknown_prepause")
+        or any(value == "unknown" or str(value).startswith("restore_") for value in channels)
+        or (record.get("restream") or {}).get("status") == "restore_failed"
+    )
 
 
 def can_complete(record: dict[str, Any]) -> bool:

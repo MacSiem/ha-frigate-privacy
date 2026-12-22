@@ -32,7 +32,7 @@ from .control import (
     seen_off,
 )
 from .failsafe import decide_manual_override
-from .scope import can_finish, enforced_targets, never_off, wants_cut
+from .scope import RETURNING_FOR, can_finish, cut_untried, enforced_targets, never_off, returning_targets
 from .status import fire_public_event, notify_record_changed
 from .storage import FrigatePrivacyStorage
 
@@ -76,6 +76,8 @@ class FrigatePrivacyScheduler:
         # and recent service-call contexts of users (for parent contexts).
         self._user_on: set[str] = set()
         self._on_since: dict[str, datetime] = {}
+        # The context id each target was turned on with.
+        self._on_context: dict[str, str | None] = {}
         self._from_unavailable: set[str] = set()
         self._user_contexts: dict[str, datetime] = {}
         self._unsub_calls = None
@@ -99,6 +101,8 @@ class FrigatePrivacyScheduler:
         # Those of them that only finish a pause that was incomplete all along.
         self._finishing: set[str] = set()
         self._reapply_unsub = None
+        self._watched_camera: dict[str, str] = {}
+        self._user_asked: dict[str, datetime] = {}
         self._stopping = False
 
     def async_start(self) -> None:
@@ -608,16 +612,65 @@ class FrigatePrivacyScheduler:
         if not on:
             self._user_on.discard(entity_id)
             self._on_since.pop(entity_id, None)
+            self._on_context.pop(entity_id, None)
             self._from_unavailable.discard(entity_id)
             return
         was = getattr(old_state, "state", None)
         if old_state is None or was in _UNAVAILABLE_STATES:
             self._from_unavailable.add(entity_id)
             return
+        context_id = getattr(getattr(new_state, "context", None), "id", None)
         if self._user_context(old_state, new_state):
             self._user_on.add(entity_id)
+            self._on_context[entity_id] = context_id
         else:
             self._on_since.setdefault(entity_id, datetime.now(timezone.utc))
+            self._on_context.setdefault(entity_id, context_id)
+
+    def _note_user_command(self, data: dict[str, Any]) -> None:
+        """A person told a paused target to go on; Frigate may obey only after
+        Home Assistant stopped connecting the change with that command."""
+        from .control import _camera_lock  # noqa: PLC0415 - shared with resilience
+
+        if data.get("domain") not in {"switch", "camera", "homeassistant"} or data.get("service") not in {
+                "turn_on", "toggle"}:
+            return
+        ids = (data.get("service_data") or {}).get("entity_id") or []
+        for entity_id in [ids] if isinstance(ids, str) else ids:
+            camera_id = self._watched_camera.get(entity_id)
+            # While the lock is held the command is the integration's own.
+            state = getattr(self.hass.states.get(entity_id), "state", None)
+            if data["service"] == "toggle" and state not in {"off", "idle"}:
+                continue  # that turns it off
+            if camera_id and not _camera_lock(self.storage, camera_id).locked():
+                self._user_asked[entity_id] = datetime.now(timezone.utc)
+
+    def _user_asked_for(self, state: dict[str, Any], target: str) -> bool:
+        """Whether a person told this target to go on during this pause, moments ago."""
+        asked, started = self._user_asked.get(target), _parse_datetime(state.get("started_at"))
+        return bool(asked and started and started <= asked and datetime.now(timezone.utc) - asked < RETURNING_FOR)
+
+    def _by_user(self, state: dict[str, Any], target: str) -> bool:
+        """Whether a Home Assistant user turned a target on, with a command of their own.
+
+        For a few seconds Home Assistant gives every change of an entity the
+        context of the last command, so a late "on" can carry the context (and
+        the user) of the pause itself.
+        """
+        own = set(state.get("command_contexts") or [])
+        if target.startswith("channel:"):
+            item = (state.get("channel_set") or {}).get(target.removeprefix("channel:")) or {}
+            context = getattr(self.hass.states.get(item.get("entity_id") or ""), "context", None)
+            return bool(getattr(context, "user_id", None)) and context.id not in own
+        return (target in self._user_on and self._on_context.get(target) not in own
+                or self._user_asked_for(state, target))
+
+    def _own_change(self, state: dict[str, Any], target: str) -> bool:
+        """Whether an "on" is the late end of the last pause or carries this pause's own command."""
+        return not self._by_user(state, target) and (
+            target in returning_targets(state, self._on_since.get(target))
+            or self._on_context.get(target) in set(state.get("command_contexts") or [])
+        )
 
     def _arm_stable_check(self, when: datetime) -> None:
         """One tick when the earliest stabilization window ends."""
@@ -674,6 +727,33 @@ class FrigatePrivacyScheduler:
                 reason=state.get("reason_before_verify"), reason_before_verify=None,
                 **({"last_verified_state": prior, "observed_at": now} if prior == "paused" else {}),
             )
+        notify_record_changed(self.hass, camera_id)
+        self.hass.bus.async_fire(EVENT_STATE_CHANGED, {})
+
+    async def _async_turn_off_again(self, camera_id: str, state: dict[str, Any], targets: list[str]) -> None:
+        """Nobody turned these on: from now on they count as not off yet, like any
+        target that did not obey, and the pause is finished again."""
+        from .control import _camera_lock  # noqa: PLC0415 - shared with resilience
+
+        async with _camera_lock(self.storage, camera_id):
+            current = await self.storage.async_get_paused(camera_id)
+            if not current or any(current.get(key) != state.get(key) for key in _VERIFY_KEYS):
+                self._create_task(self.async_tick())
+                return
+            names = [target.removeprefix("channel:") for target in targets if target.startswith("channel:")]
+            channel_set = dict(current.get("channel_set") or {})
+            channel_set.update({name: {**channel_set[name], "confirmed": False} for name in names})
+            await self.storage.async_transition_paused(
+                camera_id, "partial", reason="pause_incomplete",
+                verifying_targets=None, verify_from=None, reason_before_verify=None,
+                target_outcomes={**(current.get("target_outcomes") or {}), **{
+                    target: "readback_failed" for target in targets if not target.startswith("channel:")}},
+                channel_outcomes={**(current.get("channel_outcomes") or {}), **dict.fromkeys(names, "readback_failed")},
+                channel_set=channel_set,
+            )
+        _LOGGER.info("Frigate Privacy turns off again what a late command turned on (%s targets)", len(targets))
+        self._reapply.pop(camera_id, None)  # now, not when an earlier attempt would be repeated
+        await self._async_reapply_unconfirmed(camera_id, "pause_incomplete")
         notify_record_changed(self.hass, camera_id)
         self.hass.bus.async_fire(EVENT_STATE_CHANGED, {})
 
@@ -770,8 +850,9 @@ class FrigatePrivacyScheduler:
                     state = {**state, **updates}
                     if not never_off(state):
                         self._reapply.pop(camera_id, None)  # everything is off: finish now
-                if (state.get("phase") or "paused") == "paused" and state.get("restream") is None and wants_cut(state):
-                    # Stored complete by a version that did not cut the stream yet.
+                if (state.get("phase") or "paused") == "paused" and cut_untried(state):
+                    # Stored complete by a version that did not cut the stream yet,
+                    # or turned on before Frigate's configuration was loaded.
                     await async_reclaim_restream(self.hass, self.storage, camera_id)
                     state = await self.storage.async_get_paused(camera_id) or state
             # Only a settled pause is judged: pausing, resuming and error are
@@ -844,7 +925,8 @@ class FrigatePrivacyScheduler:
                 self._from_unavailable.difference_update(returned)
                 await self._async_reenforce(camera_id, settle_reason)
                 continue
-            by_user = [target for target in entity_targets if target in self._user_on]
+            by_user = [target for target in entity_targets if self._by_user(state, target)]
+            own_changes = [target for target in on_targets if self._own_change(state, target)]
             if not by_user:
                 # No Home Assistant user behind the change: a delayed echo of
                 # the integration's own command looks exactly like this. Wait
@@ -864,6 +946,13 @@ class FrigatePrivacyScheduler:
                     # started or the entity just came back: re-apply with
                     # backoff instead of ending the pause.
                     await self._async_reapply_unconfirmed(camera_id, settle_reason)
+                    continue
+                held = {target for target, _since in waiting}
+                stable = [target for target in on_targets if target not in held]
+                if set(stable) <= set(own_changes):
+                    await self._async_turn_off_again(camera_id, state, stable)
+                    if waiting:
+                        self._arm_stable_check(min(since for _t, since in waiting) + ON_STABLE)
                     continue
 
             on_targets = list(decision["on_targets"])  # whatever is on now stays on
@@ -895,19 +984,21 @@ class FrigatePrivacyScheduler:
                 self.hass, "overridden", camera_id, overridden or state,
                 phase="overridden", reason="managed_target_reenabled",
             )
-            await async_notify_override(self.hass, camera_id, state, proven_on)
+            await async_notify_override(
+                self.hass, camera_id, state, [target for target in proven_on if target not in own_changes])
 
     async def _async_refresh_override_watch(self) -> None:
         """Keep an instant state listener on every target changed by a pause."""
         paused_all = await self.storage.async_get_paused(None) or {}
         wanted: set[str] = set()
-        for state in paused_all.values():
+        cameras: dict[str, str] = {}
+        for camera_id, state in paused_all.items():
             if state.get("resume_blocked") or state.get("overridden"):
                 continue
             switches, camera = enforced_targets(state)
-            wanted.update(switches)
-            if camera:
-                wanted.add(camera)
+            cameras.update(dict.fromkeys([*switches, *([camera] if camera else [])], camera_id))
+        wanted.update(cameras)
+        self._watched_camera = cameras
 
         wanted_frozen = frozenset(wanted)
         if wanted_frozen == self._watched_targets:
@@ -921,6 +1012,7 @@ class FrigatePrivacyScheduler:
         for target in self._watched_targets ^ wanted_frozen:
             self._user_on.discard(target)
             self._on_since.pop(target, None)
+            self._on_context.pop(target, None)
             self._from_unavailable.discard(target)
         self._watched_targets = wanted_frozen
         if not wanted_frozen:
@@ -952,6 +1044,7 @@ class FrigatePrivacyScheduler:
                     if len(self._user_contexts) > 256:
                         for key in sorted(self._user_contexts, key=self._user_contexts.get)[:64]:
                             self._user_contexts.pop(key, None)
+                    self._note_user_command(event.data)
 
             listen = getattr(self.hass.bus, "async_listen", None)
             if listen is not None:

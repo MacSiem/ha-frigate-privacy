@@ -355,6 +355,40 @@ async def test_what_was_confirmed_off_and_is_unavailable_still_blocks_the_end(ho
     assert home.running() == []
 
 
+@pytest.mark.parametrize("target", [RECORDINGS, CAMERA])
+async def test_another_try_does_not_forget_what_was_confirmed_off(home, target):
+    assert await _member_pause(home)
+    home.hass.states.async_set(target, "unavailable")
+    await home.hass.async_block_till_done()
+    home.hass.states.async_set(DETECT, "on")
+    await home.hass.async_block_till_done()
+    for _ in range(2):
+        assert not await _member_pause(home)
+    record = await _record(home)
+    assert record["phase"] == "partial" and record["target_outcomes"][target] == "unavailable"
+    result = await async_resume_cameras(home.hass, home.storage, ["garden"])
+    assert not result["ok"] and (await _record(home))["resume_blocked"] and home.running() == []
+    home.set(target, False)
+    await home.hass.async_block_till_done()
+    await _resume(home)
+    assert sorted(home.running()) == sorted(home.targets())
+
+
+@pytest.mark.parametrize("target", [RECORDINGS, CAMERA])
+async def test_a_confirmed_part_that_is_back_completes_the_pause_after_another_try(home, target):
+    assert await _member_pause(home)
+    home.hass.states.async_set(target, "unavailable")
+    await home.hass.async_block_till_done()
+    home.hass.states.async_set(DETECT, "on")
+    await home.hass.async_block_till_done()
+    assert not await _member_pause(home)
+    home.set(target, False)
+    await home.hass.async_block_till_done()
+    await _tick(home, 2)
+    record = await _record(home)
+    assert record["phase"] == "paused" and record["unavailable"] == [] and home.state("privacy").state == "on"
+
+
 # --- what was on before the pause is on after it (reviews 2 and 3) -------------------------
 
 @pytest.mark.parametrize("target", [RECORDINGS, CAMERA])

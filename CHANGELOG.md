@@ -22,7 +22,13 @@
 - A pause that is not complete keeps trying to turn off what is missing, including the camera's stream, and becomes complete by itself, also after a Home Assistant restart in the middle of turning it on. It does not turn off again what someone turned on meanwhile.
 - A part that did not go off and is unavailable when privacy ends no longer keeps the rest of the camera private. A notification names it.
 - Privacy turned off before Frigate had carried out every command no longer leaves the camera or recording off. Everything the pause told to go off is told to go on again, also when it still reads as on. About a minute later a notification names anything that is still off, unless a Home Assistant user turned it off.
-- Complete privacy that was turned on in a version without the stream cut (for example 6.9.1) also gets its stream cut, once, after the update.
+- Privacy can be turned on, off and on again quickly. A late command from the pause before no longer ends the new one: for two minutes, what it turns on is turned off again. Someone who turns the camera or a function on in Home Assistant still ends privacy at once. In the end everything returns to its state before the first pause, also with a pause of only some functions in between.
+- Turning privacy off now waits up to 30 seconds for each step when Frigate answers late. Before, it gave up after about 2 seconds and the camera stayed private with an error. If it does fail, everything that was already told to go on is told to go off again.
+- When you turn a paused part on in Home Assistant and Frigate needs several seconds to do it, this still counts as your own change.
+- If the MQTT connection is lost for a moment, privacy is not called complete until the functions controlled over MQTT (for example Birdseye) are confirmed off.
+- Trying again no longer forgets that a part was already confirmed off. If that part is unavailable, privacy does not end until it is back, so it is not left off.
+- Complete privacy that was turned on in a version without the stream cut (for example 6.9.1) also gets its stream cut, once, after the update, as soon as Frigate's configuration is loaded.
+- The optional notification says "Some camera functions are paused. The camera may still record." when the pause is not complete. After the end it says that everything was turned on again only when that is true; otherwise it asks you to check the camera in the card.
 - Notifications are in plain English or Polish. When privacy ends because someone turned the camera or one of its functions on, the notification names the camera, what was turned on and what you can do.
 - Repeating a request for full privacy never moves the end of a pause that already covers everything.
 - When someone turns a paused camera on in Home Assistant, privacy ends as a manual override within seconds. A change made in Frigate or over MQTT counts after it has stayed on for about 10 seconds.
@@ -32,6 +38,7 @@
 - With the household option off, a household member sees one short sentence in the card instead of setup steps and YAML. The helper and automation recipe for administrators is in the README.
 - After pausing only the live view in the Frigate Privacy panel, the message says exactly that.
 - On tablets the six tabs wrap into two even rows, so the first and last tab are no longer cut off in Polish. The small button and tile show a long name on two lines; a name that is still shortened shows in full as a tooltip.
+- In Polish, the small card sizes say "Frigate stoi" while Frigate is stopped.
 - On a phone there is space between **Enable privacy** and **Resume**.
 - The sidebar panel stays where you scrolled it when the card refreshes.
 - The State tab is readable again on tablets and wide screens while a camera has a recorded state.

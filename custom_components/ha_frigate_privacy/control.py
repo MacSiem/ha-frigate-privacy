@@ -18,8 +18,8 @@ from homeassistant.helpers import entity_registry as er
 
 from . import channels as channel_control
 from .scope import (  # noqa: F401 - partly re-exported
-    CONFIRMED_OFF, adopt_unknown_targets, after_reapply, can_complete, enforced_targets, full_scope, never_off,
-    take_over_known_on, told_off, wants_cut,
+    CONFIRMED_OFF, RETURNING_FOR, adopt_unknown_targets, after_reapply, can_complete, cut_untried, enforced_targets,
+    full_scope, never_off, returning_targets, take_over_known_on, told_off, wants_cut,
 )
 from . import restream as restream_control
 from .const import (
@@ -74,6 +74,9 @@ CAMERA_FEATURE_ON_OFF = 1
 MAX_OPERATION_HISTORY = 16
 # 0.1 s steps: about 2 s normally, about 20 s while the camera is unavailable.
 CAMERA_ENABLE_ATTEMPTS = 201
+# Frigate obeys one command after another, sometimes many seconds later. The end
+# of a pause waits this long for "on" before it says that something failed.
+TURN_ON_WAIT = 30.0
 
 
 async def _confirm_state(hass: HomeAssistant, entity_id: str, expected: str) -> bool:
@@ -109,6 +112,19 @@ def _fresh_mqtt_value(
     if sequence is None or sequence(topic) <= since:
         return None
     return channel_control.normalize(bridge.current(topic))
+
+
+async def _wait_until_on(hass: HomeAssistant, targets: list[str]) -> None:
+    """Give Frigate time to carry out "on"; the callers read every target back themselves."""
+    for _ in range(int(TURN_ON_WAIT / 0.1)):
+        if all(
+            # A camera without frames is unavailable; its MQTT state tells the rest.
+            _camera_is_enabled(hass, target) or _state_unavailable(hass, target) if target.startswith("camera.")
+            else (state := hass.states.get(target)) is not None and state.state == "on"
+            for target in targets
+        ):
+            return
+        await asyncio.sleep(0.1)
 
 
 async def _confirm_camera_enabled(
@@ -514,7 +530,7 @@ def seen_off(hass: HomeAssistant, record: dict[str, Any], bridge: Any = None) ->
     """
     if (record.get("phase") or "paused") not in {"paused", "partial"} or record.get("overridden"):
         return {}
-    waiting = never_off(record)
+    waiting = never_off(record) | set(record.get("unavailable") or [])
     switches, camera = enforced_targets({**record, **take_over_known_on(record)})
     off = [entity_id for entity_id in switches if entity_id in waiting
            and (state := hass.states.get(entity_id)) is not None and state.state == "off"]
@@ -615,66 +631,144 @@ CHECK_AFTER_END = timedelta(seconds=60)
 CHECK_GIVES_UP = timedelta(minutes=10)
 
 
-def _check_after_end(late: set[str], owned: list[str], context: Any | None) -> dict[str, Any] | None:
-    """What to look at shortly after the end of a pause: targets that may still go off."""
+def _check_after_end(
+    record: dict[str, Any], late: set[str], owned: list[str], context: Any | None
+) -> dict[str, Any] | None:
+    """What to look at shortly after the end of a pause: targets that may still go
+    off, and those of the pause before it that this one did not cover."""
+    earlier = record.get("check_after_end") or {}
     targets = [target for target in owned if target in late]
+    targets += [target for target in earlier.get("targets") or [] if target not in targets]
     return {
-        "at": (datetime.now(timezone.utc) + CHECK_AFTER_END).isoformat(),
+        **earlier, "at": (datetime.now(timezone.utc) + CHECK_AFTER_END).isoformat(),
         "targets": targets, "context_id": getattr(context, "id", None),
     } if targets else None
 
 
-def _off_after_end(hass: HomeAssistant, record: dict[str, Any] | None) -> tuple[list[str], bool]:
-    """Targets of an ended pause that are off although they were turned on, and
-    whether one of them is unavailable. What a user turned off since is theirs."""
+def _reads(hass: HomeAssistant, record: dict[str, Any], target: str) -> str | None:
+    """``off``, ``on`` or None (cannot be read) for a target of ``check_after_end`` or ``returning``."""
+    if target == restream_control.TARGET:
+        return "on"  # looked at separately
+    if target.startswith("channel:"):
+        name = target.removeprefix("channel:")
+        item = ((record.get("check_after_end") or {}).get("channels") or {}).get(name) \
+            or (record.get("channel_set") or {}).get(name) or {}
+        value = channel_control.current_value(hass, item, channel_control.get_bridge(hass))
+        return None if value is None else "off" if value == item.get("set") else "on"
+    if _state_unavailable(hass, target):
+        return None
+    if target.startswith("camera."):
+        return "on" if _camera_is_enabled(hass, target) else "off"
+    return "off" if hass.states.get(target).state == "off" else "on"
+
+
+def _not_turned_off_by_user(hass: HomeAssistant, record: dict[str, Any], targets: list[str]) -> list[str]:
+    """What a user turned off since the pause ended is theirs. The commands of
+    the pauses and of their ends carry a user too, but are none of that."""
+    own = {(record.get("check_after_end") or {}).get("context_id"), *(record.get("command_contexts") or [])}
+    kept = []
+    for target in targets:
+        context = getattr(hass.states.get(target), "context", None)
+        if (_reads(hass, record, target) == "off" and getattr(context, "user_id", None) and context.id not in own):
+            continue
+        kept.append(target)
+    return kept
+
+
+def _coming_back(hass: HomeAssistant, record: dict[str, Any] | None) -> list[str]:
+    """Targets that the end of the last pause told to go on and that may not have obeyed yet.
+
+    They were on before that pause, whatever they read now.
+    """
+    if not record:
+        return []
+    return _not_turned_off_by_user(hass, record, list(dict.fromkeys([
+        *returning_targets(record), *((record.get("check_after_end") or {}).get("targets") or [])])))
+
+
+def _carry_over(
+    record: dict[str, Any] | None, coming: list[str], scope: set[str], context: Any | None, *, same_pause: bool = False
+) -> dict[str, Any]:
+    """Record fields that take ``coming`` over from the last pause into a new or wider one.
+
+    ``returning``: in the scope of the pause now. ``check_after_end``: outside
+    of it, so still to be looked at, with what is needed to do so.
+    ``command_contexts``: a change with one of them is never someone's action.
+    """
+    record = record or {}
+    check = record.get("check_after_end") or {}
+    inside = [target for target in coming if target in scope]
+    outside = [target for target in coming if target not in scope]
+    until = (record.get("returning") or {}).get("until")
+    if not same_pause or set(inside) & set(check.get("targets") or []):
+        until = (datetime.now(timezone.utc) + RETURNING_FOR).isoformat()
+    left = None
+    if outside:
+        items = {**(record.get("channel_set") or {}), **(check.get("channels") or {})}
+        left = {
+            **check, "targets": outside,
+            "channels": {name: item for name, item in items.items() if f"channel:{name}" in outside},
+            "restream": (check.get("restream") or record.get("restream"))
+            if restream_control.TARGET in outside else None,
+        }
+    contexts = [*(record.get("command_contexts") or []), check.get("context_id")] if coming or same_pause else []
+    contexts.append(getattr(context, "id", None))
+    return {
+        "returning": {"targets": inside, "until": until} if inside else None,
+        "check_after_end": left,
+        "command_contexts": list(dict.fromkeys(item for item in contexts if item))[-16:],
+    }
+
+
+def _last_cut(record: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The stream cut of the last pause. One that may land only now is still ours to restore."""
     check = (record or {}).get("check_after_end") or {}
-    left, unavailable = [], False
-    for target in check.get("targets") or []:
-        if target.startswith("channel:"):
-            item = (record.get("channel_set") or {}).get(target.removeprefix("channel:")) or {}
-            if channel_control.current_value(hass, item, channel_control.get_bridge(hass)) == item.get("set"):
-                left.append(target)
-            continue
-        if target == restream_control.TARGET:
-            continue
-        if _state_unavailable(hass, target):
-            unavailable = True
-            continue
-        state = hass.states.get(target)
-        if _camera_is_enabled(hass, target) if target.startswith("camera.") else state.state != "off":
-            continue
-        context = getattr(state, "context", None)
-        if getattr(context, "user_id", None) and context.id != check.get("context_id"):
-            continue
-        left.append(target)
-    return left, unavailable
+    cut = check.get("restream") or (record or {}).get("restream")
+    if restream_control.TARGET in (check.get("targets") or []) and (cut or {}).get("status") == "restored":
+        return {**cut, "status": "pending"}
+    return cut if isinstance(cut, dict) else None
 
 
 async def async_check_after_end(hass: HomeAssistant, storage: FrigatePrivacyStorage, camera_id: str) -> None:
     """Name what did not come back on after a pause ended; bring a late-cut stream back.
 
     "On" was already sent after every "off", so nothing is switched here: that
-    could fight someone who turned the target off.
+    could fight someone who turned the target off. When a pause of other
+    functions is on by now, what is still off is named after its end.
     """
     async with _camera_lock(storage, camera_id):
         record = await storage.async_get_record(camera_id)
         check = (record or {}).get("check_after_end")
-        if not check or record.get("active", True):
+        active = bool(record and record.get("active", True))
+        if not check or (active and record.get("phase") not in {"paused", "partial"}):
             return
         now = datetime.now(timezone.utc)
         due = datetime.fromisoformat(check["at"])
         if now < due:
             return
-        left, unavailable = _off_after_end(hass, record)
-        if unavailable and now < due + CHECK_GIVES_UP:
+        targets = _not_turned_off_by_user(hass, record, check["targets"])
+        left = [target for target in targets if _reads(hass, record, target) == "off"]
+        unavailable = [target for target in targets
+                       if not target.startswith("channel:") and _reads(hass, record, target) is None]
+        if unavailable and not active and now < due + CHECK_GIVES_UP:
             return
         updates: dict[str, Any] = {"check_after_end": None}
-        restream = record.get("restream")
-        if restream_control.TARGET in check["targets"] and (restream or {}).get("status") == "restored":
-            # A failed attempt stays owned, so the stream guard tries again.
-            updates["restream"] = await restream_control.async_restore(hass, {**restream, "status": "pending"})
-        await storage.async_update_record(camera_id, **updates)
-    if left:
+        waiting = {**check, "targets": [*left, *unavailable]}
+        restream = check.get("restream") or record.get("restream")
+        if (restream_control.TARGET in check["targets"]
+                and (restream or {}).get("status") in {"restored", "restore_failed"}):
+            restored = await restream_control.async_restore(hass, {**restream, "status": "pending"})
+            if not active:
+                # A failed attempt stays owned, so the stream guard tries again.
+                updates["restream"] = restored
+            elif restored.get("status") != "restored":
+                waiting["targets"].append(restream_control.TARGET)
+                waiting["at"] = (now + CHECK_AFTER_END).isoformat()
+        if active and waiting["targets"]:
+            updates["check_after_end"] = waiting
+        if any(record.get(key) != value for key, value in updates.items()):
+            await storage.async_update_record(camera_id, **updates)
+    if left and not active:
         name, targets = _record_name(hass, camera_id, record), ", ".join(_target_label(hass, item) for item in left)
         await _async_notify(hass, "still-off", camera_id, ("check the camera", "sprawdź kamerę"), (
             f"Privacy for {name} is off, but this did not turn on again: {targets}. Turn it on manually if needed.",
@@ -783,7 +877,10 @@ async def async_restore_after_override(
         *(record.get("switches") or []), *([camera] if record.get("camera_toggled") and camera else []),
         *_returning_channels(record), restream_control.TARGET,
     ]
-    await storage.async_update_record(base, check_after_end=_check_after_end(late, owned, None))
+    # Also what was told to go on and has not answered yet.
+    late |= {target for target, result in results.items() if result != "restored"}
+    await storage.async_update_record(
+        base, check_after_end=_check_after_end(record, late, owned, None), returning=None)
     await storage.async_update_record(base, override_restore=results)
     await async_report_unknown_left_off(hass, storage, base, record)
     return results
@@ -1732,8 +1829,8 @@ async def _async_pause_camera_locked(
     unavailable: list[str] = []
     camera_toggled = False
     camera_failed = False
-    # The last pause ended moments ago and its "on" is still on its way: on.
-    coming_back, _ = _off_after_end(hass, record)
+    # The last pause ended moments ago and its "on" may still be on its way: on.
+    coming_back = _coming_back(hass, record)
 
     for item in switches:
         entity_id = item["entity_id"]
@@ -1750,11 +1847,13 @@ async def _async_pause_camera_locked(
         and cam_entity
         and _is_frigate_entity(hass, cam_entity)
         and _camera_is_enabled(hass, cam_entity)
-    ) or bool(want_camera and cam_entity in coming_back)
+    ) or bool(want_camera and cam_entity in coming_back and not _state_unavailable(hass, cam_entity))
     if want_camera and cam_entity:
         camera_state = hass.states.get(cam_entity)
         if camera_state is None or camera_state.state in UNAVAILABLE_STATES:
             unavailable.append(cam_entity)
+    # Cannot be told to go off now, but known to have been on.
+    unreachable_on = [entity_id for entity_id in unavailable if entity_id in coming_back]
 
     target_outcomes: dict[str, str] = {
         **{entity_id: "missing" for entity_id in missing},
@@ -1775,7 +1874,12 @@ async def _async_pause_camera_locked(
     )
     initiator = "schedule" if source == "schedule" else context_source(context)
 
-    target_identities = _target_identities(hass, [*planned_switches, *preexisting_off, *([cam_entity] if cam_entity else [])])
+    carried = _carry_over(record, coming_back, {
+        *planned_switches, *unreachable_on, *([cam_entity] if camera_planned else []),
+        *(f"channel:{name}" for name in channel_set),
+        *([RESTREAM_TARGET] if wants_restream_cut(stream_type, features) else []),
+    }, context)
+    target_identities = _target_identities(hass, [*planned_switches, *preexisting_off, *unreachable_on, *([cam_entity] if cam_entity else [])])
     now = datetime.now(timezone.utc)
     ends_at = (
         now + timedelta(minutes=duration_minutes)
@@ -1826,20 +1930,23 @@ async def _async_pause_camera_locked(
             "channel_outcomes": dict(channel_outcomes),
             "channel_set": deepcopy(channel_set),
             "target_identities": target_identities,
-            "planned_switches": planned_switches,
+            **carried,
+            "planned_switches": [*planned_switches, *(item for item in unreachable_on if item != cam_entity)],
             "switches": [],
             "preexisting_off": preexisting_off,
             # The pause owns its whole scope (owner decision 21.12, 6.11.0 D7):
             # targets that were already off stay off until it ends, targets
             # whose state was unknown (unavailable) are taken over once seen.
-            "unknown_prepause": [entity_id for entity_id in unavailable if entity_id != cam_entity],
+            "unknown_prepause": [entity_id for entity_id in unavailable
+                                 if entity_id != cam_entity and entity_id not in unreachable_on],
             "camera_preexisting_off": bool(want_camera and cam_entity and not camera_planned
                                            and cam_entity not in unavailable),
-            "camera_unknown_prepause": bool(want_camera and cam_entity and cam_entity in unavailable),
+            "camera_unknown_prepause": bool(want_camera and cam_entity and cam_entity in unavailable
+                                            and cam_entity not in unreachable_on),
             "skipped": skipped,
             "unavailable": unavailable,
             "failed": [],
-            "camera_planned": camera_planned,
+            "camera_planned": camera_planned or cam_entity in unreachable_on,
             "camera_toggled": False,
             "camera_failed": False,
             "target_outcomes": target_outcomes,
@@ -1927,11 +2034,12 @@ async def _async_pause_camera_locked(
     restream_record = None
     if wants_restream_cut(stream_type, features):
         instance = frigate_instance(hass, base)
-        intent = restream_control.pending(instance, (record or {}).get("restream"))
+        last_cut = _last_cut(record)
+        intent = restream_control.pending(instance, last_cut)
         if intent.get("status") == "pending":
             await _transition(storage, base, "pausing", restream=intent,
                               updated_at=datetime.now(timezone.utc).isoformat())
-        restream_record = await restream_control.async_detach(hass, instance, (record or {}).get("restream"))
+        restream_record = await restream_control.async_detach(hass, instance, last_cut)
         await _transition(storage, base, "pausing", restream=restream_record,
                           updated_at=datetime.now(timezone.utc).isoformat())
     restream_failed = bool(restream_record and restream_record.get("status") in {"failed", "unavailable"})
@@ -2077,6 +2185,11 @@ async def _async_extend_scope_locked(
     preexisting_off = list(existing.get("preexisting_off") or [])
     unknown_prepause = list(existing.get("unknown_prepause") or [])
     unavailable = list(existing.get("unavailable") or [])
+    # Moments ago another pause ended; its "on" for what this one adds may still be on its way.
+    coming_back = _coming_back(hass, existing)
+    scope.update(_carry_over(existing, coming_back, set(coming_back), context, same_pause=True))
+    unreachable_on: list[str] = []
+    not_seen_off, confirmed_off = never_off(existing), []
     failed: list[str] = []
     outcomes = dict(existing.get("target_outcomes") or {})
     # Judge every target that can be seen now afresh. One of unknown earlier
@@ -2091,9 +2204,12 @@ async def _async_extend_scope_locked(
     for entity_id in dict.fromkeys([*existing_switches, *preexisting_off, *unknown_prepause]):
         state = hass.states.get(entity_id)
         if state is None or state.state in UNAVAILABLE_STATES:
-            # Paused earlier but not visible now: not proof that it is still off.
+            # Paused earlier but not visible now: not proof that it is still off,
+            # but that it was seen off is not forgotten.
             unavailable.append(entity_id)
             outcomes[entity_id] = "unavailable"
+            if entity_id not in not_seen_off and entity_id not in unknown_prepause:
+                confirmed_off.append(entity_id)
         elif state.state == "on":
             # What the pause owns but something turned on again goes off with it.
             extension_planned.append(entity_id)
@@ -2108,9 +2224,9 @@ async def _async_extend_scope_locked(
         state = hass.states.get(entity_id)
         if state is None or state.state in UNAVAILABLE_STATES:
             unavailable.append(entity_id)
-            unknown_prepause.append(entity_id)
+            (unreachable_on if entity_id in coming_back else unknown_prepause).append(entity_id)
             outcomes[entity_id] = "unavailable"
-        elif state.state == "off":
+        elif state.state == "off" and entity_id not in coming_back:
             preexisting_off.append(entity_id)
             outcomes[entity_id] = "preexisting_off"
         else:
@@ -2122,7 +2238,9 @@ async def _async_extend_scope_locked(
     camera_migrated = bool(existing.get("camera_unknown_prepause") and existing.get("camera_migrated_unknown"))
     # Like the switches in ``keep_off`` below: stays off when the pause ends.
     camera_keep_off = not camera_toggled and bool(existing.get("camera_preexisting_off") or camera_migrated)
-    camera_planned = bool(cam_entity and _camera_is_enabled(hass, cam_entity))
+    camera_returns = cam_entity in coming_back and not camera_toggled and not camera_keep_off
+    camera_planned = bool(cam_entity and (
+        _camera_is_enabled(hass, cam_entity) or (camera_returns and not _state_unavailable(hass, cam_entity))))
     # The extended scope owns the camera even when it is already off (6.11.0 D7).
     camera_scope: dict[str, bool] = {}
     if camera_planned:
@@ -2134,7 +2252,9 @@ async def _async_extend_scope_locked(
         unavailable.append(cam_entity)
         outcomes[cam_entity] = "unavailable"
         if not camera_toggled and not camera_keep_off:
-            camera_scope["camera_unknown_prepause"] = True
+            camera_scope["camera_unknown_prepause"] = not camera_returns
+        elif cam_entity not in not_seen_off and not camera_migrated:
+            confirmed_off.append(cam_entity)
     elif cam_entity and (camera_toggled or camera_migrated):
         outcomes[cam_entity] = "paused"
     elif cam_entity:
@@ -2146,7 +2266,7 @@ async def _async_extend_scope_locked(
     channels_off_before = {*(existing.get("channels_off_before") or []), *(
         name for name, outcome in channel_outcomes.items() if outcome == "preexisting_off")}
     new_outcomes, new_set, new_capabilities, frigate_prefix = await _plan_channels(
-        hass, base, list(EXTRA_CHANNELS), channel_set, channels_off_before
+        hass, base, list(EXTRA_CHANNELS), channel_set, channels_off_before, coming_back
     )
     channel_outcomes.update(new_outcomes)
     channel_set.update(new_set)
@@ -2175,8 +2295,9 @@ async def _async_extend_scope_locked(
         extension=True,
         target_identities={**(existing.get("target_identities") or {}), **_target_identities(hass, [*extension_planned, *preexisting_off, *([cam_entity] if cam_entity else [])])},
         extension_base_switches=existing_switches,
-        extension_planned_switches=[item for item in extension_planned if item not in keep_off],
-        camera_planned=camera_planned and not camera_keep_off,
+        extension_planned_switches=[*(item for item in extension_planned if item not in keep_off), *unreachable_on],
+        camera_planned=(camera_planned or camera_returns) and not camera_keep_off,
+        confirmed_off=confirmed_off,
         switches=existing_switches,
         camera_toggled=camera_toggled,
         preexisting_off=list(dict.fromkeys(preexisting_off)),
@@ -2257,7 +2378,7 @@ async def _async_extend_scope_locked(
     restream_extra: dict[str, Any] = {}
     if not (isinstance(restream_state, dict) and restream_state.get("requested")
             and restream_state.get("status") in {"detached", "partial"}):
-        previous_cut = restream_state if isinstance(restream_state, dict) else None
+        previous_cut = _last_cut(existing)
         instance = frigate_instance(hass, base)
         intent = restream_control.pending(instance, previous_cut)
         if intent.get("status") == "pending":
@@ -2638,6 +2759,8 @@ async def _async_resume_camera_locked(
 
     failed: list[str] = []
     camera_turned_on = False
+    # Told to go on: if the end fails, also what has not answered yet goes off again.
+    told_on: list[str] = []
     resume_completed: list[str] = []
     reenabled_switches: list[str] = []
     camera_reenabled = False
@@ -2655,7 +2778,7 @@ async def _async_resume_camera_locked(
         # Restream first: Frigate reads its own restream once the camera is on.
         restream_state = paused.get("restream")
         if restream_control.owns_streams(restream_state):
-            restored_stream = await restream_control.async_restore(hass, restream_state)
+            restored_stream = await restream_control.async_restore(hass, restream_state, wait=TURN_ON_WAIT)
             await _transition(
                 storage, base, "resuming", restream=restored_stream,
                 updated_at=datetime.now(timezone.utc).isoformat(),
@@ -2686,6 +2809,7 @@ async def _async_resume_camera_locked(
                     bridge.sequence(enabled_topic)
                     if enabled_topic and hasattr(bridge, "sequence") else None
                 )
+                told_on.append(cam_entity)
                 await hass.services.async_call(
                     "camera",
                     "turn_on",
@@ -2693,6 +2817,7 @@ async def _async_resume_camera_locked(
                     blocking=True,
                     context=context,
                 )
+                await _wait_until_on(hass, [cam_entity])
                 camera_turned_on = await _confirm_camera_enabled(
                     hass, cam_entity, topic=enabled_topic, since=enabled_since
                 )
@@ -2708,13 +2833,13 @@ async def _async_resume_camera_locked(
                         resume_completed=list(resume_completed),
                         updated_at=datetime.now(timezone.utc).isoformat(),
                     )
-        for entity_id in expected:
-            if failed:
-                break
+        # First every command, then the answers: Frigate is waited for once.
+        for entity_id in expected if not failed else []:
             if hass.states.get(entity_id).state == "on" and entity_id not in late:
                 resume_completed.append(entity_id)
                 reenabled_switches.append(entity_id)
                 continue
+            told_on.append(entity_id)
             await hass.services.async_call(
                 "switch",
                 "turn_on",
@@ -2722,6 +2847,9 @@ async def _async_resume_camera_locked(
                 blocking=True,
                 context=context,
             )
+        if not failed:
+            await _wait_until_on(hass, told_on)
+        for entity_id in [item for item in told_on if item != cam_entity] if not failed else []:
             if await _confirm_state(hass, entity_id, "on"):
                 reenabled_switches.append(entity_id)
                 resume_completed.append(entity_id)
@@ -2762,13 +2890,13 @@ async def _async_resume_camera_locked(
             target
             for target in [*expected, *preexisting_guarded]
             if (state := hass.states.get(target)) is not None
-            and state.state == "on"
+            and (state.state == "on" or target in told_on)
         ]
         restore_camera = (
             cam_entity
             if paused.get("camera_toggled")
             and cam_entity
-            and _camera_is_enabled(hass, cam_entity)
+            and (_camera_is_enabled(hass, cam_entity) or cam_entity in told_on)
             else None
         )
         restored = await _await_cleanup(
@@ -2830,7 +2958,8 @@ async def _async_resume_camera_locked(
     channel_resume: dict[str, str] = {}
     if not failed and paused.get("channel_set"):
         channel_resume = await _restore_channels(hass, paused.get("channel_set"), late, context=context)
-    channel_restore_failed = any(value.startswith("restore_") for value in channel_resume.values())
+    unanswered = {f"channel:{name}" for name, value in channel_resume.items() if value.startswith("restore_")}
+    channel_restore_failed = bool(unanswered)
 
     decision = decide_resume_exit(
         attempted=expected,
@@ -2890,7 +3019,9 @@ async def _async_resume_camera_locked(
                 operation_history=operation_history,
                 channel_resume_outcomes=dict(channel_resume),
                 preexisting_changed_externally=list(preexisting_changed),
-                check_after_end=_check_after_end(late, [
+                returning=None,
+                # Also what was told to go on and has not answered yet.
+                check_after_end=_check_after_end(paused, late | unanswered, [
                     *expected, *([cam_entity] if paused.get("camera_toggled") and cam_entity else []),
                     *_returning_channels(paused), restream_control.TARGET,
                 ], context),
@@ -2966,8 +3097,9 @@ async def _async_resume_camera_locked(
     # notify. We never clear paused state on uncertainty.
     restored = await _restore_pause_after_failed_resume(
         hass,
-        list(dict.fromkeys([*reenabled_switches, *preexisting_guarded])),
-        cam_entity if camera_reenabled else None,
+        list(dict.fromkeys([
+            *reenabled_switches, *(item for item in told_on if item != cam_entity), *preexisting_guarded])),
+        cam_entity if camera_reenabled or cam_entity in told_on else None,
         context=context,
     )
     await async_reclaim_restream(hass, storage, base)
@@ -3010,15 +3142,16 @@ async def async_reclaim_restream(
     """Cut the restream again for a pause that stays active.
 
     Used when a resume failed after the restream was already restored, and by
-    the restream guard. A pause without any cut on record is cut now, once. Returns the restream outcome (``none`` when the record does not ask
-    for a restream cut).
+    the restream guard. A pause without any cut on record is cut now, once;
+    a try before Frigate's configuration was loaded does not count. Returns the
+    restream outcome (``none`` when the record does not ask for a restream cut).
     """
     try:
         record = await storage.async_get_paused(camera_id)
     except Exception:  # noqa: BLE001 - nothing reliable to act on
         return "none"
     state = (record or {}).get("restream")
-    if record and state is None and record.get("phase") in {"paused", "partial"} and wants_cut(record):
+    if record and record.get("phase") in {"paused", "partial"} and cut_untried(record):
         # Cut short before the stream's turn, or stored by a version without the cut.
         instance = frigate_instance(hass, camera_id)
         intent = restream_control.pending(instance)
@@ -3254,7 +3387,7 @@ def _remap_identity_snapshot(hass: HomeAssistant, state: dict[str, Any]) -> dict
         mapping[old] = matches[0]
     if len(set(mapping.values())) != len(mapping):
         return None
-    fields = ("camera_entity_id", "switches", "planned_switches", "preexisting_off", "unknown_prepause", "migrated_unknown", "unknown_left_off", "unavailable", "failed", "skipped", "extension_base_switches", "extension_planned_switches", "overridden_switches", "check_after_end", "target_outcomes", "resume_target_outcomes", "last_verified_actual_state")
+    fields = ("camera_entity_id", "switches", "planned_switches", "preexisting_off", "unknown_prepause", "migrated_unknown", "unknown_left_off", "unavailable", "failed", "skipped", "extension_base_switches", "extension_planned_switches", "overridden_switches", "check_after_end", "returning", "confirmed_off", "target_outcomes", "resume_target_outcomes", "last_verified_actual_state")
     def replace(value):
         if isinstance(value, str):
             return mapping.get(value, value)

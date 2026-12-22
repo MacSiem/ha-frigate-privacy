@@ -1201,7 +1201,7 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
       return `${pl ? 'Do' : 'Until'} ${day}${text}`;
     };
     if (data.hardStop?.active || data.hardStop?.problem) {
-      return {icon:'mdi:shield-lock', name, value:data.hardStop.problem ? (pl ? 'Błąd Frigate' : 'Frigate error') : (pl ? 'Frigate stop' : 'Frigate stopped'),
+      return {icon:'mdi:shield-lock', name, value:data.hardStop.problem ? (pl ? 'Błąd Frigate' : 'Frigate error') : (pl ? 'Frigate stoi' : 'Frigate stopped'),
         secondary:data.hardStop.endsAt ? until(data.hardStop.endsAt) : '', state:data.hardStop.problem ? 'error' : 'ok', actions:[]};
     }
     if (data.recovering) return {icon:'mdi:shield-sync-outline', name, value:pl ? 'Odzyskiwanie' : 'Recovering', secondary:'', state:'warn', actions:[]};

@@ -216,6 +216,46 @@ async def test_a_complete_pause_stored_by_6_9_1_gets_its_stream_cut_once(home, s
     assert sorted(home.running()) == sorted(home.targets()) and stream.names == {"garden"}
 
 
+@pytest.mark.parametrize("possible", [True, False])
+async def test_the_stream_is_cut_only_once_frigate_is_loaded(home, stream, monkeypatch, possible):  # noqa: F811
+    """After the update Home Assistant loads Frigate Privacy before Frigate's configuration is there."""
+    planned = [item for item in home.targets() if item != CAMERA]
+    for target in home.targets():
+        home.hass.states.async_set(target, "unavailable")
+    now = datetime.now(timezone.utc).isoformat()
+    await home.storage.async_set_paused("garden", {
+        "camera_id": "garden", "camera_entity_id": CAMERA, "phase": "paused", "active": True, "source": "manual",
+        "stream_type": "all", "features": None, "started_at": now, "ends_at": None, "operation_id": "from-6-9-1",
+        "switches": planned, "planned_switches": planned, "preexisting_off": [], "unavailable": [], "failed": [],
+        "camera_toggled": True, "camera_failed": False, "camera_planned": True, "reason": None,
+        "target_outcomes": {item: "paused" for item in home.targets()},
+    })
+    real = stream.instance
+    monkeypatch.setattr(stream, "instance", lambda found: {**real(found), "config": None})
+    await _tick(home, 2)
+    assert stream.names == {"garden"}
+    monkeypatch.setattr(stream, "instance", real)
+    if not possible:
+        stream.source = "rtsp://user:synthetic@10.0.0.5:554/garden"
+    for target in home.targets():
+        home.set(target, False)
+    await home.hass.async_block_till_done()
+    await _tick(home, 3)
+    assert stream.names == (set() if possible else {"garden"}) and stream.cuts == int(possible)
+    tries = []
+    detach = control.restream_control.async_detach
+
+    async def counted(*args):
+        tries.append(args)
+        return await detach(*args)
+
+    monkeypatch.setattr(control.restream_control, "async_detach", counted)
+    await _tick(home, 3)
+    assert tries == [], "tried once"
+    await _end(home, "member")
+    assert sorted(home.running()) == sorted(home.targets()) and stream.names == {"garden"}
+
+
 async def test_a_partial_scope_stored_by_6_9_1_keeps_its_stream(home, stream):  # noqa: F811
     await home.admin_pause({"stream_type": "detect"})
     await _tick(home, 3)

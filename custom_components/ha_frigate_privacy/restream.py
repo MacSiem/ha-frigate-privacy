@@ -480,8 +480,12 @@ async def async_enforce(hass: Any, record: Mapping[str, Any] | None) -> tuple[st
     return ("reapplied" if back else "verified"), updated
 
 
-async def async_restore(hass: Any, record: Mapping[str, Any] | None) -> dict[str, Any] | None:
+async def async_restore(
+    hass: Any, record: Mapping[str, Any] | None, wait: float = 0
+) -> dict[str, Any] | None:
     """Recreate the owned roots from Frigate's own config and read them back.
+
+    ``wait``: seconds a root may take to appear after the request.
 
     Returns the updated record with ``status`` ``restored`` or
     ``restore_failed``; a record without owned roots is returned unchanged.
@@ -520,6 +524,11 @@ async def async_restore(hass: Any, record: Mapping[str, Any] | None) -> dict[str
             await _put(client, route, direct, alias, sources[0])
         streams = raw = go2rtc = None
         listed = await _streams(client, direct)
+        for _ in range(0 if held else int(wait)):
+            if listed is not None and all(alias in listed for alias in aliases):
+                break
+            await asyncio.sleep(1)
+            listed = await _streams(client, direct)
     if listed is None or any(alias not in listed for alias in aliases):
         updated.update(status="restore_failed", reason="go2rtc_unreachable" if held else "readback_failed")
         return updated
