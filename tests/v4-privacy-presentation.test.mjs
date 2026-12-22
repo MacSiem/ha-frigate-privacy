@@ -56,7 +56,7 @@ test('timer and progress tick in place, keep controls and await authoritative ba
     assert.equal(f.c.shadowRoot.querySelector('[data-camera-countdown="front"]'),timer);
     assert.match(timer.textContent,/10 min/);assert.ok(Number(progress.value)>30&&Number(progress.value)<35);
     assert.equal(f.c.shadowRoot.activeElement,input);assert.equal(input.value,'73');assert.equal(f.calls.length,calls);
-    f.clock.now+=11*60000;f.c._tickCountdowns();assert.match(timer.textContent,/awaiting.*backend/i);
+    f.clock.now+=11*60000;f.c._tickCountdowns();assert.match(timer.textContent,/waiting for the integration/i);
     assert.equal(Number(progress.value),100);assert.equal(f.c._paused.front.phase,'partial');
   } finally {f.close();}
 });

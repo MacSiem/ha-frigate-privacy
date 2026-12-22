@@ -4,7 +4,7 @@
  "fixture": "privacy-safe-generic-home",
  "source": {
   "path": "ha-frigate-privacy.js",
-  "sha256": "c5922cc741d8dd880cd851d7da8429c21d49d701c4b7e26e0bfa336b5d1c31cf"
+  "sha256": "45880b9483b24403b05917cafbfe7da40e015dcf6d76b3acfa38479a90a65c3e"
  },
  "harness": {
   "path": "docs/screenshots/_harness.html",
@@ -17,7 +17,7 @@
    "language": "en",
    "height": 1907,
    "width": 1280,
-   "sha256": "7f8f938c480fffc9e9c3ec320ce224a53759de6edd31f9f76deab8c957b07619"
+   "sha256": "aba9f8957f712f9483bc57e2643f5b6b2b663c605eaf58d90dadb8f60a9edfb7"
   },
   {
    "path": "docs/screenshots/card-cameras-dark.jpg",
@@ -25,7 +25,7 @@
    "language": "en",
    "height": 1907,
    "width": 1280,
-   "sha256": "60cf3bcc287348a1a4ba24e7bbb74eb7053289e18b248a5f77bd77377ed39379"
+   "sha256": "0b1be846f2c279e213669577d9c8491f0bf0cc69b8e5308ee7997dd59c355ce9"
   },
   {
    "path": "docs/screenshots/card-history-light.jpg",
@@ -57,7 +57,7 @@
    "language": "en",
    "height": 4350,
    "width": 390,
-   "sha256": "6997ac7fc63d2b13139135959ab2b0135c29e1d59cf786d14ca16ef088385fe5"
+   "sha256": "df8196b06ddb140b889fb8e1f50d4bfd80d3f9e4b866577741b50b5964105b68"
   },
   {
    "path": "docs/screenshots/card-mobile-dark.jpg",
@@ -65,7 +65,7 @@
    "language": "pl",
    "height": 4533,
    "width": 390,
-   "sha256": "63c2bdbc32288c1a12ba27c574b49690de56d52a53787faecc35af6af068e4b6"
+   "sha256": "804b89a07a960d7c36ac8b631a5b3f124ee41b31b47869e7ec3d631ef493f260"
   },
   {
    "path": "docs/screenshots/card-compact-dark.jpg",
@@ -73,7 +73,7 @@
    "language": "pl",
    "height": 1654,
    "width": 390,
-   "sha256": "b93ee637cf1953131beb96df2a3ce74d55593b18134b9f958d3701ce474af332"
+   "sha256": "197a8b6124e00577296584df926f9fd2f7283df3433f9fe46392203a97c72681"
   },
   {
    "path": "docs/screenshots/card-stream-coverage-light.jpg",
@@ -81,17 +81,17 @@
    "language": "en",
    "height": 1929,
    "width": 1280,
-   "sha256": "ea25a9e6aee55ba29c2c2a9cd2c18e49ea34d27ad4785721537fd91ece5d9e9c"
+   "sha256": "213406251d1cc051c630c6d82779c35dada289f4b39eb805d68cd0c23d7e52f4"
   },
   {
    "path": "docs/screenshots/card-hard-stop-light.jpg",
-   "sha256": "a4e2443fa2e7384cd9e5427f31315570c7ff457aa294f9e66eb56b97414c074d",
+   "sha256": "fa683a4960d106279213e1217f7d5c1cae53ea018fcf90b45a4bae8a47c5f3b6",
    "width": 1280,
    "height": 2064
   },
   {
    "path": "docs/screenshots/card-hard-stop-mobile-dark.jpg",
-   "sha256": "bead30670de35294138e6f1cb082804e1503fc6d5f195819f63277420937ff53",
+   "sha256": "6a63bcdf30c700b3e2e86676dc83b9277bcbe1ad8e29059c71853d4877363196",
    "width": 390,
    "height": 4780
   },
@@ -101,7 +101,7 @@
    "language": "en",
    "height": 336,
    "width": 390,
-   "sha256": "ea0cab915b9ef5bdd414a6d1b760d97b237611b5d824e1668957a5f28aa2f71c"
+   "sha256": "eb2ec980d0241bd4d0b64bc5d77141d05874397ae0be4ac2c670d8e295b2ece8"
   },
   {
    "path": "docs/screenshots/card-sizes-light-1280.jpg",
@@ -109,7 +109,7 @@
    "language": "en",
    "height": 368,
    "width": 1280,
-   "sha256": "6780e2232ffd41987d937a56d59065c1abbb78963d6cbc4a6d1472c03c6cbc4c"
+   "sha256": "9ba3c81a779bd9e6600d08f841ceb1b65560534e717bc79f3c54fbfec6e0ae70"
   }
  ],
  "privacy": {
@@ -124,7 +124,7 @@
   "review": "Thirteen images recaptured on 22.12 from the candidate card source and the unchanged harness, same scenes, file names and parameters as before (1280 or 390 px wide, full page; the two card-size frames with a 200 px viewport). The 'How does it work?' help is collapsed. Card source changes since the previous capture: the State tab layout, the note for allowed household members and the arrow of collapsed sections. Synthetic stream_coverage count values 1 and 3 in the stream coverage frame as before. Each image was inspected after capture. Generic Front Door/Garden only, no camera imagery or household data.",
   "captured_source": {
    "path": "ha-frigate-privacy.js",
-   "sha256": "c5922cc741d8dd880cd851d7da8429c21d49d701c4b7e26e0bfa336b5d1c31cf"
+   "sha256": "45880b9483b24403b05917cafbfe7da40e015dcf6d76b3acfa38479a90a65c3e"
   },
   "captured_harness": {
    "path": "docs/screenshots/_harness.html",

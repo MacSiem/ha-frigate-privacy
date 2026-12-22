@@ -20,6 +20,7 @@
 - Long camera and group names keep their place in the schedule form on phones.
 - A household member who may use the controls no longer sees a note that the card is for administrators only.
 - The State tab is readable again on tablets and wide screens while a camera has a recorded state.
+- What privacy does and what may still be visible is now explained to household members in plain words. The State and Info tabs no longer use technical terms either.
 - Collapsed sections such as "Evidence" show their arrow, so it is visible that they open.
 
 ## 6.10.2 (2026-12-20)

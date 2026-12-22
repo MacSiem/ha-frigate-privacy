@@ -73,7 +73,7 @@ for(const path of ['ha-frigate-privacy.js','custom_components/ha_frigate_privacy
    assert.equal(f.c.shadowRoot.querySelector('[data-camera-countdown="front"]'),a);assert.match(a.textContent,/5 min/);assert.match(b.textContent,/10 min/);
    assert.equal(f.c.shadowRoot.activeElement,input);assert.equal(input.value,'73');assert.equal(f.calls.length,count);
    await f.advance(60000);assert.match(a.textContent,/4 min/);assert.match(b.textContent,/9 min/);
-   await f.advance(4*60000);assert.match(a.textContent,/Awaiting.*backend/i);assert.notEqual(f.c._paused.front.phase,'active');
+   await f.advance(4*60000);assert.match(a.textContent,/waiting for the integration/i);assert.notEqual(f.c._paused.front.phase,'active');
    f.c.remove();assert.equal(f.clock.timers.size,0);f.w.document.body.append(f.c);assert.equal([...f.clock.timers].filter(t=>t.delay===1000).length,1);
   }finally{f.close();}
  });
