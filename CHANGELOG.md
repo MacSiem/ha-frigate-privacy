@@ -10,7 +10,7 @@
 - **"Privacy on" is always complete for household members.** If an administrator paused only some functions, the card says that the camera may still record, and one press takes it to full privacy without turning anything back on. If something could not be confirmed, the card, the action, the switches and the buttons say so. The small card sizes no longer count such a camera as paused.
 - While the household option is on, the privacy switches read "on" only for complete, confirmed privacy and "unknown" when only some functions are paused. With the option off nothing changes. The privacy state sensor has a new attribute, `full_privacy`.
 - A trusted automation that asks for full privacy now gets it also on a camera where only some functions were paused. Before, that camera was left as it was. An administrator's own request still leaves an existing pause unchanged.
-- Fixed: right after a second, successful attempt, a pause could still be shown as incomplete because an older check was saved over it.
+- If a camera is private but its live view may still work, the card says so next to that camera.
 - The logbook no longer calls a pause of only some functions a confirmed privacy pause.
 - **Schedules per camera or group.** A schedule can cover chosen cameras or Frigate camera groups; with nothing chosen it covers all cameras, as before. Overlapping windows are combined per camera.
 
@@ -18,14 +18,14 @@
 
 - A Home Assistant restart no longer ends privacy by itself. Frigate can report its cameras as on right after the start; Frigate Privacy turns them off again and keeps trying until they read back off. Meanwhile the card says "Restoring privacy after the Home Assistant restart" and does not call anything confirmed.
 - "Paused" and "Confirmed stopped" now appear only when every part of the chosen scope reads back off, also parts that were already off before the pause.
-- When privacy ends, each part returns to its state before the pause. If that state is unknown, the part stays off, and a notification and the card name what to turn on yourself.
+- When privacy ends, each part returns to its state before the pause. If that state is unknown, the part stays off, and a notification and the card name what to turn on yourself. This also holds for a part that went off late or only after another try, and when Home Assistant restarted while privacy was being turned on.
+- A pause that is not complete keeps trying to turn off what is missing. Repeating a request for full privacy never moves the end of a pause that already covers everything.
 - When someone turns a paused camera on in Home Assistant, privacy ends as a manual override within seconds. A change made in Frigate or over MQTT counts after it has stayed on for about 10 seconds.
 - If a restream cannot be restored on resume, the camera is still turned on. The card explains what is missing, and the restream is restored once go2rtc answers.
 - The card of a household member updates as soon as privacy changes on another device.
 - Long camera and group names keep their place in the schedule form on phones.
-- A household member who may use the controls no longer sees a note that the card is for administrators only.
 - With the household option off, a household member sees one short sentence in the card instead of setup steps and YAML. The helper and automation recipe for administrators is in the README.
-- After pausing only the live view in the Frigate Privacy panel, the message says exactly that and no longer mentions a pause in Frigate.
+- After pausing only the live view in the Frigate Privacy panel, the message says exactly that.
 - On tablets the six tabs wrap into two even rows, so the first and last tab are no longer cut off in Polish. A name shortened on a small card shows in full as a tooltip.
 - On a phone there is space between **Enable privacy** and **Resume**.
 - The sidebar panel stays where you scrolled it when the card refreshes.

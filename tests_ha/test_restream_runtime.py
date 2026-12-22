@@ -190,7 +190,7 @@ async def test_household_ws_pause_and_resume_only_with_option(
     assert calls == [("pause", ["bedroom"], "all", hass_read_only_user.id)]
     camera = response["result"]["cameras"][0]
     assert camera == {"camera_id": "bedroom", "name": '<img src=x onerror="alert(1)">', "private": True,
-                      "partial_scope": False, "status": "on", "can_turn_on": False,
+                      "partial_scope": False, "status": "on", "can_turn_on": False, "live_view_may_work": True,
                       "phase": "paused", "ends_at": None, "schedule": False}
 
     # Settings stay admin-only even with the option on.

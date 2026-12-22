@@ -4,7 +4,7 @@
  "fixture": "privacy-safe-generic-home",
  "source": {
   "path": "ha-frigate-privacy.js",
-  "sha256": "8ee24efa08c512b7853a524b590ac7c6768f4501fe7d64f093b5a3821b1fa654"
+  "sha256": "950e0e8d9cf832b1e3686874c81171bbbd08de5ea67b5331e1bb105ccaf7505a"
  },
  "harness": {
   "path": "docs/screenshots/_harness.html",
@@ -124,7 +124,7 @@
   "review": "Seven images whose view changed were recaptured on 22.12 from the candidate card source and the unchanged harness, same scenes, file names and parameters as before (1280 or 390 px wide, full page): the two camera views, the two phone views, the stream coverage frame and the two hard stop frames. The change is the space between Enable privacy and Resume. The 'How does it work?' help is collapsed. Synthetic stream_coverage count values 1 and 3 in the stream coverage frame as before. Each recaptured image was inspected after capture. Generic Front Door/Garden only, no camera imagery or household data.",
   "captured_source": {
    "path": "ha-frigate-privacy.js",
-   "sha256": "8ee24efa08c512b7853a524b590ac7c6768f4501fe7d64f093b5a3821b1fa654"
+   "sha256": "950e0e8d9cf832b1e3686874c81171bbbd08de5ea67b5331e1bb105ccaf7505a"
   },
   "captured_harness": {
    "path": "docs/screenshots/_harness.html",

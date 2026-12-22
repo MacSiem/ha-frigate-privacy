@@ -29,7 +29,7 @@ from .control import (
     discover_frigate_cameras,
 )
 from .failsafe import decide_manual_override
-from .scope import enforced_targets
+from .scope import enforced_targets, never_off
 from .status import fire_public_event, notify_record_changed
 from .storage import FrigatePrivacyStorage
 
@@ -99,6 +99,8 @@ class FrigatePrivacyScheduler:
         # target is re-applied with backoff, never treated as a user action.
         self._confirmed: dict[str, Any] = {}
         self._reapply: dict[str, tuple[datetime, timedelta]] = {}
+        # Those of them that only finish a pause that was incomplete all along.
+        self._finishing: set[str] = set()
         self._reapply_unsub = None
         self._stopping = False
 
@@ -522,13 +524,13 @@ class FrigatePrivacyScheduler:
             (cam := self.hass.states.get(camera_entity)) is None or cam.state in _UNAVAILABLE_STATES
         ):
             camera_entity = None
-        # An extra channel this pause confirmed off and that is back at its
-        # pre-pause value was turned on by someone else, like a switch.
+        # An extra channel this pause confirmed off and that is on again was
+        # turned on by someone else, like a switch.
         channels_on = (
             [
                 name for name, item in (state.get("channel_set") or {}).items()
                 if isinstance(item, dict) and item.get("confirmed")
-                and current_value(self.hass, item, bridge) == item.get("previous")
+                and current_value(self.hass, item, bridge) not in {None, item.get("set")}
             ]
             if (state.get("phase") or "paused") in {"paused", "partial"} else []
         )
@@ -676,8 +678,8 @@ class FrigatePrivacyScheduler:
         self.hass.bus.async_fire(EVENT_STATE_CHANGED, {})
 
     def reapplying(self) -> list[str]:
-        """Cameras whose pause is being re-applied until its targets read back off."""
-        return sorted(self._reapply)
+        """Cameras whose pause is being re-applied after a restart until its targets read back off."""
+        return sorted(set(self._reapply) - self._finishing)
 
     def restoring(self, camera_id: str, state: dict[str, Any]) -> bool:
         """Whether a re-apply is due for this pause and nothing has confirmed it since this run started."""
@@ -701,6 +703,7 @@ class FrigatePrivacyScheduler:
 
     async def _async_reapply_unconfirmed(self, camera_id: str, reason: str) -> None:
         """Turn an unconfirmed pause's targets off again, with backoff, until they read back off."""
+        (self._finishing.add if reason == "pause_incomplete" else self._finishing.discard)(camera_id)
         now = datetime.now(timezone.utc)
         due, delay = self._reapply.get(camera_id, (now, REAPPLY_RETRY_FIRST))
         if now >= due:
@@ -714,7 +717,16 @@ class FrigatePrivacyScheduler:
                 # The card shows "restoring privacy after the restart".
                 self.hass.bus.async_fire(EVENT_STATE_CHANGED, {})
 
+    def _went_off_late(self, state: dict[str, Any]) -> bool:
+        """Whether something the pause never saw off can be read back now."""
+        return any(
+            target.startswith("channel:")
+            or ((st := self.hass.states.get(target)) is not None and st.state not in _UNAVAILABLE_STATES)
+            for target in never_off(state)
+        )
+
     def _clear_reapply(self, camera_id: str) -> None:
+        self._finishing.discard(camera_id)
         if self._reapply.pop(camera_id, None) is not None:
             self._arm_reapply_tick()
             self.hass.bus.async_fire(EVENT_STATE_CHANGED, {})
@@ -727,6 +739,8 @@ class FrigatePrivacyScheduler:
         manual and scheduled pauses therefore become a truthful terminal
         ``manual_override`` record without additional control side effects.
         """
+        from .control import _camera_lock  # noqa: PLC0415 - shared with resilience
+
         paused_all = await self.storage.async_get_paused(None) or {}
         bridge = get_bridge(self.hass)
         for camera_id in [cid for cid in self._reapply if cid not in paused_all]:
@@ -739,11 +753,18 @@ class FrigatePrivacyScheduler:
             # the restart guard re-applies the pause instead of ending it.
             if bridge is not None and bridge.recently_disturbed(state.get("frigate_prefix")):
                 continue
-            # Older records knew only what the pause turned off: extend them to
-            # the whole scope once, without turning anything on (6.11.0 D7).
-            if updates := complete_scope(self.hass, camera_id, state):
-                await self.storage.async_update_record(camera_id, **updates)
-                state = {**state, **updates}
+            lock = _camera_lock(self.storage, camera_id)
+            if lock.locked():
+                continue  # being changed right now: judged once that is done
+            async with lock:
+                state = await self.storage.async_get_paused(camera_id)
+                if not state:
+                    continue
+                # Older records knew only what the pause turned off: extend them to
+                # the whole scope once, without turning anything on (6.11.0 D7).
+                if updates := complete_scope(self.hass, camera_id, state):
+                    await self.storage.async_update_record(camera_id, **updates)
+                    state = {**state, **updates}
             # Only a settled pause is judged: pausing, resuming and error are
             # the integration's own transitions (6.11.0 QA, O3).
             if (state.get("phase") or "paused") not in {"paused", "partial"}:
@@ -760,20 +781,29 @@ class FrigatePrivacyScheduler:
             for target in [t for t in self._on_since if t.startswith("channel:")]:
                 if target not in (decision.get("on_targets") or []):
                     self._on_since.pop(target, None)
-            if not decision["on_targets"]:
+            # A target this pause never saw off (it did not obey yet, also when
+            # the pause was extended) is no proof of a manual change when it is on.
+            unproven = never_off(state)
+            proven_on = [target for target in decision["on_targets"] if target not in unproven]
+            if not proven_on and not (interrupted and decision["on_targets"]):
                 if state.get("verifying_targets"):
                     # An echo that went back off by itself: nothing to do.
                     await self._async_end_verifying(camera_id, state)
                     self._confirmed[camera_id] = key
                     continue
-                # Every target reads back off in this run: from now on an
+                # Everything else reads back off in this run: from now on an
                 # "on" target is a change someone made.
                 if targets_available:
                     if interrupted:
                         # Read back once more through the guard, which returns
                         # an interrupted pause to its earlier phase.
                         await self._async_reenforce(camera_id, "ha_restarted")
+                        state = await self.storage.async_get_paused(camera_id) or state
                     self._confirmed[camera_id] = key
+                if decision["on_targets"] or self._went_off_late(state):
+                    # Keep turning it off, or read back what obeyed too late.
+                    await self._async_reapply_unconfirmed(camera_id, "pause_incomplete")
+                elif targets_available:
                     self._clear_reapply(camera_id)
                 continue
             if interrupted or self._confirmed.get(camera_id) != key:
@@ -790,7 +820,7 @@ class FrigatePrivacyScheduler:
             if not decision["override"]:
                 continue
             now = datetime.now(timezone.utc)
-            on_targets = list(decision.get("on_targets") or [])
+            on_targets = proven_on
             entity_targets = [target for target in on_targets if not target.startswith("channel:")]
             # A Frigate entity that just came back from unavailable reports its
             # default first: turn it off again at once, as before (6.11.0 QA, D8).
@@ -826,6 +856,7 @@ class FrigatePrivacyScheduler:
                     await self._async_reapply_unconfirmed(camera_id, settle_reason)
                     continue
 
+            on_targets = list(decision["on_targets"])  # whatever is on now stays on
             on_list = [target for target in on_targets if not target.startswith("channel:")]
             on_channels = [target.split(":", 1)[1] for target in on_targets if target.startswith("channel:")]
             _LOGGER.info(

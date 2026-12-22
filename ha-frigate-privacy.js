@@ -1348,7 +1348,7 @@ const createPanelToolbar = () => {
       this._notifications=null;this._notificationWire=null;this._notificationResult=null;this._notificationEpoch=0;this._notificationTimer=null;
       this._hardStop=null;this._hardStopRequest=null;this._hardStopWire=null;
       this._privacyEventConnection=null; this._privacyUnsubscribe=null; this._privacyEventGeneration=0; this._privacyEventSeq=0;
-      this._household=null; this._householdPending=null; this._householdEpoch=0; this._householdSettled=0;
+      this._household=null; this._householdPending=null; this._householdEpoch=0; this._householdSettled=0; this._householdLast=[];
     }
 
     connectedCallback() {
@@ -2036,12 +2036,14 @@ const createPanelToolbar = () => {
       if(!cam.private)return cam.phase==='resuming'?'ending':'off';
       return cam.phase==='pausing'?'starting':cam.phase!=='paused'?'incomplete':cam.partial_scope?'limited':'on';
     }
+    // The cameras this card is set to show; every household text, list and button uses them.
+    _householdCameras() { const filter=fpCameraFilter(this._config);return this._household.cameras.filter(cam=>fpInScope(filter,cam.camera_id)); }
     _householdLocked() { const h=this._household;return h.frigate_stopped===true||h.recovery_ready===false; }
     _householdSummary() {
       const pl=this._lang==='pl',h=this._household;
       if(h.frigate_stopped===true)return{phase:'recovering',label:pl?'Teraz niedostępne':'Not available now'};
       if(h.recovery_ready===false)return{phase:'recovering',label:pl?'Sprawdzanie kamer':'Checking cameras'};
-      const states=h.cameras.map(cam=>this._householdStatus(cam)),count=name=>states.filter(state=>state===name).length;
+      const states=this._householdCameras().map(cam=>this._householdStatus(cam)),count=name=>states.filter(state=>state===name).length;
       if(count('starting')||count('ending'))return{phase:'resuming',label:pl?'Trwa zmiana':'Changing'};
       if(count('incomplete'))return{phase:'partial',label:pl?'Prywatność niepełna':'Privacy not complete'};
       if(count('limited'))return{phase:'resuming',label:pl?'Prywatność częściowa':'Partly private'};
@@ -2056,16 +2058,28 @@ const createPanelToolbar = () => {
       return clock?`${this._lang==='pl'?' do':' until'} ${Date.parse(value)-Date.now()>20*3600000?`${format.date(value,true)} `:''}${clock}`:'';
     }
     // A second tap or a held key must not hit the button that has just replaced the first one.
-    _householdPress(command,cameras) {
-      if(Date.now()-(this._householdSettled||0)<700)return;
+    // Other cameras answer at once.
+    _householdPress(command,cameras,all=false) {
+      if(Date.now()-(this._householdSettled||0)<700&&(all||cameras.some(id=>this._householdLast.includes(id))))return;
       return this._householdAction(command,cameras);
+    }
+    // One request takes up to 64 cameras. Every group is tried, and one that failed is never hidden by another that worked.
+    async _householdSend(command,cameras,userId) {
+      let last=null,ok=true,failure=null;
+      for(let start=0;start<cameras.length&&this._userId===userId;start+=64){
+        try{const result=await this._hass.callWS({type:`ha_frigate_privacy/${command}`,cameras:cameras.slice(start,start+64)});last=result;ok=ok&&result?.ok!==false;}
+        catch(error){failure=error;if(error?.code==='unauthorized')break;}
+      }
+      if(failure&&(!last||failure.code==='unauthorized'))throw failure;
+      if(failure)this._householdStale=true;
+      return {...last,ok:ok&&!failure};
     }
     async _householdAction(command,cameras) {
       if(this._householdBusy||!this._household?.allowed||!cameras.length)return;
       const pl=this._lang==='pl',userId=this._userId,active=this.shadowRoot.activeElement,row=active?.closest?.('[data-household-camera]')?.dataset.householdCamera;
       this._householdBusy=true;this._householdPending={command,cameras:[...cameras]};this._updateUI();let message='',kind='success';
       try{
-        const result=await this._hass.callWS({type:`ha_frigate_privacy/${command}`,cameras});
+        const result=await this._householdSend(command,cameras,userId);
         if(this._userId!==userId)return;
         if(result&&result.allowed===true&&Array.isArray(result.cameras))this._household=result;else this._householdStale=true;
         if(result?.ok===false){kind='error';message=command==='household_pause'?(pl?'Prywatność nie jest pełna. Kamera może nadal nagrywać.':'Privacy is not complete. The camera may still record.'):(pl?'Nie udało się w pełni wyłączyć prywatności.':'Privacy could not be fully turned off.');}else message=pl?'Gotowe':'Done';
@@ -2077,7 +2091,7 @@ const createPanelToolbar = () => {
         if(code==='unauthorized')this._household={allowed:false};else this._householdStale=true;
       }finally{
         if(this._userId===userId){
-          this._householdBusy=false;this._householdPending=null;this._householdEpoch+=1;this._householdAt=this._householdSettled=Date.now();this._updateUI();this._showToast(message,kind);
+          this._householdBusy=false;this._householdPending=null;this._householdLast=[...cameras];this._householdEpoch+=1;this._householdAt=this._householdSettled=Date.now();this._updateUI();this._showToast(message,kind);
           if(active&&!this.shadowRoot.activeElement&&(!document.activeElement||document.activeElement===document.body)){
             const scope=row===undefined?this.shadowRoot.querySelector('.household .form-actions'):[...this.shadowRoot.querySelectorAll('[data-household-camera]')].find(item=>item.dataset.householdCamera===row);
             scope?.querySelector('button:not([disabled])')?.focus({preventScroll:true});
@@ -2088,29 +2102,30 @@ const createPanelToolbar = () => {
     }
     // Cameras each "all" button acts on; one that a schedule holds cannot be turned off here.
     _householdTargets(command) {
-      return this._household.cameras.filter(cam=>{
+      return this._householdCameras().filter(cam=>{
         const status=this._householdStatus(cam);
         return command==='household_pause'?cam.can_turn_on??(status==='off'||status==='limited'):!cam.schedule&&['on','limited','incomplete'].includes(status);
       }).map(cam=>cam.camera_id);
     }
     _buildHouseholdControls() {
-      const h=this._household,pl=this._lang==='pl',busy=this._householdBusy?'disabled':'',locked=this._householdLocked();
+      const h=this._household,cameras=this._householdCameras(),pl=this._lang==='pl',busy=this._householdBusy?'disabled':'',locked=this._householdLocked();
       const canPause=this._householdTargets('household_pause'),canResume=this._householdTargets('household_resume');
-      const rows=h.cameras.map(cam=>{
+      const rows=cameras.map(cam=>{
         const id=_esc(cam.camera_id),status=this._householdStatus(cam),warn=status==='limited'||status==='incomplete';
         const state=status==='on'?(cam.schedule?(pl?'Prywatna (harmonogram)':'Private (schedule)'):`${pl?'Prywatna':'Private'}${this._householdUntil(cam.ends_at)}`)
           :status==='starting'?(pl?'Włączanie prywatności…':'Turning privacy on…'):status==='ending'?(pl?'Wyłączanie prywatności…':'Turning privacy off…')
           :status==='limited'?(pl?'Administrator wstrzymał tylko część funkcji. Kamera może nadal nagrywać.':'An administrator paused only some functions. The camera may still record.')
           :status==='incomplete'?(pl?'Prywatność nie jest pełna. Kamera może nadal nagrywać.':'Privacy is not complete. The camera may still record.')
           :(pl?'Widoczna':'Visible');
+        const live=status==='on'&&cam.live_view_may_work===true?`<div class="state-meta" data-household-live><ha-icon icon="mdi:eye-outline"></ha-icon><span>${pl?'Nie nagrywa, ale podgląd może nadal działać.':'Not recording, but the live view may still work.'}</span></div>`:'';
         const onLabel=status==='limited'?(pl?'Włącz pełną prywatność':'Turn full privacy on'):status==='incomplete'?(pl?'Spróbuj ponownie':'Try again'):(pl?'Włącz prywatność':'Turn privacy on'),offLabel=pl?'Wyłącz prywatność':'Turn privacy off';
         const pause=canPause.includes(cam.camera_id)&&status!=='starting'&&status!=='ending'?`<button class="btn btn-primary" data-household-pause="${id}" aria-label="${_esc(`${onLabel}: ${cam.name}`)}" ${busy}>${onLabel}</button>`:'';
         const resume=canResume.includes(cam.camera_id)?`<button class="btn btn-secondary" data-household-resume="${id}" aria-label="${_esc(`${offLabel}: ${cam.name}`)}" ${busy}>${offLabel}</button>`:'';
-        return `<div class="state-row" data-household-camera="${id}" data-household-status="${status}"><div><div class="state-name">${_esc(cam.name)}</div><div class="state-meta">${warn?'<ha-icon icon="mdi:alert-outline"></ha-icon>':''}<span>${_esc(state)}</span></div></div>${pause||resume?`<div class="household-actions">${pause}${resume}</div>`:''}</div>`;
+        return `<div class="state-row" data-household-camera="${id}" data-household-status="${status}"><div><div class="state-name">${_esc(cam.name)}</div><div class="state-meta">${warn?'<ha-icon icon="mdi:alert-outline"></ha-icon>':''}<span>${_esc(state)}</span></div>${live}</div>${pause||resume?`<div class="household-actions">${pause}${resume}</div>`:''}</div>`;
       }).join('');
       const notice=h.frigate_stopped===true?(pl?'Frigate jest zatrzymany albo właśnie się zatrzymuje lub uruchamia. Prywatność kamer zmienisz, gdy znów zacznie działać.':'Frigate is stopped, or is being stopped or started. Camera privacy can be changed when it is running again.'):(pl?'Sprawdzanie stanu kamer po uruchomieniu. To potrwa chwilę.':'Checking the cameras after a start. This takes a moment.');
       const list=locked?`<div class="notice" data-household-locked><ha-icon icon="mdi:progress-clock"></ha-icon><div><p>${_esc(notice)}</p></div></div>`:`<div class="state-grid">${rows||`<div class="empty">${pl?'Brak kamer':'No cameras'}</div>`}</div><div class="form-actions">${canPause.length?`<button class="btn btn-primary" data-household-pause-all ${busy}>${pl?'Włącz dla wszystkich':'Turn on for all'}</button>`:''}${canResume.length?`<button class="btn btn-secondary" data-household-resume-all ${busy}>${pl?'Wyłącz dla wszystkich':'Turn off for all'}</button>`:''}</div>`;
-      return `<section class="section household" data-household-controls><div class="section-head"><h3>${pl?'Prywatność kamer':'Camera privacy'}</h3></div><p class="helper" style="margin:0 0 12px">${_esc(pl?'Po włączeniu prywatności kamera przestaje nagrywać i wykrywać ruch, a jej podgląd we Frigate i Home Assistant się wyłącza. Obraz może jeszcze widzieć ktoś, kto już go ogląda, oraz aplikacja połączona wprost z kamerą. Po restarcie Frigate obraz może wrócić najwyżej na około 30 sekund.':'With privacy on, the camera stops recording and detecting, and its live view in Frigate and Home Assistant is turned off. Someone who is already watching, or an app connected directly to the camera, may still see the picture. After Frigate restarts, the picture may return for up to about 30 seconds.')}</p>${list}</section>`;
+      return `<section class="section household" data-household-controls><div class="section-head"><h3>${pl?'Prywatność kamer':'Camera privacy'}</h3></div><p class="helper" style="margin:0 0 12px">${_esc(pl?'Po włączeniu prywatności kamera przestaje nagrywać i wykrywać ruch, a jej podgląd we Frigate i Home Assistant się wyłącza. Jeśli podgląd może nadal działać, karta mówi o tym przy tej kamerze. Obraz może jeszcze widzieć ktoś, kto już go ogląda, oraz aplikacja połączona wprost z kamerą. Po restarcie Frigate obraz może wrócić najwyżej na około 30 sekund.':'With privacy on, the camera stops recording and detecting, and its live view in Frigate and Home Assistant is turned off. If the live view may still work, the card says so next to that camera. Someone who is already watching, or an app connected directly to the camera, may still see the picture. After Frigate restarts, the picture may return for up to about 30 seconds.')}</p>${list}</section>`;
     }
     _buildDonateFooter() { if (!this._hass?.user?.is_admin || this._config.show_support === false || haToolsPersistence.loadSync("ha-frigate-privacy-support-dismissed") === "1") return ""; const t=this._t; return `<div class="donate-section" data-source="ha-frigate-privacy"><a class="donate-btn" href="https://buymeacoffee.com/macsiem" target="_blank" rel="noopener noreferrer">${_esc(t.support)}</a><button type="button" data-action="dismiss-support" aria-label="${_esc(this._lang === 'pl' ? 'Ukryj link wsparcia' : 'Dismiss support link')}">×</button></div>`; }
     _dismissSupport() { haToolsPersistence.save("ha-frigate-privacy-support-dismissed", "1"); this._lastHtml = ""; this._updateUI(); }
@@ -2848,8 +2863,8 @@ const createPanelToolbar = () => {
       r.querySelectorAll('[data-quick-camera]').forEach(button=>button.addEventListener('click',()=>this._quickPause(button.dataset.quickCamera,Number(button.dataset.quickMinutes))));
       r.querySelectorAll('[data-household-pause]').forEach(button=>button.addEventListener('click',()=>this._householdPress('household_pause',[button.dataset.householdPause])));
       r.querySelectorAll('[data-household-resume]').forEach(button=>button.addEventListener('click',()=>this._householdPress('household_resume',[button.dataset.householdResume])));
-      r.querySelector('[data-household-pause-all]')?.addEventListener('click',()=>this._householdPress('household_pause',this._householdTargets('household_pause')));
-      r.querySelector('[data-household-resume-all]')?.addEventListener('click',()=>this._householdPress('household_resume',this._householdTargets('household_resume')));
+      r.querySelector('[data-household-pause-all]')?.addEventListener('click',()=>this._householdPress('household_pause',this._householdTargets('household_pause'),true));
+      r.querySelector('[data-household-resume-all]')?.addEventListener('click',()=>this._householdPress('household_resume',this._householdTargets('household_resume'),true));
       r.querySelectorAll('.household button').forEach(button=>button.addEventListener('keydown',event=>{if(event.repeat&&(event.key==='Enter'||event.key===' '))event.preventDefault();}));
       r.querySelector('[data-household-toggle]')?.addEventListener('change',event=>this._setHousehold(event.target.checked));
       r.querySelector('[data-literal-toggle]')?.addEventListener('change',event=>this._setLiteral(event.target.checked));

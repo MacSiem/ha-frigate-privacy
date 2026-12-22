@@ -72,6 +72,73 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
     try { assert.equal(all.r.querySelector('[data-household-pause-all]'), null); } finally { all.close(); }
   });
 
+  test(sourcePath + ': the card shows, counts and changes only the cameras chosen in its settings', async () => {
+    const f = await fixture({config:{cameras:['hall', 'camera.yard']}, reply:() => view([cam('hall', 'on'), cam('yard', 'off'), cam('secret', 'incomplete'), cam('attic', 'on')])});
+    try {
+      assert.equal(f.pill(), '1 of 2 private');
+      assert.deepEqual([...f.r.querySelectorAll('[data-household-camera]')].map(row => row.dataset.householdCamera), ['hall', 'yard']);
+      f.r.querySelector('[data-household-pause-all]').click(); await settle();
+      assert.deepEqual(plain(f.calls.at(-1).cameras), ['yard']);
+      f.card._householdSettled = 0;
+      f.r.querySelector('[data-household-resume-all]').click(); await settle();
+      assert.deepEqual(plain(f.calls.at(-1).cameras), ['hall']);
+    } finally { f.close(); }
+  });
+
+  test(sourcePath + ': more than 64 cameras go in groups and one failed group is not hidden', async () => {
+    const ids = Array.from({length:130}, (_, i) => 'c' + i);
+    for (const failing of [null, 'refused', 'incomplete']) {
+      const on = new Set();
+      const f = await fixture({reply:(action, message) => {
+        if (action === 'household_pause') {
+          if (failing && message.cameras.includes('c0')) {
+            if (failing === 'refused') return Promise.reject(Object.assign(new Error('x'), {code:'pause_failed'}));
+            return view(ids.map(id => cam(id, 'off')), {ok:false});
+          }
+          message.cameras.forEach(id => on.add(id));
+          return view(ids.map(id => cam(id, on.has(id) ? 'on' : 'off')), {ok:true});
+        }
+        return view(ids.map(id => cam(id, on.has(id) ? 'on' : 'off')));
+      }});
+      try {
+        f.r.querySelector('[data-household-pause-all]').click(); await settle(); await settle();
+        const sent = f.calls.filter(message => message.type.endsWith('household_pause')).map(message => plain(message.cameras));
+        assert.deepEqual(sent.map(list => list.length), [64, 64, 2]);
+        assert.deepEqual(sent.flat(), ids);
+        assert.equal(f.r.querySelector('.toast').textContent, failing ? 'Privacy is not complete. The camera may still record.' : 'Done');
+        assert.equal(f.pill(), failing ? '66 of 130 private' : 'Privacy on');
+      } finally { f.close(); }
+    }
+  });
+
+  test(sourcePath + ': a private camera whose live view may still work says so (PL, EN)', async () => {
+    for (const [language, text] of [['pl', 'Nie nagrywa, ale podgląd może nadal działać.'], ['en', 'Not recording, but the live view may still work.']]) {
+      const f = await show([cam('hall', 'on', {live_view_may_work:true}), cam('yard', 'on', {live_view_may_work:false}), cam('old', 'on'), cam('off', 'off')], {}, language);
+      try {
+        assert.equal(f.row('hall').querySelector('[data-household-live]').textContent, text);
+        assert.deepEqual(['yard', 'old', 'off'].map(id => f.row(id).querySelector('[data-household-live]')), [null, null, null]);
+        assert.match(f.r.querySelector('[data-household-controls] .helper').textContent, language === 'pl' ? /podgląd może nadal działać, karta mówi/ : /live view may still work, the card says so/);
+      } finally { f.close(); }
+    }
+  });
+
+  test(sourcePath + ': right after an action only its own cameras ignore a second tap', async () => {
+    const state = {hall:'off', yard:'off'};
+    const f = await fixture({reply:(action, message) => {
+      if (action === 'household_pause') message.cameras.forEach(id => { state[id] = 'on'; });
+      return view(Object.entries(state).map(([id, status]) => cam(id, status)), {ok:true});
+    }});
+    try {
+      const sent = () => f.calls.filter(m => /household_(pause|resume)$/.test(m.type)).map(m => [m.type.split('_').at(-1), ...m.cameras].join(' '));
+      f.r.querySelector('[data-household-pause="hall"]').click(); await settle();
+      f.r.querySelector('[data-household-resume="hall"]').click(); await settle();
+      f.r.querySelector('[data-household-pause-all]').click(); await settle();
+      assert.deepEqual(sent(), ['pause hall']);
+      f.r.querySelector('[data-household-pause="yard"]').click(); await settle();
+      assert.deepEqual(sent(), ['pause hall', 'pause yard']);
+    } finally { f.close(); }
+  });
+
   test(sourcePath + ': while Frigate is stopped or state is being read nothing is claimed or offered', async () => {
     for (const [extra, label, text] of [[{frigate_stopped:true}, 'Not available now', /Frigate is stopped/], [{recovery_ready:false}, 'Checking cameras', /Checking the cameras/]]) {
       const f = await show([cam('hall', 'on')], extra);

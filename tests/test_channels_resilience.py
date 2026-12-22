@@ -619,3 +619,41 @@ def test_unknown_channel_keeps_enforced_off_and_status_reports_override():
     assert front["enforced"] is False
     assert after["cameras"]["front"]["state"] == "overridden"
     assert after["cameras"]["front"]["enforced"] is False
+
+
+def test_a_channel_that_went_off_late_returns_after_a_manual_override():
+    async def scenario():
+        hass, storage, broker, bridge = _setup()
+        await bridge.async_ensure(PREFIX)
+        broker.ignore_set.add(f"{PREFIX}/front/birdseye")
+        paused = await control.async_pause_camera(hass, storage, "front")
+        broker.ignore_set.clear()
+        broker.emit(f"{PREFIX}/front/birdseye/state", "OFF")  # Frigate obeys late
+        results = await control.async_restore_after_override(
+            hass, storage, "front", keep_on=["switch.front_detect"], keep_channels=[])
+        return paused, results, broker.retained.get(f"{PREFIX}/front/birdseye/state")
+
+    timeout, channels.READBACK_TIMEOUT = channels.READBACK_TIMEOUT, 0.05
+    try:
+        paused, results, value = asyncio.run(scenario())
+    finally:
+        channels.READBACK_TIMEOUT = timeout
+    assert paused["phase"] == "partial" and paused["channel_outcomes"]["birdseye"] == "readback_failed"
+    assert results["channel:birdseye"] == "restored" and value == "ON"
+
+
+def test_a_channel_off_before_the_pause_and_turned_on_during_it_stays_off_at_the_end():
+    async def scenario():
+        hass, storage, broker, bridge = _setup()
+        await bridge.async_ensure(PREFIX)
+        broker.emit(f"{PREFIX}/front/birdseye/state", "OFF")
+        await control.async_pause_camera(hass, storage, "front")
+        broker.emit(f"{PREFIX}/front/birdseye/state", "ON")
+        hass.states.values["switch.front_recordings"].state = "on"
+        await control.async_pause_camera(hass, storage, "front", complete=True)
+        during = broker.retained.get(f"{PREFIX}/front/birdseye/state")
+        await control.async_resume_camera(hass, storage, "front")
+        return during, broker.retained.get(f"{PREFIX}/front/birdseye/state")
+
+    during, after = asyncio.run(scenario())
+    assert (during, after) == ("OFF", "OFF")

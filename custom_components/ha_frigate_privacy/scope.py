@@ -8,7 +8,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from .const import CUSTOM_SCOPE, FEATURES
+from .const import CUSTOM_SCOPE, FEATURE_SCOPES, FEATURES
+
+# The pause tried to turn the target off, or was about to, and never saw it off.
+UNFINISHED = frozenset({"pending", "readback_failed", "service_failed"})
+CONFIRMED_OFF = frozenset({"paused", "preexisting_off"})
+_SEEN = {"reapplied": "paused", "verified": "preexisting_off"}
+
 
 def enforced_targets(record: dict[str, Any]) -> tuple[list[str], str | None]:
     """Every target a pause owns: the switches it turned off, those already off
@@ -26,12 +32,106 @@ def enforced_targets(record: dict[str, Any]) -> tuple[list[str], str | None]:
     return switches, camera
 
 
+def take_over_known_on(record: dict[str, Any]) -> dict[str, Any]:
+    """Record updates for targets that were on when the pause tried to turn them off.
+
+    The one rule for "was it on before": only a target that is on is ever
+    planned, so a planned or failed target was on. It is turned on again when
+    the pause ends, no matter when it went off or who finished the job. What
+    the record already knows (off before the pause, or unknown since the
+    migration of an older record) stays, also when someone turned the target
+    on during the pause and it had to be turned off again.
+    """
+    outcomes = record.get("target_outcomes") or {}
+    known = {*(record.get("preexisting_off") or []), *(record.get("unknown_prepause") or [])}
+    switches = list(record.get("switches") or [])
+    tried = [
+        *(record.get("planned_switches") or []),
+        *(record.get("extension_base_switches") or []),
+        *(record.get("extension_planned_switches") or []),
+        *(record.get("failed") or []),
+        *(entity_id for entity_id, outcome in outcomes.items() if outcome in UNFINISHED),
+    ]
+    updates: dict[str, Any] = {}
+    owned = list(dict.fromkeys([*switches, *(
+        entity_id for entity_id in tried if entity_id.startswith("switch.") and entity_id not in known
+    )]))
+    if owned != switches:
+        updates["switches"] = owned
+    camera = record.get("camera_entity_id")
+    if (
+        camera
+        and not (record.get("camera_toggled") or record.get("camera_preexisting_off")
+                 or record.get("camera_unknown_prepause"))
+        and (record.get("camera_planned") or record.get("camera_failed") or camera in tried)
+    ):
+        updates["camera_toggled"] = True
+    return updates
+
+
+def after_reapply(record: dict[str, Any], outcomes: dict[str, str]) -> dict[str, Any]:
+    """Record updates once a re-apply has read the targets back (``outcomes``)."""
+    updates = take_over_known_on(record)
+    updates.update(adopt_unknown_targets({**record, **updates}, outcomes))
+    current = {**record, **updates}
+    done = {target for target, outcome in outcomes.items() if outcome in {"verified", "reapplied"}}
+    stored = current.get("target_outcomes") or {}
+    camera = current.get("camera_entity_id")
+    off_before = {*(current.get("preexisting_off") or []), *([camera] if current.get("camera_preexisting_off") else [])}
+    seen = {}
+    for target, outcome in stored.items():
+        if target in done and outcome not in CONFIRMED_OFF:
+            seen[target] = "preexisting_off" if target in off_before else "paused"
+        elif outcomes.get(target) in UNFINISHED:
+            seen[target] = outcomes[target]  # it was off, but it is on now and does not obey
+    if seen:
+        updates["target_outcomes"] = {**stored, **seen}
+    for field in ("failed", "unavailable"):
+        values = list(current.get(field) or [])
+        if any(target in done for target in values):
+            updates[field] = [target for target in values if target not in done]
+    if camera in done and current.get("camera_failed"):
+        updates["camera_failed"] = False
+    return updates
+
+
+def never_off(record: dict[str, Any]) -> set[str]:
+    """Targets this pause has not seen off yet (a channel as ``channel:<name>``).
+
+    Finding one of them on proves nothing: it may never have gone off.
+    """
+    outcomes = {
+        **(record.get("target_outcomes") or {}),
+        **{f"channel:{name}": outcome for name, outcome in (record.get("channel_outcomes") or {}).items()},
+    }
+    return {
+        *(record.get("failed") or []), *(record.get("unavailable") or []),
+        *(target for target, outcome in outcomes.items() if outcome in {*UNFINISHED, "unavailable"}),
+    }
+
+
+def incomplete(record: dict[str, Any]) -> bool:
+    """Whether the stored evidence still names something the pause has not stopped."""
+    explicit = not record.get("extension") and bool(
+        record.get("features") or record.get("stream_type") in FEATURE_SCOPES)
+    channels = set((record.get("channel_outcomes") or {}).values())
+    cut = (record.get("restream") or {}).get("status")
+    wants_cut = full_scope(record) or record.get("stream_type") == "camera" or "camera" in (record.get("features") or ())
+    return bool(
+        record.get("failed") or record.get("unavailable") or record.get("camera_failed")
+        or set((record.get("target_outcomes") or {}).values()) - {*CONFIRMED_OFF, "missing"}
+        or channels & {*UNFINISHED, "unavailable"}
+        or (explicit and (record.get("skipped") or channels & {"unsupported", "unknown"}))
+        or (wants_cut and cut in {None, "pending", "failed", "unavailable"})
+    )
+
+
 def adopt_unknown_targets(record: dict[str, Any], outcomes: dict[str, str]) -> dict[str, Any]:
     """Record updates for targets whose state before the pause was unknown.
 
-    Seen on and turned off by a re-apply, such a target is turned on again when
-    the pause ends (like the switches the pause turned off); seen off it stays
-    off (like a target that was already off).
+    Seen on by a re-apply, such a target is turned on again when the pause ends
+    (like the switches the pause turned off), also when it did not obey at
+    once; seen off it stays off (like a target that was already off).
     """
     updates: dict[str, Any] = {}
     # Targets added by the migration of an older record: seen on after a
@@ -44,7 +144,7 @@ def adopt_unknown_targets(record: dict[str, Any], outcomes: dict[str, str]) -> d
     left = []
     for entity_id in unknown:
         outcome = outcomes.get(entity_id)
-        if outcome == "reapplied":
+        if outcome == "reapplied" or outcome in UNFINISHED:
             switches.append(entity_id)
         elif outcome == "verified":
             preexisting.append(entity_id)
@@ -57,13 +157,13 @@ def adopt_unknown_targets(record: dict[str, Any], outcomes: dict[str, str]) -> d
                        unknown_prepause=[*left, *(e for e in record.get("unknown_prepause") or [] if e in migrated)])
         for entity_id in unknown:
             if entity_id not in left:
-                target_outcomes[entity_id] = "paused" if outcomes.get(entity_id) == "reapplied" else "preexisting_off"
+                target_outcomes[entity_id] = _SEEN.get(outcomes[entity_id], outcomes[entity_id])
     camera = record.get("camera_entity_id")
     if record.get("camera_unknown_prepause") and camera and not record.get("camera_migrated_unknown"):
         outcome = outcomes.get(camera)
-        if outcome == "reapplied":
+        if outcome == "reapplied" or outcome in UNFINISHED:
             updates.update(camera_toggled=True, camera_unknown_prepause=False)
-            target_outcomes[camera] = "paused"
+            target_outcomes[camera] = _SEEN.get(outcome, outcome)
         elif outcome == "verified":
             updates.update(camera_preexisting_off=True, camera_unknown_prepause=False)
             target_outcomes[camera] = "preexisting_off"

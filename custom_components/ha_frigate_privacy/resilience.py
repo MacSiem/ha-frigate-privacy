@@ -29,7 +29,7 @@ from .control import (
     _transition,
     frigate_instance,
 )
-from .scope import adopt_unknown_targets, enforced_targets
+from .scope import after_reapply, enforced_targets, incomplete
 from .status import fire_public_event
 
 _LOGGER = logging.getLogger(__name__)
@@ -143,7 +143,7 @@ class FrigateRestartGuard:
     ) -> dict[str, str]:
         """Re-apply and read back every target of active pauses on this instance."""
         phases: dict[str, str] = {}
-        incomplete = False
+        unfinished = False
         for camera_id in await self._records(prefix):
             async with _camera_lock(self.storage, camera_id):
                 record = await self.storage.async_get_paused(camera_id)
@@ -152,23 +152,25 @@ class FrigateRestartGuard:
                 if only_interrupted and not (record.get("interruption") or record.get("interrupted_from")):
                     continue
                 outcomes, channel_outcomes, ok = await self._reapply_record(record, prefix)
-                incomplete = incomplete or not ok
+                unfinished = unfinished or not ok
                 prior = record.get("interrupted_from") or record.get("phase") or "paused"
                 kept = record.get("reason_before_interruption") if record.get("interrupted_from") else record.get("reason")
+                updates = await self._settled(camera_id, record, outcomes, channel_outcomes)
+                if ok and not incomplete({**record, **updates}):
+                    prior = "paused"  # what was missing before is off now as well
                 phase = "paused" if ok and prior == "paused" else "partial"
                 now = datetime.now(timezone.utc).isoformat()
                 # A failed re-apply keeps the pre-interruption facts so a later
                 # complete readback can return the pause to its earlier phase.
                 updated = await _transition(
                     self.storage, camera_id, phase,
-                    **adopt_unknown_targets(record, outcomes),
+                    **updates,
                     reason=None if phase == "paused" else (kept or "pause_incomplete") if ok else reason,
                     interruption=None,
                     interrupted_from=None if ok else prior,
                     reason_before_interruption=None if ok else kept,
                     last_interruption={"reason": reason, "at": now, "confirmed": ok},
                     reapply_outcomes=outcomes,
-                    channel_outcomes={**(record.get("channel_outcomes") or {}), **channel_outcomes},
                     last_verified_state=phase,
                     observed_at=now, updated_at=now,
                 )
@@ -177,7 +179,7 @@ class FrigateRestartGuard:
                               updated or record, phase=phase,
                               reason=None if phase == "paused" else reason)
             phases[camera_id] = phase
-        if incomplete:
+        if unfinished:
             self._schedule_retry(prefix, reason, attempt)
         else:
             self._cancel_retry(prefix)
@@ -219,27 +221,32 @@ class FrigateRestartGuard:
                 # Not proof of anything yet: keep the pause exactly as stored.
                 return "pending"
             reapplied = any(value == "reapplied" for value in outcomes.values())
-            if ok and not reapplied and not interrupted:
-                if adopted := adopt_unknown_targets(record, outcomes):
-                    await self.storage.async_update_record(camera_id, **adopted)
+            settled = await self._settled(camera_id, record, outcomes, channel_outcomes)
+            finished = ok and not incomplete({**record, **settled})
+            if ok and not reapplied and not interrupted and not (finished and phase_before != "paused"):
+                if settled := {key: value for key, value in settled.items() if record.get(key) != value}:
+                    await self.storage.async_update_record(camera_id, **settled)
                 return phase_before
             prior = record.get("interrupted_from") or phase_before
             kept = record.get("reason_before_interruption") if record.get("interrupted_from") else record.get("reason")
+            if finished:
+                prior, kept = "paused", None  # what was missing before is off now as well
             phase = prior if ok else "partial"
+            # A pause that was incomplete all along was not interrupted.
+            cut_short = not ok and (interrupted or reason != "pause_incomplete")
             now = datetime.now(timezone.utc).isoformat()
             updates: dict[str, Any] = {
+                **settled,
                 "reason": kept if ok else reason,
-                "interrupted_from": None if ok else prior,
-                "reason_before_interruption": None if ok else kept,
+                "interrupted_from": prior if cut_short else None,
+                "reason_before_interruption": kept if cut_short else None,
                 "last_interruption": {"reason": reason, "at": now, "confirmed": ok},
                 "reapply_outcomes": outcomes,
-                "channel_outcomes": {**(record.get("channel_outcomes") or {}), **channel_outcomes},
                 "last_verified_state": phase,
                 "observed_at": now, "updated_at": now,
             }
             if ok:
                 updates["interruption"] = None
-            updates.update(adopt_unknown_targets(record, outcomes))
             updated = await _transition(self.storage, camera_id, phase, **updates)
         self.hass.bus.async_fire(EVENT_STATE_CHANGED, {"camera_id": camera_id})
         if phase != phase_before:
@@ -249,6 +256,22 @@ class FrigateRestartGuard:
             if prefix and not ok and not allow_interrupted:
                 self._schedule_retry(prefix, reason, 0)
         return phase
+
+    async def _settled(
+        self, camera_id: str, record: dict[str, Any], outcomes: dict[str, str], channel_outcomes: dict[str, str]
+    ) -> dict[str, Any]:
+        """What the readback of a re-apply says about the stored targets, channels and restream."""
+        current = await self.storage.async_get_paused(camera_id) or record  # the restream part was saved meanwhile
+        channel_set = {
+            name: {**item, "confirmed": True} if channel_outcomes.get(name) == "paused" and isinstance(item, dict) else item
+            for name, item in (record.get("channel_set") or {}).items()
+        }
+        return {
+            **after_reapply(record, outcomes),
+            "channel_outcomes": {**(record.get("channel_outcomes") or {}), **channel_outcomes},
+            **({"channel_set": channel_set} if channel_set else {}),
+            **({"restream": current["restream"]} if current.get("restream") is not None else {}),
+        }
 
     async def _reapply_record(
         self, record: dict[str, Any], prefix: str | None = None

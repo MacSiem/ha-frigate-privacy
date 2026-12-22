@@ -122,7 +122,9 @@ def test_older_records_are_completed_without_turning_anything_on_and_unknown_tar
         # A record written before 6.11.0 D7: only detect, no camera fields.
         for key in ("unknown_prepause", "camera_preexisting_off", "camera_unknown_prepause"):
             storage.paused["front"].pop(key, None)
-        storage.paused["front"].update(switches=["switch.front_detect"], preexisting_off=[], camera_toggled=False)
+        storage.paused["front"].update(
+            switches=["switch.front_detect"], planned_switches=["switch.front_detect"], preexisting_off=[],
+            camera_toggled=False, camera_planned=False, target_outcomes={"switch.front_detect": "paused"})
         hass.services.calls.clear()
         updates = control.complete_scope(hass, "front", storage.paused["front"])
         calls_during_migration = list(hass.services.calls)

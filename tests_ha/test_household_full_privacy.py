@@ -13,6 +13,7 @@ from custom_components.ha_frigate_privacy.const import (
 from custom_components.ha_frigate_privacy.control import (
     async_pause_cameras, async_recover_transitions, async_resume_cameras,
 )
+from custom_components.ha_frigate_privacy.household import household_camera
 from tests_ha.test_frontend import _setup
 
 SWITCHES = ("detect", "recordings", "snapshots", "motion", "audio_detection", "review_alerts", "review_detections")
@@ -416,3 +417,15 @@ def test_logbook_never_calls_a_partial_pause_confirmed_privacy():
     partial = describe_event(EVENT_PAUSED, {"camera_id": "garden", "scope": "detect"})["message"]
     assert "only part" in partial and "may still record" in partial and "confirmed" not in partial
     assert describe_event(EVENT_PAUSED, {"camera_id": "garden", "scope": "all"})["message"] == "privacy pause confirmed (scope: all)"
+
+
+@pytest.mark.parametrize(("cut", "may_work"), [
+    ({"status": "detached"}, False), ({"status": "not_applicable"}, False), ({"status": "partial"}, True),
+    ({"status": "unsupported", "reason": "literal_credentials"}, True), ({"status": "unknown"}, True), (None, True)])
+async def test_a_member_learns_only_whether_the_live_view_may_still_work(home, cut, may_work):
+    await home.action("pause_camera", home.member, camera="garden")
+    record = {**await home.storage.async_get_paused("garden"), "restream": cut}
+    shown = household_camera(home.hass, {"camera_id": "garden", "name": "Garden"}, record)
+    assert (shown["status"], shown["live_view_may_work"]) == ("on", may_work)
+    assert "restream" not in shown and "literal" not in str(shown)
+    assert household_camera(home.hass, {"camera_id": "garden"}, None)["live_view_may_work"] is False

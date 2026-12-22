@@ -49,6 +49,11 @@ def household_status(hass: Any, camera_id: str, record: dict[str, Any] | None) -
     return "on"
 
 
+def _live_view_may_work(record: dict[str, Any]) -> bool:
+    """The camera is private, but its stream was not proven cut (only yes or no for the household)."""
+    return (record.get("restream") or {}).get("status") not in {"detached", "not_applicable"}
+
+
 def household_camera(hass: Any, camera: dict[str, Any], record: dict[str, Any] | None) -> dict[str, Any]:
     """Only what a household member needs: no topology, targets or history."""
     record = record or {}
@@ -63,6 +68,7 @@ def household_camera(hass: Any, camera: dict[str, Any], record: dict[str, Any] |
         "partial_scope": bool(record) and status != "off" and not full_scope(record),
         "status": status,
         "can_turn_on": status == "off" or (status in {"limited", "incomplete"} and can_complete(record)),
+        "live_view_may_work": status == "on" and _live_view_may_work(record),
         "phase": phase,
         "ends_at": record.get("ends_at") if record else None,
         "schedule": bool(record) and (record.get("source") == "schedule" or bool(record.get("active_schedule_ids"))),

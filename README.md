@@ -337,14 +337,20 @@ it off takes the controls away.
   administrator selected. This also applies to the `pause_camera` action, the privacy
   switches and the timer buttons. A request for only some functions (`stream_type`
   other than `all`, or `features`) is refused.
+- **When the live view may still work**, the card says so next to that camera: it does
+  not record, but its stream could not be cut (for example on Frigate older than 0.17,
+  or when the camera password is written in the Frigate configuration).
 - **When an administrator paused only some functions**, the card says that the camera
   may still record. One press on **Turn full privacy on** pauses the rest; what is
   already paused stays paused meanwhile. If both have an end time, the later one
   counts; otherwise there is none. Turning privacy off then ends the
   administrator's pause as well.
+- **Trying again never moves the end.** Once full privacy was requested, a repeated
+  request, also from a trusted automation that runs regularly, only finishes what is
+  missing. To make it longer, an administrator can use `extend_privacy`.
 - **"Privacy on" means confirmed.** The card says it only when everything was
   confirmed as stopped. Otherwise it says that privacy is not complete and offers
-  another try. The action, the switches and the buttons show an error then.
+  another try; Frigate Privacy also keeps trying by itself. The action, the switches and the buttons show an error then.
 - **Not allowed:** ending privacy that a schedule holds, and changing schedules,
   scopes or any other setting.
 
@@ -405,11 +411,16 @@ Without the option, direct calls by a household member remain denied.
 **Dla domowników:** administrator może w zakładce **Akcje** włączyć opcję
 „Domownik może włączać i wyłączać prywatność kamer”. Domownik widzi wtedy listę kamer
 z przyciskami prywatności. Zawsze włącza pełną prywatność: kamera przestaje nagrywać
-i wykrywać ruch, a jej podgląd się wyłącza. Jeśli administrator wstrzymał tylko część
+i wykrywać ruch, a jej podgląd się wyłącza. Jeśli podgląd może nadal działać (np. Frigate
+starszy niż 0.17 albo hasło kamery wpisane w konfiguracji Frigate), karta mówi o tym przy
+tej kamerze. Jeśli administrator wstrzymał tylko część
 funkcji, karta mówi, że kamera może nadal nagrywać, a jedno naciśnięcie „Włącz pełną
 prywatność” wstrzymuje resztę; to, co już wstrzymane, takie zostaje. Gdy obie pauzy
 mają termin, liczy się późniejszy, a w innym razie terminu nie ma. „Prywatność
-włączona” pojawia się dopiero po potwierdzeniu wszystkiego.
+włączona” pojawia się dopiero po potwierdzeniu wszystkiego. Gdy czegoś brakuje, Frigate
+Privacy samo próbuje dalej, a domownik może nacisnąć „Spróbuj ponownie”. Ponowna próba,
+także z automatyzacji uruchamianej regularnie, nie przesuwa końca prywatności;
+do przedłużenia administrator ma akcję `extend_privacy`.
 Domownik nie może zakończyć prywatności z harmonogramu ani zmienić ustawień,
 a dziennik pokazuje, kto włączył prywatność. Gdy opcja jest włączona, przełączniki
 prywatności pokazują „włączone” tylko przy pełnej, potwierdzonej prywatności;
