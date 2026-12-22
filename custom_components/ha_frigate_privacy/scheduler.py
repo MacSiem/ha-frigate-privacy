@@ -874,6 +874,13 @@ class FrigatePrivacyScheduler:
         if self._unsub_states:
             self._unsub_states()
             self._unsub_states = None
+        # What is remembered about a target belongs to one watch: a user's
+        # resume must not count as a user action during the next pause, whose
+        # own "off" may land before the target is watched again.
+        for target in self._watched_targets ^ wanted_frozen:
+            self._user_on.discard(target)
+            self._on_since.pop(target, None)
+            self._from_unavailable.discard(target)
         self._watched_targets = wanted_frozen
         if not wanted_frozen:
             return

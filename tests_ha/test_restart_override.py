@@ -489,6 +489,56 @@ async def test_a_delayed_mqtt_echo_after_the_pause_never_ends_it(
     assert errors == [], [r.getMessage() for r in errors]
 
 
+async def test_a_users_resume_does_not_make_an_echo_in_the_next_pause_an_override(
+    hass: HomeAssistant, freezer, caplog, monkeypatch, hass_admin_user
+):
+    """QA round 7 (e425d93): a user resumed and paused again; the "on" of that
+    resume was still remembered as a user action, so the first delayed echo of
+    the new pause ended it at once and turned the camera on."""
+    from homeassistant.core import Context
+    from custom_components.ha_frigate_privacy import control, resilience
+
+    caplog.set_level(logging.INFO)
+    _frigate_garden(hass)
+    _defaults_after_start(hass)
+    calls = _garden_services(hass, monkeypatch, echo="loop")
+    storage = FrigatePrivacyStorage(hass)
+    guard = resilience.FrigateRestartGuard(hass, storage, _NoMqtt())
+    hass.data.setdefault(DOMAIN, {})["restart_guard"] = guard
+    scheduler = FrigatePrivacyScheduler(hass, storage)
+
+    def user():
+        return Context(user_id=hass_admin_user.id)
+
+    try:
+        await control.async_pause_camera(hass, storage, "garden", duration_minutes=45, context=user())
+        await scheduler.async_tick()
+        await _settle(hass, freezer, 5)
+        await control.async_resume_camera(hass, storage, "garden", context=user())
+        await scheduler.async_tick()
+        await _settle(hass, freezer, 5)
+        assert hass.states.get("switch.garden_detect").state == "on"
+        calls.clear()
+        result = await control.async_pause_camera(hass, storage, "garden", duration_minutes=45, context=user())
+        assert result["phase"] == "paused", result
+        await scheduler.async_tick()
+        for _step in range(30):
+            await _settle(hass, freezer, 1)
+            record = await storage.async_get_record("garden")
+            assert record["active"] is True and not record.get("overridden"), record.get("reason")
+        assert [c for c in calls if c[0] == "turn_on"] == []
+        assert _all_off(hass)
+        # A real user action during this pause still ends it at once.
+        hass.states.async_set("switch.garden_detect", "on", context=user())
+        await _settle(hass, freezer, 5)
+        assert (await storage.async_get_record("garden")).get("overridden") is True
+    finally:
+        await scheduler.async_stop()
+        await guard.async_stop()
+    errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert errors == [], [r.getMessage() for r in errors]
+
+
 @pytest.mark.parametrize("echo", ["once", "loop"])
 async def test_a_delayed_mqtt_echo_after_the_reapply_on_restart_never_ends_the_pause(
     hass: HomeAssistant, freezer, caplog, monkeypatch, echo
