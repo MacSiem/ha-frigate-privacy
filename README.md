@@ -333,7 +333,9 @@ processing and the restream cut), without a deadline. A household member cannot 
 a schedule window, change schedules, scopes or any setting, or call other actions.
 The logbook and the card show who turned privacy on. The option is off by default;
 turning it off removes the controls at once. The `pause_camera` and `resume_camera`
-actions accept a household member under the same rule.
+actions accept a household member under the same rule: a narrower `stream_type` or
+`features` is refused, and the camera privacy switches and timer buttons use the full
+scope for them whatever default scope is selected.
 
 **Helper path.** Without the option, the card, the camera privacy switches and the
 timer buttons are administrator-only.

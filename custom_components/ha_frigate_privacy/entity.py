@@ -151,6 +151,12 @@ class FrigatePrivacyEntity(Entity):
             self.async_schedule_update_ha_state(True)
 
     async def _call(self, service, **data):
+        if 'stream_type' in data:
+            # The default scope is an administrator's choice for their own use;
+            # a household member always gets the full scope.
+            from . import async_household_user  # noqa: PLC0415
+            if await async_household_user(self.hass, getattr(self._context, 'user_id', None)):
+                data.pop('stream_type')
         await self.hass.services.async_call(
             DOMAIN, service, {'camera': self._camera_id, **data},
             blocking=True, context=self._context,

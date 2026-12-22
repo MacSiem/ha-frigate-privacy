@@ -390,14 +390,16 @@ async def async_require_privacy_actor(hass: HomeAssistant, call: ServiceCall) ->
     """Admin/trusted action, or a household member for pause and resume only.
 
     Returns ``admin``, ``automation`` or ``household``. A household member
-    cannot use the advanced ``features`` combination; everything else that
-    is not pause or resume stays admin-only.
+    always gets the full scope: a narrower ``stream_type`` or a ``features``
+    combination is refused. Everything else that is not pause or resume stays
+    admin-only.
     """
     try:
         await _async_require_admin(hass, call)
     except Unauthorized:
         user = await async_household_user(hass, getattr(call.context, "user_id", None))
-        if user is None or call.data.get("features"):
+        partial = call.data.get("features") or call.data.get("stream_type") not in {None, "all"}
+        if user is None or partial:
             raise
         return "household"
     return "admin" if getattr(call.context, "user_id", None) else "automation"
