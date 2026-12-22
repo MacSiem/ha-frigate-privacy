@@ -118,8 +118,13 @@ def channel_capability(
     if bridge is None or not (bridge.available() or known):
         return {**result, "status": "unsupported", "reason": "mqtt_unavailable"}
     camera_config = instance.get("camera_config")
-    if not instance.get("prefix") or not instance.get("camera") or camera_config is None:
+    if instance.get("config") is None:
         return {**result, "status": "unknown", "reason": "frigate_config_unavailable"}
+    # Loaded, but it says nothing about this: looking again would not help.
+    if not instance.get("camera") or camera_config is None:
+        return {**result, "status": "unknown", "reason": "camera_not_in_config"}
+    if not instance.get("prefix"):
+        return {**result, "status": "unknown", "reason": "mqtt_prefix_unknown"}
     path, minimum = CHANNEL_CONFIG[channel]
     version = instance.get("version")
     if version is not None and tuple(version[:2]) < minimum:

@@ -4,7 +4,7 @@
  "fixture": "privacy-safe-generic-home",
  "source": {
   "path": "ha-frigate-privacy.js",
-  "sha256": "543adfb93db8ed71b1d560d692da319da095f5c4e4ad92eff2f41244a6a6bd1c"
+  "sha256": "6e296ce6e01ea2e64af71c1b7d2fbeb84bb3499a1bc428103013daccb4d06225"
  },
  "harness": {
   "path": "docs/screenshots/_harness.html",
@@ -101,7 +101,7 @@
    "language": "en",
    "height": 336,
    "width": 390,
-   "sha256": "bd6683051644adfacb532021dc8a21fa80acdc28d417470ba8e01a0a7c867e07"
+   "sha256": "1a3326500b7f43fd8e74b3677662dcffc947682786c1f667723576db19202d60"
   },
   {
    "path": "docs/screenshots/card-sizes-light-1280.jpg",
@@ -109,7 +109,7 @@
    "language": "en",
    "height": 368,
    "width": 1280,
-   "sha256": "2d3413c564509484c73198373428d105208d13edf8c8db573cbdce3598dbd648"
+   "sha256": "897537347879f891470867e544cf0010ac27277e039bf439e3e4a95f0997f7ea"
   }
  ],
  "privacy": {
@@ -124,7 +124,7 @@
   "review": "Both card-size frames were recaptured on 22.12 from the candidate card source and the unchanged harness, after the button on a phone got at most two actions and a state line without a cut end time. The other change of the card, which buttons wait while a camera is being changed, is visible in no published scene. Earlier, both frames were recaptured after button and tile names got up to two lines, the state texts became shorter and the tile's action label became short on narrow cards. Earlier, seven images whose view changed were recaptured on 22.12 from the candidate card source and the unchanged harness, same scenes, file names and parameters as before (1280 or 390 px wide, full page): the two camera views, the two phone views, the stream coverage frame and the two hard stop frames. The change is the space between Enable privacy and Resume. The 'How does it work?' help is collapsed. Synthetic stream_coverage count values 1 and 3 in the stream coverage frame as before. Each recaptured image was inspected after capture. Generic Front Door/Garden only, no camera imagery or household data.",
   "captured_source": {
    "path": "ha-frigate-privacy.js",
-   "sha256": "543adfb93db8ed71b1d560d692da319da095f5c4e4ad92eff2f41244a6a6bd1c"
+   "sha256": "6e296ce6e01ea2e64af71c1b7d2fbeb84bb3499a1bc428103013daccb4d06225"
   },
   "captured_harness": {
    "path": "docs/screenshots/_harness.html",

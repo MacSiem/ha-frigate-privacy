@@ -49,11 +49,11 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
     }
   });
 
-  test(sourcePath + ': incomplete privacy offers another try; a change in progress offers nothing', async () => {
+  test(sourcePath + ': incomplete privacy offers another try; while privacy ends it can be turned on again', async () => {
     const f = await show([cam('a', 'incomplete'), cam('b', 'incomplete', {can_turn_on:false}), cam('c', 'starting'), cam('d', 'ending'), cam('e', 'incomplete', {schedule:true})]);
     try {
       assert.match(f.row('a').textContent, /may still record/);
-      assert.deepEqual(['a', 'b', 'c', 'd', 'e'].map(f.buttons), [['Try again', 'Turn privacy off'], ['Turn privacy off'], [], [], ['Try again']]);
+      assert.deepEqual(['a', 'b', 'c', 'd', 'e'].map(f.buttons), [['Try again', 'Turn privacy off'], ['Turn privacy off'], [], ['Turn privacy on'], ['Try again']]);
       assert.match(f.row('c').textContent, /Turning privacy on…/);
       assert.match(f.row('d').textContent, /Turning privacy off…/);
     } finally { f.close(); }

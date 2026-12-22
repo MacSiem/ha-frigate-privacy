@@ -500,6 +500,9 @@ class FrigatePrivacyStorage:
             if not paused:
                 return None
             paused["resume_blocked"] = True
+            # Since 6.11.0 a camera is looked after also when its end failed. An
+            # ``error`` without this is from an earlier version, which left it alone.
+            paused["kept_private"] = bool(paused.get("kept_private") or paused.get("phase") != "error")
             paused["resume_blocked_reason"] = reason
             paused["resume_failed"] = list(failed)
             paused["resume_unavailable"] = list(unavailable)

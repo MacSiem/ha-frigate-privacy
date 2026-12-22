@@ -66,6 +66,11 @@ def _load_scheduler():
 
     control.async_supervise_again = supervise_again
 
+    async def report_stopped_end(*_args):
+        return None
+
+    control.async_report_stopped_end = report_stopped_end
+
     async def nothing(*_args):
         return "none"
 

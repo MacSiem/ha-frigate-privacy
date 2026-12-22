@@ -36,6 +36,19 @@ def enforced_targets(record: dict[str, Any]) -> tuple[list[str], str | None]:
     return switches, camera
 
 
+def _parts(record: dict[str, Any]) -> set[str]:
+    parts = set(record.get("features") or ()) or {
+        "main": {"recordings", "snapshots"}, "sub": {"detect", "motion", "audio_detection"},
+    }.get(str(record.get("stream_type")), {str(record.get("stream_type"))})
+    return parts | ({"live_view"} if "camera" in parts else set())
+
+
+def covers(stream_type: str, features: list[str] | None, record: dict[str, Any]) -> bool:
+    """Whether a request for this scope asks for at least as much privacy as ``record`` has."""
+    asked = {"stream_type": stream_type, "features": features}
+    return full_scope(asked) or not full_scope(record) and _parts(asked) >= _parts(record)
+
+
 def take_over_known_on(record: dict[str, Any]) -> dict[str, Any]:
     """Record updates for targets that were on when the pause tried to turn them off.
 

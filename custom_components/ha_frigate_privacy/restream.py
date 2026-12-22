@@ -191,8 +191,10 @@ def plan(instance: Mapping[str, Any] | None) -> dict[str, Any]:
     camera = instance.get("camera")
     version = instance.get("version")
     base = {"entry_id": instance.get("entry_id"), "camera": camera, "roots": [], "covered": 0, "uncovered": 0}
-    if not isinstance(config, Mapping) or not isinstance(camera, str) or not instance.get("entry_id"):
+    if not isinstance(config, Mapping) or not instance.get("entry_id"):
         return {**base, "status": "unknown", "reason": "frigate_config_unavailable"}
+    if not isinstance(camera, str):
+        return {**base, "status": "unknown", "reason": "camera_not_in_config"}
     if version is not None and tuple(version[:2]) < MIN_FRIGATE:
         return {**base, "status": "unsupported", "reason": "frigate_version"}
     owned = owned_aliases(config, camera)

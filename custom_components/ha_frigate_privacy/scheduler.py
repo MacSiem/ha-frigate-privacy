@@ -27,6 +27,7 @@ from .control import (
     async_pause_cameras,
     async_finish_without_config,
     async_recover_transitions,
+    async_report_stopped_end,
     async_restore_after_override,
     async_note_user_off,
     async_supervise_again,
@@ -36,7 +37,9 @@ from .control import (
     seen_off,
 )
 from .failsafe import decide_manual_override
-from .scope import asked_at, can_finish, config_missing, cut_untried, enforced_targets, never_off, returning_targets
+from .scope import (
+    asked_at, can_finish, config_missing, cut_untried, enforced_targets, full_scope, never_off, returning_targets,
+)
 from .status import fire_public_event, notify_record_changed
 from .storage import FrigatePrivacyStorage
 
@@ -57,7 +60,7 @@ REAPPLY_RETRY_FIRST = timedelta(seconds=15)
 REAPPLY_RETRY_MAX = timedelta(minutes=5)
 _UNAVAILABLE_STATES = {"unavailable", "unknown"}
 # Any other request that changes a pause changes at least one of these.
-_VERIFY_KEYS = ("phase", "generation", "started_at", "updated_at", "verifying_targets")
+_VERIFY_KEYS = ("phase", "generation", "started_at", "asked_at", "updated_at", "verifying_targets")
 
 
 class FrigatePrivacyScheduler:
@@ -474,8 +477,10 @@ class FrigatePrivacyScheduler:
                 self._start_end(camera_id, authority=ResumeAuthority.SCHEDULE, reason="schedule_window_ended")
             elif state.get("source") == "schedule":
                 # Its end failed and only a person tries again; no window holds it.
-                if state.get("active_schedule_ids"):
-                    await self.storage.async_update_record(camera_id, active_schedule_ids=[])
+                # When it covers only a part, the next window has to take it to full privacy.
+                part = {} if full_scope(state) else {"source": "manual", "schedule_id": None}
+                if part or state.get("active_schedule_ids"):
+                    await self.storage.async_update_record(camera_id, active_schedule_ids=[], **part)
             else:
                 await self.storage.async_transition_paused(
                     camera_id,
@@ -667,6 +672,11 @@ class FrigatePrivacyScheduler:
         off = commands(self.hass).note(self.hass, event.data, getattr(event, "context", None))
         if off:
             self._create_task(async_note_user_off(self.hass, self.storage, off))
+        context_id = getattr(getattr(event, "context", None), "id", None)
+        if any((command := commands(self.hass).told_on(target, None)) and command.person
+               and command.context_id == context_id for target in self._watched_targets):
+            # A target that has not gone off yet does not change its state: look now.
+            self._create_task(self.async_tick())
 
     def _entity(self, state: dict[str, Any], target: str) -> str:
         """The entity behind a target; a channel may have a switch of its own."""
@@ -683,6 +693,11 @@ class FrigatePrivacyScheduler:
             context = getattr(self.hass.states.get(entity_id), "context", None)
             return bool(getattr(context, "user_id", None)) and not sent.known(entity_id, context.id)
         return target in self._user_on
+
+    def _told_by_person(self, state: dict[str, Any], target: str) -> bool:
+        """Whether a person told a target to go on after privacy was asked for last."""
+        command = commands(self.hass).told_on(self._entity(state, target), asked_at(state))
+        return bool(command and command.person)
 
     def _own_change(self, state: dict[str, Any], target: str) -> bool:
         """Whether an "on" is only late: something newer has overruled the command behind it."""
@@ -860,7 +875,14 @@ class FrigatePrivacyScheduler:
                 state = await self.storage.async_get_paused(camera_id)
                 if not state:
                     continue
+                await async_report_stopped_end(self.hass, self.storage, camera_id, state)
+                switches, camera = enforced_targets(state)
+                if (state.get("phase") == "error" and not state.get("kept_private")
+                        and self._settle_reason([*switches, camera], datetime.now(timezone.utc))):
+                    continue  # from an earlier version: what reads as on may not be so yet
                 state = await async_supervise_again(self.hass, self.storage, camera_id, state)
+                if not state.get("active", True):
+                    continue
                 # Older records knew only what the pause turned off: extend them to
                 # the whole scope once, without turning anything on (6.11.0 D7).
                 if updates := complete_scope(self.hass, camera_id, state):
@@ -897,7 +919,9 @@ class FrigatePrivacyScheduler:
             # A target this pause never saw off (it did not obey yet, also when
             # the pause was extended) is no proof of a manual change when it is on.
             unproven = never_off(state)
-            proven_on = [target for target in decision["on_targets"] if target not in unproven]
+            # Unless a person has just told it to go on.
+            told_on = {target for target in decision["on_targets"] if self._told_by_person(state, target)}
+            proven_on = [target for target in decision["on_targets"] if target not in unproven or target in told_on]
             if not proven_on and not (interrupted and decision["on_targets"]):
                 if state.get("verifying_targets"):
                     # An echo that went back off by itself: nothing to do.
@@ -920,7 +944,7 @@ class FrigatePrivacyScheduler:
                 elif targets_available:
                     self._clear_reapply(camera_id)
                 continue
-            if interrupted or self._confirmed.get(camera_id) != key:
+            if not told_on and (interrupted or self._confirmed.get(camera_id) != key):
                 # Not yet read back off since this Home Assistant start (or
                 # since this pause began): Frigate defaults, a pending MQTT
                 # connection or a lost command, never proof of a user action.
@@ -938,7 +962,8 @@ class FrigatePrivacyScheduler:
             entity_targets = [target for target in on_targets if not target.startswith("channel:")]
             # A Frigate entity that just came back from unavailable reports its
             # default first: turn it off again at once, as before (6.11.0 QA, D8).
-            returned = [target for target in entity_targets if target in self._from_unavailable]
+            returned = [
+                target for target in entity_targets if target in self._from_unavailable and target not in told_on]
             settle_reason = self._settle_reason(entity_targets, now)
             if returned and settle_reason is not None:
                 _LOGGER.info(
@@ -948,7 +973,7 @@ class FrigatePrivacyScheduler:
                 self._from_unavailable.difference_update(returned)
                 await self._async_reenforce(camera_id, settle_reason)
                 continue
-            by_user = [target for target in entity_targets if self._by_user(state, target)]
+            by_user = told_on or [target for target in entity_targets if self._by_user(state, target)]
             own_changes = [target for target in on_targets if self._own_change(state, target)]
             if not by_user:
                 # No Home Assistant user behind the change: a delayed echo of
@@ -981,27 +1006,36 @@ class FrigatePrivacyScheduler:
             on_targets = list(decision["on_targets"])  # whatever is on now stays on
             on_list = [target for target in on_targets if not target.startswith("channel:")]
             on_channels = [target.split(":", 1)[1] for target in on_targets if target.startswith("channel:")]
-            _LOGGER.info(
-                "Frigate Privacy pause overridden manually (%s targets on)",
-                len(on_list) + len(on_channels),
-            )
-            self.hass.bus.async_fire(
-                f"{DOMAIN}_pause_interrupted",
-                {
-                    "reason": "managed_target_reenabled",
-                    "affected_target_count": len(on_list) + len(on_channels),
-                },
-            )
-            overridden = await self.storage.async_mark_overridden(
-                camera_id, on_switches=on_list,
-                **({"on_channels": on_channels} if on_channels else {}),
-            )
-            # What someone turned on stays on; everything else returns to its
-            # state before the pause instead of staying off for good (owner
-            # decision 21.12, 6.11.0 D7).
-            await async_restore_after_override(
-                self.hass, self.storage, camera_id, keep_on=on_list, keep_channels=on_channels,
-            )
+            if lock.locked():
+                continue  # a request came in between: judged once that is done
+            # One hold of the lock from the decision to the end of the restore, so
+            # a request for privacy comes either before both or after both.
+            async with lock:
+                current = await self.storage.async_get_paused(camera_id)
+                if not current or any(current.get(name) != state.get(name) for name in _VERIFY_KEYS):
+                    self._create_task(self.async_tick())
+                    continue
+                _LOGGER.info(
+                    "Frigate Privacy pause overridden manually (%s targets on)",
+                    len(on_list) + len(on_channels),
+                )
+                self.hass.bus.async_fire(
+                    f"{DOMAIN}_pause_interrupted",
+                    {
+                        "reason": "managed_target_reenabled",
+                        "affected_target_count": len(on_list) + len(on_channels),
+                    },
+                )
+                overridden = await self.storage.async_mark_overridden(
+                    camera_id, on_switches=on_list,
+                    **({"on_channels": on_channels} if on_channels else {}),
+                )
+                # What someone turned on stays on; everything else returns to its
+                # state before the pause instead of staying off for good (owner
+                # decision 21.12, 6.11.0 D7).
+                await async_restore_after_override(
+                    self.hass, self.storage, camera_id, keep_on=on_list, keep_channels=on_channels,
+                )
             notify_record_changed(self.hass, camera_id)
             fire_public_event(
                 self.hass, "overridden", camera_id, overridden or state,
