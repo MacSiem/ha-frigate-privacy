@@ -27,9 +27,10 @@ from .control import (
     async_resume_camera,
     complete_scope,
     discover_frigate_cameras,
+    seen_off,
 )
 from .failsafe import decide_manual_override
-from .scope import enforced_targets, never_off
+from .scope import can_finish, enforced_targets, never_off
 from .status import fire_public_event, notify_record_changed
 from .storage import FrigatePrivacyStorage
 
@@ -765,6 +766,11 @@ class FrigatePrivacyScheduler:
                 if updates := complete_scope(self.hass, camera_id, state):
                     await self.storage.async_update_record(camera_id, **updates)
                     state = {**state, **updates}
+                if updates := seen_off(self.hass, state, bridge):
+                    await self.storage.async_update_record(camera_id, **updates)
+                    state = {**state, **updates}
+                    if not never_off(state):
+                        self._reapply.pop(camera_id, None)  # everything is off: finish now
             # Only a settled pause is judged: pausing, resuming and error are
             # the integration's own transitions (6.11.0 QA, O3).
             if (state.get("phase") or "paused") not in {"paused", "partial"}:
@@ -800,8 +806,9 @@ class FrigatePrivacyScheduler:
                         await self._async_reenforce(camera_id, "ha_restarted")
                         state = await self.storage.async_get_paused(camera_id) or state
                     self._confirmed[camera_id] = key
-                if decision["on_targets"] or self._went_off_late(state):
-                    # Keep turning it off, or read back what obeyed too late.
+                if decision["on_targets"] or self._went_off_late(state) or can_finish(state):
+                    # Keep turning it off, read back what obeyed too late, or
+                    # do what is left once everything is off (the stream cut).
                     await self._async_reapply_unconfirmed(camera_id, "pause_incomplete")
                 elif targets_available:
                     self._clear_reapply(camera_id)

@@ -18,10 +18,12 @@ from homeassistant.helpers import entity_registry as er
 
 from . import channels as channel_control
 from .scope import (  # noqa: F401 - partly re-exported
-    CONFIRMED_OFF, adopt_unknown_targets, can_complete, enforced_targets, full_scope, take_over_known_on,
+    CONFIRMED_OFF, adopt_unknown_targets, after_reapply, can_complete, enforced_targets, full_scope, never_off,
+    take_over_known_on, wants_cut,
 )
 from . import restream as restream_control
 from .const import (
+    NON_PERSISTENT_CHANNELS,
     CUSTOM_SCOPE,
     DOMAIN,
     EVENT_STATE_CHANGED,
@@ -504,6 +506,34 @@ def complete_scope(hass: HomeAssistant, base: str, record: dict[str, Any]) -> di
     return updates
 
 
+def seen_off(hass: HomeAssistant, record: dict[str, Any], bridge: Any = None) -> dict[str, Any]:
+    """Updates for what the pause never saw off and that reads back off now.
+
+    Recorded at once, not at the next attempt: from now on, finding it on
+    means that someone turned it on.
+    """
+    if (record.get("phase") or "paused") not in {"paused", "partial"} or record.get("overridden"):
+        return {}
+    waiting = never_off(record)
+    switches, camera = enforced_targets({**record, **take_over_known_on(record)})
+    off = [entity_id for entity_id in switches if entity_id in waiting
+           and (state := hass.states.get(entity_id)) is not None and state.state == "off"]
+    if camera in waiting and not _state_unavailable(hass, camera) and not _camera_is_enabled(hass, camera):
+        off.append(camera)
+    # A channel Frigate forgets on its own restart may still show an old "off".
+    channels = {
+        name: item for name, item in (record.get("channel_set") or {}).items()
+        if f"channel:{name}" in waiting and name not in NON_PERSISTENT_CHANNELS and isinstance(item, dict)
+        and channel_control.current_value(hass, item, bridge) == item.get("set")
+    }
+    updates = after_reapply(record, dict.fromkeys(off, "verified")) if off else {}
+    if channels:
+        updates["channel_outcomes"] = {**(record.get("channel_outcomes") or {}), **dict.fromkeys(channels, "paused")}
+        updates["channel_set"] = {**record["channel_set"], **{
+            name: {**item, "confirmed": True} for name, item in channels.items()}}
+    return updates
+
+
 def unknown_left_off(hass: HomeAssistant, record: dict[str, Any]) -> list[str]:
     """Targets whose state before the pause is unknown and that are off now."""
     left = []
@@ -519,22 +549,28 @@ def unknown_left_off(hass: HomeAssistant, record: dict[str, Any]) -> list[str]:
 
 
 async def async_report_unknown_left_off(
-    hass: HomeAssistant, storage: FrigatePrivacyStorage, base: str, record: dict[str, Any]
+    hass: HomeAssistant, storage: FrigatePrivacyStorage, base: str, record: dict[str, Any],
+    unavailable: list[str] | None = None,
 ) -> list[str]:
     """At the end of a pause, leave targets of unknown earlier state off and say so.
 
     Owner decision 21.12 (6.11.0): nothing is turned on without knowing it was
     on before the pause; one notification and a note in the card name them.
+    The notification also names what did not go off and is ``unavailable`` now.
     """
     left = unknown_left_off(hass, record)
-    if not left:
+    if not left and not unavailable:
         return []
+
+    def label(entity_id: str) -> str:
+        state = hass.states.get(entity_id)
+        return str((getattr(state, "attributes", None) or {}).get("friendly_name") or entity_id)
+
     # The card shows the same names as the notification (6.11.0 QA, O4).
-    labels = [
-        str((hass.states.get(entity_id).attributes or {}).get("friendly_name") or entity_id) for entity_id in left
-    ]
-    await storage.async_update_record(base, unknown_left_off=left, unknown_left_off_names=labels)
-    names = ", ".join(labels)
+    labels = [label(entity_id) for entity_id in left]
+    if left:
+        await storage.async_update_record(base, unknown_left_off=left, unknown_left_off_names=labels)
+    names, missing = ", ".join(labels), ", ".join(label(entity_id) for entity_id in unavailable or [])
     polish = str(getattr(getattr(hass, "config", None), "language", "") or "").lower().startswith("pl")
     reference = hashlib.sha256(f"unknown-left-off\0{base}".encode()).hexdigest()[:16]
     try:
@@ -543,12 +579,19 @@ async def async_report_unknown_left_off(
             "create",
             {
                 "notification_id": f"{DOMAIN}_unknown_left_off_{reference}",
-                "title": "Frigate Privacy: pozostawiono wyłączone" if polish else "Frigate Privacy: left off",
-                "message": (
-                    f"Stan sprzed pauzy nieznany. Pozostawiono wyłączone: {names}. Włącz ręcznie, jeśli trzeba."
-                    if polish else
-                    f"State before the pause unknown. Left off: {names}. Turn on manually if needed."
+                "title": (
+                    ("Frigate Privacy: pozostawiono wyłączone" if polish else "Frigate Privacy: left off")
+                    if left else ("Frigate Privacy: sprawdź kamerę" if polish else "Frigate Privacy: check the camera")
                 ),
+                "message": " ".join([
+                    *([f"Stan sprzed pauzy nieznany. Pozostawiono wyłączone: {names}. Włącz ręcznie, jeśli trzeba."
+                       if polish else
+                       f"State before the pause unknown. Left off: {names}. Turn on manually if needed."] if left else []),
+                    *([f"Prywatność wyłączona, ale niedostępne: {missing}. Gdy znów się pojawi, sprawdź, czy jest włączone."
+                       if polish else
+                       f"Privacy is off, but unavailable: {missing}. When it is back, check that it is on."]
+                      if missing else []),
+                ]),
             },
             blocking=False,
         )
@@ -2307,7 +2350,7 @@ async def _async_resume_camera_locked(
         }
 
     # What did not obey at first, or was cut short by a restart, was on before.
-    known_on = take_over_known_on(paused)
+    known_on, unproven = take_over_known_on(paused), never_off(paused)
     paused = {**paused, **known_on}
     event_source = _resume_source(authority, context, paused)
     expected_raw = paused.get("switches") or []
@@ -2383,7 +2426,18 @@ async def _async_resume_camera_locked(
         reason=None,
     )
 
+    # What this pause never saw off and that is unavailable now cannot be
+    # turned on, but it does not keep everything else private either.
+    unreachable = [
+        entity_id
+        for entity_id in [*expected_raw, *([cam_entity] if paused.get("camera_toggled") and cam_entity else [])]
+        if entity_id in unproven and _state_unavailable(hass, entity_id)
+    ]
+    if cam_entity in unreachable:
+        paused = {**paused, "camera_toggled": False}
     expected = list(expected_raw)
+    if unreachable:
+        expected = [entity_id for entity_id in expected if entity_id not in unreachable]
     unavailable = [
         entity_id
         for entity_id in expected
@@ -2732,7 +2786,7 @@ async def _async_resume_camera_locked(
                 operation_history=failed_history,
             )
             return result
-        await async_report_unknown_left_off(hass, storage, base, paused)
+        await async_report_unknown_left_off(hass, storage, base, paused, unreachable)
         hass.bus.async_fire(EVENT_STATE_CHANGED, {"camera_id": base})
         fire_public_event(
             hass, "resumed", base, await _latest_record(storage, base),
@@ -2791,17 +2845,26 @@ async def async_reclaim_restream(
     """Cut the restream again for a pause that stays active.
 
     Used when a resume failed after the restream was already restored, and by
-    the restream guard. Returns the restream outcome (``none`` when the
-    record does not ask for a restream cut).
+    the restream guard. An incomplete pause that never got to its cut is cut
+    now. Returns the restream outcome (``none`` when the record does not ask
+    for a restream cut).
     """
     try:
         record = await storage.async_get_paused(camera_id)
     except Exception:  # noqa: BLE001 - nothing reliable to act on
         return "none"
     state = (record or {}).get("restream")
-    if not record or not isinstance(state, dict) or not state.get("requested"):
+    if record and state is None and record.get("phase") == "partial" and wants_cut(record):
+        # Cut short before the stream's turn, or stored by a version without the cut.
+        instance = frigate_instance(hass, camera_id)
+        intent = restream_control.pending(instance)
+        if intent.get("status") == "pending":
+            await storage.async_update_record(camera_id, restream=intent)
+        updated = await restream_control.async_detach(hass, instance)
+        outcome = "reapplied" if updated.get("status") in {"detached", "partial"} else str(updated.get("status"))
+    elif not record or not isinstance(state, dict) or not state.get("requested"):
         return "none"
-    if restream_control.owns_streams(state):
+    elif restream_control.owns_streams(state):
         outcome, updated = await restream_control.async_enforce(hass, state)
     elif state.get("status") in {"restored", "restore_failed"}:
         updated = await restream_control.async_detach(hass, frigate_instance(hass, camera_id), state)

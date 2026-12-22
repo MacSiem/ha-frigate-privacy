@@ -171,3 +171,20 @@ def test_a_target_unavailable_at_the_pause_and_seen_on_is_turned_on_again_at_the
     assert unknown == ["switch.front_motion"]
     assert _state(hass, "switch.front_motion") == "on"
     assert not storage.paused["front"].get("unknown_left_off")
+
+
+def test_a_channel_that_went_off_late_is_recorded_unless_frigate_may_have_forgotten_it():
+    class Bridge:
+        def current(self, _topic):
+            return "OFF"
+
+    def item(name):
+        return {"via": "mqtt", "topic": f"frigate/front/{name}/state", "set": "off", "previous": "on"}
+
+    names = ("object_descriptions", "notifications")
+    record = {"phase": "partial", "channel_set": {name: item(name) for name in names},
+              "channel_outcomes": dict.fromkeys(names, "readback_failed")}
+    updates = control.seen_off(resil._setup()[0], record, Bridge())
+    assert updates["channel_outcomes"] == {"object_descriptions": "paused", "notifications": "readback_failed"}
+    assert updates["channel_set"]["object_descriptions"]["confirmed"] is True
+    assert "confirmed" not in updates["channel_set"]["notifications"]

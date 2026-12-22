@@ -29,7 +29,7 @@ from .control import (
     _transition,
     frigate_instance,
 )
-from .scope import after_reapply, enforced_targets, incomplete
+from .scope import after_reapply, cut_missing, enforced_targets, incomplete, never_off
 from .status import fire_public_event
 
 _LOGGER = logging.getLogger(__name__)
@@ -214,7 +214,11 @@ class FrigateRestartGuard:
             ):
                 return None
             prefix = record.get("frigate_prefix") or frigate_instance(self.hass, camera_id).get("prefix")
-            outcomes, channel_outcomes, ok = await self._reapply_record(record, prefix)
+            # Finishing an incomplete pause concerns only what never went off:
+            # anything else that is on now was turned on by someone meanwhile,
+            # and the next check judges that.
+            only = never_off(record) if reason == "pause_incomplete" and not interrupted else None
+            outcomes, channel_outcomes, ok = await self._reapply_record(record, prefix, only)
             problems = {value for value in outcomes.values() if value not in {"verified", "reapplied"}}
             problems.update(value for value in channel_outcomes.values() if value != "paused")
             if not ok and problems <= {"unavailable"}:
@@ -266,6 +270,9 @@ class FrigateRestartGuard:
             name: {**item, "confirmed": True} if channel_outcomes.get(name) == "paused" and isinstance(item, dict) else item
             for name, item in (record.get("channel_set") or {}).items()
         }
+        if not cut_missing(current):
+            # Cut by now, or known to be impossible, as in a pause that knew it from the start.
+            outcomes = {**outcomes, restream_control.TARGET: "verified"}
         return {
             **after_reapply(record, outcomes),
             "channel_outcomes": {**(record.get("channel_outcomes") or {}), **channel_outcomes},
@@ -274,8 +281,9 @@ class FrigateRestartGuard:
         }
 
     async def _reapply_record(
-        self, record: dict[str, Any], prefix: str | None = None
+        self, record: dict[str, Any], prefix: str | None = None, only: set[str] | None = None
     ) -> tuple[dict[str, str], dict[str, str], bool]:
+        """Turn the targets off and read them back; with ``only``, leave others that are on alone."""
         hass = self.hass
         outcomes: dict[str, str] = {}
         channel_outcomes: dict[str, str] = {}
@@ -298,6 +306,8 @@ class FrigateRestartGuard:
                 online = self.bridge.sequence(f"{prefix}/available") if prefix and hasattr(self.bridge, "sequence") else None
                 fresh = _fresh_mqtt_value(hass, topic, online, self.bridge) if online else None
                 outcomes[camera] = "verified" if fresh == "off" else "unavailable"
+            elif _camera_is_enabled(hass, camera) and only is not None and camera not in only:
+                outcomes[camera] = "turned_on"
             elif _camera_is_enabled(hass, camera):
                 try:
                     await hass.services.async_call("camera", "turn_off", {"entity_id": camera}, blocking=True)
@@ -315,6 +325,8 @@ class FrigateRestartGuard:
                 outcomes[entity_id] = "unavailable"
             elif state.state == "off":
                 outcomes[entity_id] = "verified"
+            elif only is not None and entity_id not in only:
+                outcomes[entity_id] = "turned_on"
             else:
                 try:
                     await hass.services.async_call("switch", "turn_off", {"entity_id": entity_id}, blocking=True)
@@ -326,6 +338,10 @@ class FrigateRestartGuard:
         for name, item in (record.get("channel_set") or {}).items():
             if not isinstance(item, dict):
                 continue
+            if (only is not None and f"channel:{name}" not in only
+                    and current_value(hass, item, bridge) not in {None, item.get("set")}):
+                channel_outcomes[name] = "turned_on"
+                continue
             # Non-persistent channels revert on a Frigate restart while their
             # retained MQTT state may still show the old value: always re-send.
             if name not in NON_PERSISTENT_CHANNELS and current_value(hass, item, bridge) == item.get("set"):
@@ -333,8 +349,7 @@ class FrigateRestartGuard:
                 continue
             result = await async_set_channel(hass, item, str(item.get("set")), bridge=bridge)
             channel_outcomes[name] = "paused" if result == "confirmed" else result
-        restream_state = record.get("restream")
-        if isinstance(restream_state, dict) and restream_state.get("requested") and record.get("camera_id"):
+        if record.get("camera_id"):
             outcome = await async_reclaim_restream(hass, self.storage, str(record["camera_id"]))
             if outcome in RESTREAM_OUTCOMES:
                 outcomes[restream_control.TARGET] = RESTREAM_OUTCOMES[outcome]

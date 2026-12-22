@@ -13,6 +13,7 @@ from .const import CUSTOM_SCOPE, FEATURE_SCOPES, FEATURES
 # The pause tried to turn the target off, or was about to, and never saw it off.
 UNFINISHED = frozenset({"pending", "readback_failed", "service_failed"})
 CONFIRMED_OFF = frozenset({"paused", "preexisting_off"})
+RESTREAM = "restream"  # restream.TARGET: the stream cut in ``failed`` and in re-apply outcomes
 _SEEN = {"reapplied": "paused", "verified": "preexisting_off"}
 
 
@@ -110,19 +111,46 @@ def never_off(record: dict[str, Any]) -> set[str]:
     }
 
 
-def incomplete(record: dict[str, Any]) -> bool:
-    """Whether the stored evidence still names something the pause has not stopped."""
+def wants_cut(record: dict[str, Any]) -> bool:
+    """Whether the scope of the pause includes cutting the go2rtc stream."""
+    return full_scope(record) or record.get("stream_type") == "camera" or "camera" in (record.get("features") or ())
+
+
+def cut_missing(record: dict[str, Any]) -> bool:
+    """Whether the stream should be cut and nothing says yet that it is, or that it cannot be."""
+    return wants_cut(record) and (record.get("restream") or {}).get("status") in {
+        None, "pending", "failed", "unavailable"}
+
+
+def _not_supported(record: dict[str, Any]) -> bool:
+    """Whether an administrator chose a part that this Frigate does not have."""
     explicit = not record.get("extension") and bool(
         record.get("features") or record.get("stream_type") in FEATURE_SCOPES)
     channels = set((record.get("channel_outcomes") or {}).values())
-    cut = (record.get("restream") or {}).get("status")
-    wants_cut = full_scope(record) or record.get("stream_type") == "camera" or "camera" in (record.get("features") or ())
+    return bool(explicit and (record.get("skipped") or channels & {"unsupported", "unknown"}))
+
+
+def can_finish(record: dict[str, Any]) -> bool:
+    """Whether a check can finish an incomplete pause although every target is off.
+
+    The stream still has to be cut, or everything is done and only the record
+    does not say so yet. What Frigate does not support stays incomplete.
+    """
+    return record.get("phase") == "partial" and bool(
+        cut_missing(record) or RESTREAM in (record.get("failed") or ())
+        or not (never_off(record) or _not_supported(record))
+    )
+
+
+def incomplete(record: dict[str, Any]) -> bool:
+    """Whether the stored evidence still names something the pause has not stopped."""
+    channels = set((record.get("channel_outcomes") or {}).values())
     return bool(
         record.get("failed") or record.get("unavailable") or record.get("camera_failed")
         or set((record.get("target_outcomes") or {}).values()) - {*CONFIRMED_OFF, "missing"}
         or channels & {*UNFINISHED, "unavailable"}
-        or (explicit and (record.get("skipped") or channels & {"unsupported", "unknown"}))
-        or (wants_cut and cut in {None, "pending", "failed", "unavailable"})
+        or _not_supported(record)
+        or cut_missing(record)
     )
 
 

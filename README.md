@@ -350,7 +350,12 @@ it off takes the controls away.
   missing. To make it longer, an administrator can use `extend_privacy`.
 - **"Privacy on" means confirmed.** The card says it only when everything was
   confirmed as stopped. Otherwise it says that privacy is not complete and offers
-  another try; Frigate Privacy also keeps trying by itself. The action, the switches and the buttons show an error then.
+  another try; Frigate Privacy also keeps trying by itself, including the camera's stream,
+  also after a Home Assistant restart. The action, the switches and the buttons show an
+  error then.
+- **Something did not go off and is unavailable when privacy ends.** Everything else is
+  turned on again, and a notification names what to check. A part that was confirmed off
+  and is unavailable still keeps the camera private until an administrator tries again.
 - **Not allowed:** ending privacy that a schedule holds, and changing schedules,
   scopes or any other setting.
 
@@ -418,7 +423,11 @@ funkcji, karta mówi, że kamera może nadal nagrywać, a jedno naciśnięcie �
 prywatność” wstrzymuje resztę; to, co już wstrzymane, takie zostaje. Gdy obie pauzy
 mają termin, liczy się późniejszy, a w innym razie terminu nie ma. „Prywatność
 włączona” pojawia się dopiero po potwierdzeniu wszystkiego. Gdy czegoś brakuje, Frigate
-Privacy samo próbuje dalej, a domownik może nacisnąć „Spróbuj ponownie”. Ponowna próba,
+Privacy samo próbuje dalej (także odciąć strumień kamery i po restarcie Home Assistant),
+a domownik może nacisnąć „Spróbuj ponownie”. Jeśli coś się nie wyłączyło, a przy końcu
+prywatności jest niedostępne, reszta włącza się z powrotem, a powiadomienie mówi, co
+sprawdzić. Część potwierdzona jako wyłączona, która jest niedostępna, nadal zatrzymuje
+prywatność, aż administrator spróbuje ponownie. Ponowna próba,
 także z automatyzacji uruchamianej regularnie, nie przesuwa końca prywatności;
 do przedłużenia administrator ma akcję `extend_privacy`.
 Domownik nie może zakończyć prywatności z harmonogramu ani zmienić ustawień,

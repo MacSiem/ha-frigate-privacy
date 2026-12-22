@@ -19,7 +19,9 @@
 - A Home Assistant restart no longer ends privacy by itself. Frigate can report its cameras as on right after the start; Frigate Privacy turns them off again and keeps trying until they read back off. Meanwhile the card says "Restoring privacy after the Home Assistant restart" and does not call anything confirmed.
 - "Paused" and "Confirmed stopped" now appear only when every part of the chosen scope reads back off, also parts that were already off before the pause.
 - When privacy ends, each part returns to its state before the pause. If that state is unknown, the part stays off, and a notification and the card name what to turn on yourself. This also holds for a part that went off late or only after another try, and when Home Assistant restarted while privacy was being turned on.
-- A pause that is not complete keeps trying to turn off what is missing. Repeating a request for full privacy never moves the end of a pause that already covers everything.
+- A pause that is not complete keeps trying to turn off what is missing, including the camera's stream, and becomes complete by itself, also after a Home Assistant restart in the middle of turning it on. It does not turn off again what someone turned on meanwhile.
+- A part that did not go off and is unavailable when privacy ends no longer keeps the rest of the camera private. A notification names it.
+- Repeating a request for full privacy never moves the end of a pause that already covers everything.
 - When someone turns a paused camera on in Home Assistant, privacy ends as a manual override within seconds. A change made in Frigate or over MQTT counts after it has stayed on for about 10 seconds.
 - If a restream cannot be restored on resume, the camera is still turned on. The card explains what is missing, and the restream is restored once go2rtc answers.
 - The card of a household member updates as soon as privacy changes on another device.

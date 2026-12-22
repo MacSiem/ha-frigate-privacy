@@ -56,6 +56,7 @@ def _load_scheduler():
     control.async_resume_camera = None
     control.discover_frigate_cameras = None
     control.complete_scope = lambda *_args: {}
+    control.seen_off = lambda *_args: {}
     control.override_restores = []
 
     async def restore_after_override(_hass, _storage, camera_id, **kwargs):

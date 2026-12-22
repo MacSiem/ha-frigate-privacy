@@ -11,7 +11,7 @@ from homeassistant.core import Context
 from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.setup import async_setup_component
 
-from custom_components.ha_frigate_privacy import control, resilience, scheduler as scheduler_module
+from custom_components.ha_frigate_privacy import control, resilience, restream, scheduler as scheduler_module
 from custom_components.ha_frigate_privacy.const import DOMAIN, OPTION_HOUSEHOLD_CAN_PAUSE
 from custom_components.ha_frigate_privacy.control import async_resume_cameras
 from custom_components.ha_frigate_privacy.household import household_status
@@ -30,11 +30,71 @@ def no_waiting(monkeypatch):
 
     async def camera(hass, entity_id, *_args, **_kwargs):
         await asyncio.sleep(0)
-        return not control._camera_is_enabled(hass, entity_id)
+        return hass.states.get(entity_id).state in {"off", "idle"}
 
     for module in (control, resilience):
         monkeypatch.setattr(module, "_confirm_state", state)
         monkeypatch.setattr(module, "_confirm_camera_disabled", camera)
+
+
+class Stream:
+    """go2rtc of the garden camera, in memory; ``up`` says whether it answers."""
+
+    source = "rtsp://10.0.0.5:554/garden"
+
+    def __init__(self):
+        self.names, self.up, self.version, self.cuts = {"garden"}, True, (0, 18, 0), 0
+
+    def instance(self, found):
+        return {**found, "entry_id": "frigate-entry", "camera": "garden", "version": self.version, "config": {
+            "go2rtc": {"streams": {"garden": [self.source]}},
+            "cameras": {"garden": {"live": {"streams": {"garden": "garden"}}}}}}
+
+
+@pytest.fixture
+def stream(monkeypatch):
+    fake, find = Stream(), control.frigate_instance
+
+    async def nothing(*_args):
+        return None
+
+    async def names(*_args):
+        return {name: {"consumers": []} for name in fake.names} if fake.up else None
+
+    async def delete(*_args):
+        fake.cuts += 1
+        fake.names.discard("garden")
+        return 200
+
+    async def put(*_args):
+        fake.names.add("garden")
+
+    async def request(*_args, **_kwargs):
+        return (200, {"go2rtc": {"streams": {"garden": [fake.source]}}}) if fake.up else (None, None)
+
+    for name, value in (("_client", lambda *_args: object()), ("_direct", nothing), ("_streams", names),
+                        ("_delete", delete), ("_put", put), ("_request", request)):
+        monkeypatch.setattr(restream, name, value)
+
+    def instance(hass, base):
+        return fake.instance(find(hass, base)) if base == "garden" else find(hass, base)
+
+    for module in (control, resilience):
+        monkeypatch.setattr(module, "frigate_instance", instance)
+    return fake
+
+
+def _retrying(home):
+    return "garden" in _scheduler(home)._reapply
+
+
+async def _turned_on_by_user(home, target):
+    context = Context(user_id=home.admin.id)
+    if target == CAMERA:
+        home.hass.states.async_set(target, "streaming", {"supported_features": 3}, context=context)
+    else:
+        home.hass.states.async_set(target, "on", context=context)
+    await home.hass.async_block_till_done()
 
 
 def _scheduler(home):
@@ -140,6 +200,159 @@ async def test_a_real_manual_change_still_ends_the_pause(home, complete):
     record = await _record(home)
     assert record.get("overridden") is True
     assert sorted(home.running()) == sorted(home.targets()), "the rest returns to its state before the pause"
+
+
+# --- an incomplete pause is finished by itself, with its stream cut --------------------------
+
+@pytest.mark.parametrize("frigate", ["current", "older_than_0_17", "unknown"])
+async def test_a_restart_while_turning_on_ends_in_complete_privacy(home, stream, monkeypatch, frigate):
+    if frigate == "older_than_0_17":
+        stream.version = (0, 16, 4)
+    elif frigate == "unknown":
+        monkeypatch.setattr(stream, "instance", lambda found: found)
+    await _interrupted_pause(home)
+    await _tick(home, 3)
+    record = await _record(home)
+    assert home.running() == [] and (record["phase"], record["reason"]) == ("paused", None)
+    assert home.state("privacy").state == "on" and not _retrying(home)
+    assert stream.names == (set() if frigate == "current" else {"garden"})
+    await _resume(home)
+    assert sorted(home.running()) == sorted(home.targets()) and stream.names == {"garden"}
+
+
+@pytest.mark.parametrize("cut_by", ["retry", "stream_check"])
+async def test_a_stream_cut_late_completes_the_pause(home, stream, cut_by):
+    stream.up = False
+    assert not await _member_pause(home)
+    await _tick(home, 2)
+    assert (await _record(home))["phase"] == "partial" and stream.names == {"garden"}
+    stream.up = True
+    if cut_by == "stream_check":
+        await home.hass.data[DOMAIN]["restart_guard"].async_check_restream()
+        assert stream.names == set()
+    await _tick(home, 2)
+    record = await _record(home)
+    assert (record["phase"], record["failed"], stream.names) == ("paused", [], set())
+    assert home.state("privacy").state == "on" and not _retrying(home)
+    await _resume(home)
+    assert sorted(home.running()) == sorted(home.targets()) and stream.names == {"garden"}
+
+
+async def test_a_stream_that_may_not_be_cut_after_all_does_not_keep_the_pause_incomplete(home, stream):
+    """As in a pause that knew it from the start: the card says the live view may still work."""
+    stream.up = False
+    assert not await _member_pause(home)
+    stream.source = "rtsp://user:synthetic@10.0.0.5:554/garden"
+    stream.up = True
+    await _tick(home, 3)
+    record = await _record(home)
+    assert (record["restream"]["status"], record["phase"], stream.cuts) == ("unsupported", "paused", 0)
+    assert home.state("privacy").state == "on" and not _retrying(home)
+
+
+async def test_an_administrators_partial_scope_is_finished_without_cutting_the_stream(home, stream):
+    home.gate = asyncio.Event()
+    task = home.hass.async_create_task(home.admin_pause({"stream_type": "detect"}))
+    for _ in range(200):
+        await asyncio.sleep(0)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    home.gate = None
+    assert (await _record(home))["phase"] == "pausing"
+    await _tick(home, 3)
+    record = await _record(home)
+    assert (record["phase"], record.get("restream"), stream.cuts) == ("paused", None, 0)
+    assert CAMERA in home.running() and RECORDINGS in home.running() and not _retrying(home)
+
+
+async def test_an_administrator_can_ask_again_for_an_incomplete_full_pause(home, stream):
+    stream.up = False
+    await _interrupted_pause(home)
+    await _tick(home, 2)
+    assert (await _record(home))["phase"] == "partial"
+    await home.admin_pause({"stream_type": "all"})
+    stream.up = True
+    await _tick(home, 2)
+    assert (await _record(home))["phase"] == "paused" and stream.names == set()
+    assert home.state("privacy").state == "on"
+
+
+async def test_a_scope_frigate_cannot_give_is_not_tried_forever(home, stream):
+    await home.admin_pause({"features": ["recordings", "notifications"]})
+    await _tick(home, 3)
+    assert (await _record(home))["phase"] == "partial" and not _retrying(home) and stream.cuts == 0
+
+
+# --- a retry never undoes what someone did --------------------------------------------------
+
+@pytest.mark.parametrize("target", [RECORDINGS, CAMERA])
+async def test_what_went_off_late_and_was_turned_on_by_a_user_stays_on(home, target):
+    home.refusing.add(target)
+    assert not await _member_pause(home)
+    await _tick(home)
+    home.refusing.clear()
+    home.set(target, False)
+    await home.hass.async_block_till_done()
+    await _turned_on_by_user(home, target)  # before the next attempt is due
+    assert (await _record(home)).get("overridden") is True
+    assert sorted(home.running()) == sorted(home.targets())
+
+
+async def test_what_a_user_turns_on_during_a_retry_stays_on(home):
+    other = "switch.garden_review_detections"
+    home.refusing.update({RECORDINGS, CAMERA})
+    assert not await _member_pause(home)
+    await _tick(home)
+    off = []
+    home.hass.bus.async_listen("call_service", lambda event: off.append(event.data["service_data"].get("entity_id"))
+                               if event.data["service"] == "turn_off" else None)
+    home.gate = asyncio.Event()
+    retry = home.hass.async_create_task(_tick(home))
+    for _ in range(50):
+        await asyncio.sleep(0)
+    home.hass.states.async_set(other, "on", context=Context(user_id=home.admin.id))
+    for _ in range(20):
+        await asyncio.sleep(0)
+    home.gate.set()
+    await retry
+    await home.hass.async_block_till_done()
+    assert RECORDINGS in str(off) and other not in str(off)
+    assert (await _record(home)).get("overridden") is True and other in home.running()
+
+
+# --- the end of a pause with something unavailable ------------------------------------------
+
+@pytest.mark.parametrize("target", [RECORDINGS, CAMERA])
+@pytest.mark.parametrize("course", ["refused", "restart"])
+async def test_what_never_went_off_and_is_unavailable_does_not_block_the_rest(home, stream, target, course):
+    if course == "refused":
+        home.refusing.add(target)
+        assert not await _member_pause(home)
+    else:
+        await _interrupted_pause(home)
+    home.hass.states.async_set(target, "unavailable", {"friendly_name": "Garden part"})
+    await home.hass.async_block_till_done()
+    messages = []
+    home.hass.bus.async_listen("call_service", lambda event: messages.append(event.data["service_data"].get("message"))
+                               if event.data["domain"] == "persistent_notification" else None)
+    if course == "restart":
+        await _tick(home)
+    await _resume(home)
+    record = await _record(home)
+    assert not record.get("active", True) and not record.get("resume_blocked")
+    assert sorted(home.running()) == sorted(set(home.targets()) - {target}) and stream.names == {"garden"}
+    assert len(messages) == 1 and "Garden part" in messages[0] and "unavailable" in messages[0]
+
+
+@pytest.mark.parametrize("target", [RECORDINGS, CAMERA])
+async def test_what_was_confirmed_off_and_is_unavailable_still_blocks_the_end(home, target):
+    assert await _member_pause(home)
+    home.hass.states.async_set(target, "unavailable")
+    await home.hass.async_block_till_done()
+    result = await async_resume_cameras(home.hass, home.storage, ["garden"])
+    record = await _record(home)
+    assert not result["ok"] and record["phase"] == "error" and record["resume_blocked"]
+    assert home.running() == []
 
 
 # --- what was on before the pause is on after it (reviews 2 and 3) -------------------------
@@ -333,7 +546,7 @@ async def test_a_real_trusted_automation_makes_the_pause_full_and_keeps_its_end(
 # --- an active pause stored by 6.9.1 -------------------------------------------------------
 
 @pytest.mark.parametrize("phase", ["paused", "partial"])
-async def test_an_active_pause_stored_by_6_9_1_is_kept_and_undone(home, phase):
+async def test_an_active_pause_stored_by_6_9_1_is_kept_and_undone(home, stream, phase):
     """6.9.1 kept a target that did not obey only in ``failed``."""
     failed = [RECORDINGS] if phase == "partial" else []
     home.set("switch.garden_snapshots", False)
@@ -357,5 +570,9 @@ async def test_an_active_pause_stored_by_6_9_1_is_kept_and_undone(home, phase):
     record = await _record(home)
     assert not record.get("overridden") and home.running() == []
     assert not record.get("unknown_prepause")
+    assert record["phase"] == "paused" and household_status(home.hass, "garden", record) == "on" and not _retrying(home)
+    if phase == "partial":
+        assert stream.names == set(), "what 6.9.1 could not do is finished now"
     await _resume(home)
     assert sorted(home.running()) == sorted(set(home.targets()) - {"switch.garden_snapshots"})
+    assert stream.names == {"garden"}
