@@ -9,7 +9,7 @@ import logging
 import re
 import uuid
 from collections.abc import AsyncIterator, Callable, Coroutine, Iterable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from enum import StrEnum
@@ -23,7 +23,7 @@ from .commands import async_command, commands
 from .scope import (  # noqa: F401 - partly re-exported
     CONFIRMED_OFF, RETURNING_FOR, adopt_unknown_targets, after_reapply, can_complete, cut_untried, enforced_targets,
     full_scope, kept_after_failed_end, never_off, not_supported, returning_targets, schedule_holds, take_over_known_on,
-    told_off, wants_cut, asked_at, channels_untried, config_missing, covers,
+    told_off, wants_cut, asked_at, channels_unread, channels_untried, config_missing, covers,
 )
 from . import restream as restream_control
 from .const import (
@@ -142,6 +142,17 @@ def _wanted_again(storage: FrigatePrivacyStorage, base: str, record: dict[str, A
     return any(covers_it(record) for covers_it in _privacy_requests(storage).get(base, {}).values())
 
 
+async def _note_asked_again(storage: FrigatePrivacyStorage, base: str, covers_it: _Covers) -> None:
+    """A stop of Home Assistant cuts short both an end and the request that waits for it.
+
+    While it stops nothing can be stored any more, so the last word is stored before.
+    """
+    with suppress(Exception):  # only for a restart at this very moment
+        record = await storage.async_get_paused(base)
+        if record and record.get("phase") == "resuming" and covers_it(record):
+            await storage.async_update_record(base, asked_again=datetime.now(timezone.utc).isoformat())
+
+
 @asynccontextmanager
 async def _privacy_request(storage: FrigatePrivacyStorage, base: str, covers_it: _Covers) -> AsyncIterator[None]:
     """Hold the camera lock for a request for privacy; an end that waits for Frigate gives way."""
@@ -149,6 +160,8 @@ async def _privacy_request(storage: FrigatePrivacyStorage, base: str, covers_it:
     request = object()
     waiting[request] = covers_it
     try:
+        if lock.locked():
+            await _note_asked_again(storage, base, covers_it)
         await lock.acquire()
     finally:
         del waiting[request]
@@ -732,6 +745,16 @@ def _reads(hass: HomeAssistant, record: dict[str, Any], target: str) -> str | No
     return "off" if hass.states.get(target).state == "off" else "on"
 
 
+def seen_on(hass: HomeAssistant, record: dict[str, Any], came_on: set[str]) -> dict[str, Any]:
+    """Record updates for a ``maybe_on`` target that did go on during the pause: it was on, so its end waits for it.
+
+    ``came_on``: entities seen on since the last check; they may be off again by now.
+    """
+    maybe = record.get("maybe_on") or []
+    left = [target for target in maybe if target not in _named(record, came_on) and _reads(hass, record, target) != "on"]
+    return {"maybe_on": left} if len(left) != len(maybe) else {}
+
+
 def _named(record: dict[str, Any], entity_ids: set[str]) -> set[str]:
     """These entities as a record names them after its end: switches of channels as the channel."""
     channels = {**(record.get("channel_set") or {}), **((record.get("check_after_end") or {}).get("channels") or {})}
@@ -844,11 +867,15 @@ async def async_check_after_end(hass: HomeAssistant, storage: FrigatePrivacyStor
         if now < due:
             return
         targets = check["targets"]
+        unread: list[str] = []
         left = [target for target in targets if _reads(hass, record, target) == "off"]
-        unavailable = [target for target in targets
-                       if not target.startswith("channel:") and _reads(hass, record, target) is None]
+        unavailable = [target for target in targets if _reads(hass, record, target) is None]
         if unavailable and not active and now < due + CHECK_GIVES_UP:
             return
+        if not active:
+            # Home Assistant shows an entity that is away; nothing but this shows a channel.
+            unread = [target for target in unavailable if target.startswith("channel:")]
+            left += unread
         updates: dict[str, Any] = {"check_after_end": None}
         waiting = {**check, "targets": [*left, *unavailable]}
         restream = check.get("restream") or record.get("restream")
@@ -868,10 +895,13 @@ async def async_check_after_end(hass: HomeAssistant, storage: FrigatePrivacyStor
         if any(record.get(key) != value for key, value in updates.items()):
             await storage.async_update_record(camera_id, **updates)
     if left and not active:
-        name, targets = _record_name(hass, camera_id, record), ", ".join(_target_label(hass, item) for item in left)
+        name = _record_name(hass, camera_id, record)
+        targets, cele = (", ".join(
+            _target_label(hass, item) + (note if item in unread else "") for item in left
+        ) for note in (" (its state cannot be read)", " (nie można odczytać stanu)"))
         await _async_notify(hass, "still-off", camera_id, ("check the camera", "sprawdź kamerę"), (
             f"Privacy for {name} is off, but this did not turn on again: {targets}. Turn it on manually if needed.",
-            f"Prywatność kamery {name} jest wyłączona, ale nie włączyło się ponownie: {targets}. "
+            f"Prywatność kamery {name} jest wyłączona, ale nie włączyło się ponownie: {cele}. "
             "Włącz ręcznie, jeśli trzeba.",
         ))
 
@@ -968,6 +998,7 @@ async def async_restore_after_override(
               else await _confirm_state(hass, entity_id, "on"))
         results[entity_id] = "restored" if on else "readback_failed"
     bridge = channel_control.get_bridge(hass)
+    await channel_control.async_read((record.get("channel_set") or {}).values(), bridge)
     for name, item in (record.get("channel_set") or {}).items():
         target = f"channel:{name}"
         if not isinstance(item, dict) or item.get("previous") is None:
@@ -1305,6 +1336,9 @@ async def _plan_channels(
     bridge = channel_control.get_bridge(hass)
     if bridge is not None and instance.get("prefix"):
         await bridge.async_ensure(instance["prefix"])
+    await channel_control.async_read(
+        (spec for name, spec in camera_channels(hass, base).items() if name in names and spec.get("state") is None),
+        bridge)
     specs = camera_channels(hass, base)
     for name in names:
         if existing and name in existing:
@@ -1385,8 +1419,9 @@ async def _restore_channels(
     ``late``: channels told to go off that may still do so (``channel:<name>``).
     """
     bridge = channel_control.get_bridge(hass)
+    await channel_control.async_read(channel_set.values(), bridge)
     outcomes: dict[str, str] = {}
-    for name, item in (channel_set or {}).items():
+    for name, item in channel_set.items():
         if not isinstance(item, dict):
             continue
         current = channel_control.current_value(hass, item, bridge)
@@ -1394,9 +1429,10 @@ async def _restore_channels(
         if current == item.get("previous") and not returns:
             # Back at its pre-pause value: changed by someone else.
             outcomes[name] = "overridden" if item.get("confirmed") and current != item.get("set") else "not_changed"
-        elif current not in {item.get("previous"), item.get("set")}:
+        elif item.get("previous") is None:
             outcomes[name] = "unknown"
         else:
+            # Also one that cannot be read now: this pause turned it off.
             outcome = await _async_restore_channel(hass, item, bridge, context)
             outcomes[name] = "restored" if outcome == "confirmed" else f"restore_{outcome}"
     return outcomes
@@ -1892,6 +1928,9 @@ async def _async_pause_camera_locked(
     existing = await storage.async_get_paused(base)
     if existing:
         existing = await async_supervise_again(hass, storage, base, existing, asked=True)
+        if source != "schedule" and isinstance(existing.get("ran_unnoticed"), bool):
+            # Whoever turns it on now hears about this request, not about the time before.
+            existing = await storage.async_update_record(base, ran_unnoticed=None) or existing
         if (
             source == "schedule"
             and schedule_id
@@ -2551,8 +2590,8 @@ async def _async_extend_scope_locked(
         await async_dismiss(hass, "resume-failed", base)
 
     # The all scope also closes the preview, even if the original scope was narrow.
-    if cam_entity:
-        hass.bus.async_fire(EVENT_STATE_CHANGED, {"camera_id": base, "preview_blocked": True, "preview_entity_id": cam_entity})
+    hass.bus.async_fire(EVENT_STATE_CHANGED, {"camera_id": base, **(
+        {"preview_blocked": True, "preview_entity_id": cam_entity} if cam_entity else {})})
 
     toggled = list(existing_switches)
     for entity_id in extension_planned:
@@ -2943,6 +2982,8 @@ async def _async_resume_camera_locked(
         resume_blocked=False,
         reason=None,
     )
+    # Every open card learns now that the end has begun, not only the one that asked for it.
+    hass.bus.async_fire(EVENT_STATE_CHANGED, {"camera_id": base})
 
     # What this pause never saw off and that is unavailable now cannot be
     # turned on, but it does not keep everything else private either.
@@ -3343,7 +3384,7 @@ async def _async_resume_camera_locked(
                 operation_history=failed_history,
             )
             return result
-        if failed_before:
+        if failed_before or paused.get("ran_unnoticed"):
             await async_dismiss(hass, "resume-failed", base)
         await async_report_unknown_left_off(hass, storage, base, paused, unreachable)
         hass.bus.async_fire(EVENT_STATE_CHANGED, {"camera_id": base})
@@ -3486,6 +3527,15 @@ async def async_recover_transitions(
                     updated_at=datetime.now(timezone.utc).isoformat(),
                 )
                 held.append(camera_id)
+            elif phase == "resuming" and (state.get("asked_again") or "") >= (state.get("resume_started_at") or "~"):
+                # Someone asked for privacy while it ended, and the restart cut both short: it stays on.
+                await storage.async_mark_resume_blocked(camera_id, reason=OVERRULED, failed=[], unavailable=[])
+                channels = [name for name, item in (state.get("channel_set") or {}).items() if isinstance(item, dict)]
+                await _transition(
+                    storage, camera_id, "partial", **{"active_schedule_ids": [], **kept_after_failed_end(
+                        state, dict.fromkeys(_recovery_targets(state), OVERRULED), channels)})
+                held.append(camera_id)
+                continue
         if phase == "resuming" and finish_end is not None:
             finish_end(camera_id, state)
             held.append(camera_id)
@@ -3515,7 +3565,13 @@ async def async_finish_without_config(
                 storage, camera_id, "partial", reason="pause_incomplete", last_verified_state="partial",
                 restream=state.get("restream") or restream_control.pending(instance))
         return
-    if names := channels_untried(state):
+    names = channels_untried(state)
+    if unread := channels_unread(state):
+        specs = camera_channels(hass, camera_id)
+        names += [name for name in unread if specs[name].get("state")]
+        if not names and not config_missing(state) and not cut_untried(state):
+            return
+    if names:
         outcomes, planned, capabilities, prefix = await _plan_channels(
             hass, camera_id, names, coming_back=_coming_back(state))
         bridge = channel_control.get_bridge(hass)
@@ -3523,6 +3579,8 @@ async def async_finish_without_config(
             "channel_capabilities": {**(state.get("channel_capabilities") or {}), **capabilities},
             "frigate_prefix": state.get("frigate_prefix") or prefix,
         }
+        if planned and state.get("phase") == "paused":
+            await _transition(storage, camera_id, "partial", reason="pause_incomplete", last_verified_state="partial")
         # Stored first: what is told to go off now is turned on again at the end.
         for name in (None, *planned):
             if name:
@@ -3653,14 +3711,15 @@ async def async_report_stopped_end(
 
 async def async_supervise_again(
     hass: HomeAssistant, storage: FrigatePrivacyStorage, camera_id: str, state: dict[str, Any], *,
-    asked: bool = False,
+    asked: bool = False, time_is_over: bool = False,
 ) -> dict[str, Any]:
     """Keep a pause private again that was left alone after a failed end or restart.
 
     Only when Home Assistant has exactly its stored targets (again): nothing is
-    guessed. Records of earlier versions, which left every failed end alone,
-    are first compared with what is on now, unless someone ``asked`` for
-    privacy just now. The camera lock is held.
+    guessed. Records of earlier versions, which left the camera alone, are
+    first compared with what is on now, unless someone ``asked`` for privacy
+    just now or nobody ever ended it. With ``time_is_over`` such a pause only
+    ends, once all of it can be read. The camera lock is held.
     """
     if state.get("phase") != "error" or not state.get("resume_blocked"):
         return state
@@ -3673,19 +3732,64 @@ async def async_supervise_again(
         hass, camera_id, switches, found.get("camera_entity_id"), bool(camera)
     ) or not _identities_match(hass, found.get("target_identities")):
         return state
-    if not (asked or state.get("kept_private")):
+    # A pause that a restart cut short: nobody asked for its end, so the last word is still "private".
+    never_ended = state.get("reason") == "recovery_targets_missing" and state.get("desired_state") == "paused"
+    old_failed_end = False
+    earlier_version = not (asked or state.get("kept_private"))
+    if earlier_version and not never_ended:
         settled = await _async_settle_old_failed_end(hass, storage, camera_id, {**found, **take_over_known_on(found)})
         if settled is not None:
             return settled
+        old_failed_end = True
+    if never_ended and time_is_over and None in _reads_of(hass, found):
+        return state
     outcomes = found.get("target_outcomes") or {}
-    # A pause that a restart cut short: nobody asked for its end.
-    never_ended = state.get("reason") == "recovery_targets_missing" and state.get("desired_state") == "paused"
-    return await _transition(
+    kept = await _transition(
         storage, camera_id, "partial", **{
             **remapped, "reason": "pause_incomplete", "resume_blocked": not never_ended, "kept_private": True,
             "target_outcomes": {target: "readback_failed" if outcome == "missing_after_startup" else outcome
                                 for target, outcome in outcomes.items()},
-        }) or state
+            # Said by async_report_private_again once it is true.
+            **({"ran_unnoticed": False} if earlier_version and never_ended else {}),
+        })
+    if old_failed_end:
+        # Someone wanted it off, and that version may never have said that it stayed on.
+        await _notify_resume_failed(hass, found, {})
+        hass.bus.async_fire(EVENT_STATE_CHANGED, {"camera_id": camera_id})
+    return kept or state
+
+
+def _reads_of(hass: HomeAssistant, record: dict[str, Any]) -> list[str | None]:
+    """What every entity and channel that a pause keeps off reads as."""
+    switches, camera = enforced_targets(record)
+    return [_reads(hass, record, target) for target in (
+        *switches, *([camera] if camera else []), *(f"channel:{name}" for name in record.get("channel_set") or {}))]
+
+
+def something_runs(hass: HomeAssistant, record: dict[str, Any]) -> bool:
+    return "on" in _reads_of(hass, record)
+
+
+async def async_report_private_again(
+    hass: HomeAssistant, storage: FrigatePrivacyStorage, camera_id: str, record: dict[str, Any]
+) -> None:
+    """A pause that an earlier version left alone after a restart is complete again: say so if something ran.
+
+    ``ran_unnoticed``: False until something of it was found on, then True, then "said".
+    """
+    ran = record.get("ran_unnoticed")
+    if not isinstance(ran, bool) or record.get("phase") != "paused" or record.get("overridden"):
+        return
+    await storage.async_update_record(camera_id, ran_unnoticed="said" if ran else None)
+    if not ran:
+        return
+    name = _record_name(hass, camera_id, record)
+    await _async_notify(hass, "resume-failed", camera_id, ("privacy is on again", "prywatność znowu włączona"), (
+        f"After a restart of Home Assistant, privacy for {name} was not fully on: part of the camera was running. "
+        "It is fully on again now. To turn it off, use the Frigate Privacy card.",
+        f"Po restarcie Home Assistant prywatność kamery {name} nie działała w pełni: część kamery była włączona. "
+        "Prywatność teraz znowu działa w pełni. Aby ją wyłączyć, użyj karty Frigate Privacy.",
+    ))
 
 
 async def async_finalize_recovery_pending(

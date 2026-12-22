@@ -65,7 +65,7 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
       f.r.querySelector('[data-household-pause="bedroom"]').click();
       await settle();
       assert.deepEqual(plain(f.calls.at(-1)), {type:'ha_frigate_privacy/household_pause', cameras:['bedroom']});
-      f.card._householdSettled = 0;  // the guard against a second tap has its own test
+      f.card._tapped.clear();  // the guard against a second tap has its own test
       f.r.querySelector('[data-household-resume="bedroom"]').click();
       await settle();
       assert.deepEqual(plain(f.calls.at(-1)), {type:'ha_frigate_privacy/household_resume', cameras:['bedroom']});

@@ -64,7 +64,7 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
     try {
       f.r.querySelector('[data-household-pause-all]').click(); await settle();
       assert.deepEqual(plain(f.calls.at(-1)), {type:'ha_frigate_privacy/household_pause', cameras:['off', 'part', 'bad']});
-      f.card._householdSettled = 0;
+      f.card._tapped.clear();
       f.r.querySelector('[data-household-resume-all]').click(); await settle();
       assert.deepEqual(plain(f.calls.at(-1)), {type:'ha_frigate_privacy/household_resume', cameras:['part', 'bad', 'on']});
     } finally { f.close(); }
@@ -79,7 +79,7 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
       assert.deepEqual([...f.r.querySelectorAll('[data-household-camera]')].map(row => row.dataset.householdCamera), ['hall', 'yard']);
       f.r.querySelector('[data-household-pause-all]').click(); await settle();
       assert.deepEqual(plain(f.calls.at(-1).cameras), ['yard']);
-      f.card._householdSettled = 0;
+      f.card._tapped.clear();
       f.r.querySelector('[data-household-resume-all]').click(); await settle();
       assert.deepEqual(plain(f.calls.at(-1).cameras), ['hall']);
     } finally { f.close(); }
@@ -133,9 +133,9 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
       f.r.querySelector('[data-household-pause="hall"]').click(); await settle();
       f.r.querySelector('[data-household-resume="hall"]').click(); await settle();
       f.r.querySelector('[data-household-pause-all]').click(); await settle();
-      assert.deepEqual(sent(), ['pause hall']);
-      f.r.querySelector('[data-household-pause="yard"]').click(); await settle();
-      assert.deepEqual(sent(), ['pause hall', 'pause yard']);
+      assert.deepEqual(sent(), ['pause hall', 'pause yard'], '"all" is for the other camera');
+      f.r.querySelector('[data-household-resume-all]').click(); await settle();
+      assert.equal(sent().length, 2);
     } finally { f.close(); }
   });
 
@@ -169,7 +169,7 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
       const held = new f.w.KeyboardEvent('keydown', {key:'Enter', repeat:true, cancelable:true});
       off.dispatchEvent(held);
       assert.equal(held.defaultPrevented, true);
-      f.card._householdSettled = Date.now() - 800;
+      f.card._tapped.set('hall', Date.now() - 800);
       off.click(); await settle();
       assert.equal(sent(), 2);
     } finally { f.close(); }

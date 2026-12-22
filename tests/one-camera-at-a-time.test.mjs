@@ -52,6 +52,38 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
     } finally { f.close(); }
   });
 
+  test(sourcePath + ': another open card shows at once that an end has begun, and can turn privacy on again', async () => {
+    for (const admin of [true, false]) {
+      const f = await fixture(admin);
+      try {
+        let changed;
+        const entities = {'sensor.front_privacy_state':{entity_id:'sensor.front_privacy_state', platform:'ha_frigate_privacy', translation_key:'privacy_state'}};
+        const push = async state => {
+          // Home Assistant gives the integration's own events only to administrators.
+          f.card.hass = {...f.card._hass, entities, states:{'sensor.front_privacy_state':{state, attributes:{}}}, connection:{connected:true, subscribeEvents:async callback => {
+            if (!admin) throw Object.assign(new Error('no'), {code:'unauthorized'});
+            changed = callback; return () => {};
+          }}};
+          await settle();
+        };
+        await push('paused');
+        f.paused.front = {...record, phase:'resuming'};
+        f.answer.household_state = () => ({allowed:!admin, recovery_ready:true, frigate_stopped:false, cameras:[{...cam('front', true), status:'ending', phase:'resuming', private:false}]});
+        if (admin) changed({data:{camera_id:'front'}});
+        await push('resuming');
+        if (admin) {
+          assert.equal(f.card._paused.front.phase, 'resuming');
+          assert.ok([...f.r.querySelectorAll('[data-quick-camera="front"]')].some(b => !b.disabled));
+        } else {
+          const row = f.r.querySelector('[data-household-camera="front"]');
+          assert.equal(row.dataset.householdStatus, 'ending');
+          assert.equal(row.querySelector('[data-household-pause]').disabled, false);
+        }
+        assert.equal(f.waiting.length, 0);
+      } finally { f.close(); }
+    }
+  });
+
   test(sourcePath + ': a household member changes another camera while one end waits', async () => {
     const f = await fixture(false), button = (id, action) => f.r.querySelector(`[data-household-camera="${id}"] [data-household-${action}]`);
     try {
@@ -205,5 +237,80 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
       f.waiting[0].resolve({ok:false, ...f.answer.household_state()}); await settle();
       assert.match(toast(f), /could not be fully turned off/, 'back is still private');
     } finally { f.close(); }
+  });
+
+  const at = f => { const w = f.card.ownerDocument.defaultView, start = w.Date.now(); let now = start; w.Date.now = () => now; return ms => { now = start + ms; }; };
+  const ended = (f, id) => { delete f.paused[id]; f.waiting.at(-1).resolve({ok:true, phase:'active', results:[row(id, true)]}); };
+
+  test(sourcePath + ': S49 a second tap does nothing also when privacy ended at once', async () => {
+    for (const variant of [undefined, 'button', 'tile', 'compact']) for (const how of variant ? ['all'] : ['one', 'all', 'chosen']) {
+      const f = await fixture(true, variant ? {variant} : {}), clock = at(f);
+      try {
+        delete f.paused.back; f.answer.get_state = (state => () => ({...state(), cameras:[{camera_id:'front', name:'front'}]}))(f.answer.get_state);
+        await f.card._connectIntegration(); await settle();
+        const ending = f.card._runMutation('resume_camera', {cameras:['front'], operation_id:'end'});
+        clock(200); ended(f, 'front'); assert.equal(await ending, true); await settle();
+        const again = () => how === 'chosen' ? f.card._pause() : f.button(variant ? '[data-hat-action="pause_all_15"]' : how === 'one' ? '[data-quick-camera="front"]' : '[data-quick-all-minutes="15"]').click();
+        clock(500); again(); await settle();
+        assert.equal(f.waiting.length, 1, `${variant} ${how}`);
+        clock(900); again(); await settle();
+        assert.equal(ids(f), '[["resume_camera",["front"]],["pause_camera",["front"]]]');
+      } finally { f.close(); }
+    }
+  });
+
+  test(sourcePath + ': S50 "all" right after one end takes the other cameras', async () => {
+    for (const variant of [undefined, 'button', 'chosen']) for (const quick of [true, false]) {
+      const f = await fixture(true, variant === 'button' ? {variant} : {}), clock = at(f);
+      try {
+        delete f.paused.back; await f.card._connectIntegration(); await settle();
+        f.card._runMutation('resume_camera', {cameras:['front'], operation_id:'end'});
+        if (quick) { clock(100); ended(f, 'front'); await settle(); }
+        clock(400);
+        if (variant === 'chosen') f.card._pause(); else f.button(variant ? '[data-hat-action="pause_all_15"]' : '[data-quick-all-minutes="15"]').click();
+        await settle();
+        assert.equal(ids(f), '[["resume_camera",["front"]],["pause_camera",["back","yard"]]]', `${variant} ${quick}`);
+        assert.equal(f.card._cameraActions.front?.pending ?? false, !quick, 'the end goes on');
+      } finally { f.close(); }
+    }
+  });
+
+  test(sourcePath + ': S49 S50 the same for a household member', async () => {
+    const button = (f, id, action) => f.r.querySelector(`[data-household-camera="${id}"] [data-household-${action}]`);
+    for (const quick of [true, false]) {
+      const f = await fixture(false), clock = at(f);
+      try {
+        button(f, 'front', 'resume').click(); await settle();
+        if (quick) { clock(200); delete f.paused.front; f.waiting[0].resolve({ok:true, ...f.answer.household_state()}); await settle(); }
+        clock(500); button(f, 'front', 'pause').click(); await settle();
+        assert.equal(f.waiting.length, 1, 'a second tap');
+        f.button('[data-household-pause-all]').click(); await settle();
+        assert.equal(ids(f), '[["household_resume",["front"]],["household_pause",["yard"]]]');
+        clock(1000); button(f, 'front', 'pause').click(); await settle();
+        assert.equal(JSON.stringify(f.waiting[2]?.message.cameras), '["front"]');
+      } finally { f.close(); }
+    }
+    const f = await fixture(false), clock = at(f);
+    try {
+      f.button('[data-household-resume-all]').click(); clock(300); await settle();
+      f.button('[data-household-pause-all]').click(); await settle();
+      assert.equal(ids(f), '[["household_resume",["front","back"]],["household_pause",["yard"]]]');
+    } finally { f.close(); }
+  });
+
+  test(sourcePath + ': S51 no more time for privacy whose end failed', async () => {
+    for (const phase of ['partial', 'paused', 'error']) for (const variant of [undefined, 'button', 'tile', 'compact']) {
+      const f = await fixture(true, variant ? {variant, quick_actions:['extend_15', 'resume_all']} : {});
+      try {
+        const extend = () => f.button(variant ? '[data-hat-action="extend_15"]' : '[data-extend-camera="front"]');
+        const ends_at = new Date(Date.now() + 600000).toISOString();
+        f.paused.front = {...record, ends_at}; await f.card._connectIntegration(); await settle();
+        assert.ok(extend(), String(variant));
+        f.paused.front = {...record, ends_at, phase, resume_blocked:true}; await f.card._connectIntegration(); await settle();
+        assert.equal(extend(), null, `${variant} ${phase}`);
+        assert.ok(f.button(variant ? '[data-hat-action="resume_all"]' : '[data-resume-camera="front"]'), 'turning it off is what is left');
+        assert.equal(await f.card._extendPrivacy('front'), false);
+      } finally { f.close(); }
+    }
   });
 }

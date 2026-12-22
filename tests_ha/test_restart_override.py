@@ -83,6 +83,9 @@ async def test_reapply_pending_through_the_settle_window_never_ends_the_pause(
 
 
 class _NoMqtt:
+    async def async_start(self):
+        """Nothing to subscribe to."""
+
     def add_listener(self, _listener):
         return lambda: None
 

@@ -517,8 +517,11 @@ class FrigatePrivacyStorage:
         *,
         on_switches: list[str],
         on_channels: list[str] | None = None,
+        restore: bool = False,
     ) -> dict[str, Any] | None:
         """Record that a pause was overridden manually (switches or channels re-enabled).
+
+        ``restore``: the rest is turned on next; a restart in between must not lose that.
 
         Used for schedule-sourced pauses: the entry is kept so the scheduler
         does not immediately re-apply the window against the user's explicit
@@ -546,6 +549,7 @@ class FrigatePrivacyStorage:
                     else []
                 )
             )
+            paused["override_restore"] = "pending" if restore else None
             paused["phase"] = "active"
             paused["active"] = False
             paused["resume_blocked"] = False

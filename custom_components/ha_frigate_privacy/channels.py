@@ -15,7 +15,7 @@ import asyncio
 import logging
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from homeassistant.core import callback
@@ -26,7 +26,8 @@ from .const import DATA_CHANNELS, DOMAIN
 _LOGGER = logging.getLogger(__name__)
 
 READBACK_TIMEOUT = 5.0
-RETAINED_WAIT = 2.0
+# How long after subscribing the values that the broker keeps are waited for.
+RETAINED_WAIT = 5.0
 DISTURBANCE_WINDOW = 30.0
 UNAVAILABLE_STATES = {"unavailable", "unknown"}
 
@@ -202,6 +203,17 @@ async def async_set_channel(
     return "unavailable"
 
 
+async def async_read(items: Iterable[Any], bridge: "ChannelBridge | None") -> None:
+    """Make sure that stored channel targets can be read, also when Frigate's
+    configuration was not there yet when this integration was set up."""
+    wanted: dict[str, list[str]] = {}
+    for item in items:
+        if isinstance(item, dict) and item.get("via") == "mqtt" and item.get("topic"):
+            wanted.setdefault(item["topic"].rsplit("/", 2)[0], []).append(f"{item['topic']}/state")
+    for prefix, topics in wanted.items() if bridge is not None else ():
+        await bridge.async_ensure(prefix, topics)
+
+
 class ChannelBridge:
     """Subscribe to Frigate MQTT state topics and confirm /set commands."""
 
@@ -220,6 +232,7 @@ class ChannelBridge:
         self._cache: dict[str, str] = {}
         self._waiters: dict[str, list[tuple[str, asyncio.Future]]] = {}
         self._subscriptions: dict[str, list[Callable[[], None]]] = {}
+        self._subscribed_at: dict[str, float] = {}
         self._listeners: list[Callable[..., None]] = []
         self._disturbed: dict[str, float] = {}
         self._seq: dict[str, int] = {}
@@ -264,24 +277,40 @@ class ChannelBridge:
         return prefixes
 
     async def async_start(self) -> None:
+        """Subscribe to every Frigate known now; safe to repeat.
+
+        Frigate's configuration and MQTT can both appear long after this
+        integration was set up, so the restart guard calls this regularly.
+        """
         for prefix in self.known_prefixes():
             await self.async_ensure(prefix)
 
-    async def async_ensure(self, prefix: str | None) -> bool:
-        """Subscribe once per Frigate topic prefix; wait briefly for retained state."""
+    async def async_ensure(self, prefix: str | None, topics: Iterable[str] = ()) -> bool:
+        """Subscribe once per Frigate topic prefix and wait until ``topics`` were read.
+
+        The broker sends the values it keeps only after the subscription. Every
+        caller waits for them, not only the one that subscribed, but no longer
+        than RETAINED_WAIT after it: what has not come by then does not exist.
+        """
         if not prefix or not self.available():
             return False
-        if prefix in self._subscriptions:
-            return True
         async with self._lock:
-            if prefix in self._subscriptions:
-                return True
+            if not await self._subscribe_prefix(prefix):
+                return False
+        wanted = list(topics) or [f"{prefix}/available"]
+        for _ in range(round(RETAINED_WAIT * 10)):
+            if (all(topic in self._cache for topic in wanted)
+                    or time.monotonic() - self._subscribed_at[prefix] >= RETAINED_WAIT):
+                break
+            await asyncio.sleep(0.1)
+        return True
+
+    async def _subscribe_prefix(self, prefix: str) -> bool:
+        """Subscribe to one Frigate, unless that was done. The lock is held."""
+        if prefix not in self._subscriptions:
             handler = self._handler(prefix)
             unsubscribes: list[Callable[[], None]] = []
             available_topic = f"{prefix}/available"
-            loop = asyncio.get_running_loop()
-            retained = loop.create_future()
-            self._waiters.setdefault(available_topic, []).append(("*", retained))
             try:
                 for topic in (f"{prefix}/+/+/state", available_topic, f"{prefix}/profile/state"):
                     unsubscribes.append(await self._do_subscribe(topic, handler))
@@ -289,15 +318,9 @@ class ChannelBridge:
                 _LOGGER.warning("Could not subscribe to Frigate MQTT state (%s)", type(err).__name__)
                 for unsubscribe in unsubscribes:
                     unsubscribe()
-                self._drop_waiter(available_topic, retained)
                 return False
             self._subscriptions[prefix] = unsubscribes
-        try:
-            await asyncio.wait_for(retained, RETAINED_WAIT)
-        except (asyncio.TimeoutError, asyncio.CancelledError):
-            pass
-        finally:
-            self._drop_waiter(available_topic, retained)
+            self._subscribed_at[prefix] = time.monotonic()
         return True
 
     async def _do_subscribe(self, topic: str, handler: Callable[[Any], None]) -> Callable[[], None]:

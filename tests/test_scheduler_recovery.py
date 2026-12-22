@@ -19,6 +19,7 @@ def _load_scheduler():
         "homeassistant.const", types.ModuleType("homeassistant.const")
     )
     const.EVENT_HOMEASSISTANT_STARTED = "homeassistant_started"
+    const.EVENT_HOMEASSISTANT_STOP = "homeassistant_stop"
     core = sys.modules.setdefault(
         "homeassistant.core", types.ModuleType("homeassistant.core")
     )
@@ -57,11 +58,12 @@ def _load_scheduler():
     control.discover_frigate_cameras = None
     control.complete_scope = lambda *_args: {}
     control.seen_off = lambda *_args: {}
+    control.seen_on = lambda *_args: {}
     control.async_check_after_end = None
     control.async_dismiss = None
     control.async_note_user_off = None
 
-    async def supervise_again(_hass, _storage, _camera_id, state):
+    async def supervise_again(_hass, _storage, _camera_id, state, **_kwargs):
         return state
 
     control.async_supervise_again = supervise_again
@@ -70,6 +72,7 @@ def _load_scheduler():
         return None
 
     control.async_report_stopped_end = report_stopped_end
+    control.async_report_private_again = report_stopped_end
 
     async def nothing(*_args):
         return "none"
@@ -152,7 +155,7 @@ class _Storage:
         self.paused[camera_id]["phase"] = phase
         return deepcopy(self.paused[camera_id])
 
-    async def async_mark_overridden(self, camera_id, *, on_switches):
+    async def async_mark_overridden(self, camera_id, *, on_switches, restore=False):
         self.paused[camera_id]["overridden"] = True
         self.paused[camera_id]["overridden_switches"] = list(on_switches)
         self.paused[camera_id]["override_active_schedule_ids"] = list(
@@ -856,7 +859,7 @@ def test_mqtt_channel_turned_back_on_marks_pause_overridden():
     spec.loader.exec_module(real_failsafe)
 
     class _ChannelStorage(_Storage):
-        async def async_mark_overridden(self, camera_id, *, on_switches, on_channels=None):
+        async def async_mark_overridden(self, camera_id, *, on_switches, on_channels=None, restore=False):
             record = await super().async_mark_overridden(camera_id, on_switches=on_switches)
             self.paused[camera_id]["overridden_channels"] = list(on_channels or [])
             return record

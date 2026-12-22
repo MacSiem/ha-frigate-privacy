@@ -29,6 +29,7 @@ from .control import (
     _fresh_mqtt_value,
     _transition,
     frigate_instance,
+    something_runs,
 )
 from .scope import after_reapply, cut_missing, enforced_targets, incomplete, never_off
 from .status import fire_public_event
@@ -218,6 +219,8 @@ class FrigateRestartGuard:
             # anything else that is on now was turned on by someone meanwhile,
             # and the next check judges that.
             only = never_off(record) if reason == "pause_incomplete" and not interrupted else None
+            if record.get("ran_unnoticed") is False and something_runs(self.hass, record):
+                record = await self.storage.async_update_record(camera_id, ran_unnoticed=True) or record
             outcomes, channel_outcomes, ok = await self._reapply_record(record, prefix, only)
             problems = {value for value in outcomes.values() if value not in {"verified", "reapplied"}}
             problems.update(value for value in channel_outcomes.values() if value != "paused")
@@ -390,6 +393,8 @@ class FrigateRestartGuard:
 
     async def _async_restream_tick(self) -> None:
         try:
+            # Frigate's configuration or MQTT may have come after the start.
+            await self.bridge.async_start()
             await self.async_check_restream()
         except asyncio.CancelledError:
             raise

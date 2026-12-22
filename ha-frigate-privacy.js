@@ -1125,7 +1125,8 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
       end.cameras = end.cameras.filter(id => !taken.includes(id)); end.overruled.push(...taken);
     }
   };
-  // A second tap on "turn off" must not hit the "turn on" that appears in its place.
+  // A second tap on "turn off" must not hit the "turn on" that appears in its place,
+  // also when privacy has already ended by then. Other cameras answer at once.
   const FP_SECOND_TAP = 700;
   const FP_RECORD_PHASES = ['pausing','paused','partial','resuming','error'];
   // A pause of everything, not of a part an administrator chose. A schedule widens a pause (extension).
@@ -1369,7 +1370,7 @@ const createPanelToolbar = () => {
       this._notifications=null;this._notificationWire=null;this._notificationResult=null;this._notificationEpoch=0;this._notificationTimer=null;
       this._hardStop=null;this._hardStopRequest=null;this._hardStopWire=null;
       this._privacyEventConnection=null; this._privacyUnsubscribe=null; this._privacyEventGeneration=0; this._privacyEventSeq=0;
-      this._household=null; this._householdCalls=[]; this._householdEpoch=0; this._householdSettled=0; this._householdLast=[];
+      this._household=null; this._householdCalls=[]; this._householdEpoch=0; this._tapped=new Map();
     }
 
     connectedCallback() {
@@ -1434,7 +1435,9 @@ const createPanelToolbar = () => {
         hardStop:this._hardStop ? {active:this._hardStop.active, problem:this._hardStop.problem, endsAt:this._hardStop.endsAt} : null,
         actions:this._smallActions()};
     }
-    _extendTargets() { return this._visibleCameras().filter(camera => { const record = this._ownCameraRecord(this._paused, camera.camera_id); return record?.active !== false && record?.phase === 'paused' && !!fpIsoTime(record?.ends_at); }).map(camera => camera.camera_id); }
+    _extendTargets() { return this._visibleCameras().filter(camera => { const record = this._ownCameraRecord(this._paused, camera.camera_id); return record?.active !== false && record?.phase === 'paused' && this._canExtend(record); }).map(camera => camera.camera_id); }
+    // After an end that failed no time is running any more: what is left is to turn privacy off.
+    _canExtend(record) { return !!record && !record.resume_blocked && Number.isFinite(Date.parse(record.ends_at)); }
     // Same requests, confirmation and readback as the full card's buttons.
     _smallActions() {
       const pl = this._lang === 'pl', blocked = (ids, pausing) => !!(this._blocked(ids, pausing) || !this._recoveryReady || this._hardStopBlocks());
@@ -1727,19 +1730,20 @@ const createPanelToolbar = () => {
     _cameraCall(id) { return [...this._calls].find(call => call.cameras?.includes(id)); }
     // Privacy is being turned off, from this card or from anywhere else.
     _ending(id) { const call = this._cameraCall(id); return call ? call.command === 'resume_camera' : this._ownCameraRecord(this._paused, id)?.phase === 'resuming'; }
-    _secondTap(cameras) { return [...this._calls].some(call => call.command === 'resume_camera' && Date.now() - call.at < FP_SECOND_TAP && cameras.some(id => call.cameras.includes(id))); }
+    _markTapped(cameras) { const now = Date.now(); for (const id of cameras) this._tapped.set(id, now); }
+    _withoutSecondTap(cameras) { return cameras.filter(id => !(Date.now() - this._tapped.get(id) < FP_SECOND_TAP)); }
     async _runMutation(command, payload = {}) {
       if (!this._integrationAvailable || !this._recoveryReady) return false;
       if (command !== 'set_schedule' && this._hardStopBlocks()) return false;
       const epoch = this._requestEpoch; const seq = this._privacyEventSeq;
       const pausedIds = Object.keys(this._paused);
       const expectedIds = [...(payload.cameras?.length ? payload.cameras : command === 'resume_camera' && pausedIds.length ? pausedIds : this._cameras.map(camera => camera.camera_id))];
-      const call = {epoch,command,user:this._userId,at:Date.now(),overruled:[],cameras:command === 'set_schedule' ? null : [...expectedIds]}; if (this._blocked(call.cameras, command === 'pause_camera')) return false;
+      const call = {epoch,command,user:this._userId,overruled:[],cameras:command === 'set_schedule' ? null : [...expectedIds]}; if (this._blocked(call.cameras, command === 'pause_camera')) return false;
       if (command === 'pause_camera') fpOverrule(expectedIds, this._userId);
       if (command === 'pause_camera' && (['all','camera','live_view'].includes(payload.stream_type) || (Array.isArray(payload.features) && payload.features.some(item=>['camera','live_view'].includes(item))))) for (const id of expectedIds) this._previewPending.add(id);
       if (this._previewCamera && !this._previewAllowed(this._previewCamera)) this._closePreview();
       if (['pause_camera','resume_camera','extend_privacy'].includes(command)) for (const id of expectedIds) this._cameraActions[id] = {pending:true,code:'not_checked'};
-      this._calls.add(call); if (command === 'resume_camera') fpEnds.add(call); this._error = ''; this._mutationOutcome = {code:'not_checked',reason:'not_checked'}; this._updateUI();
+      this._calls.add(call); if (command === 'resume_camera') { fpEnds.add(call); this._markTapped(call.cameras); } this._error = ''; this._mutationOutcome = {code:'not_checked',reason:'not_checked'}; this._updateUI();
       let accepted = false; let outcome = 'unconfirmed'; let cameraResults = null; let failed = false;
       // Cameras that the same person made private again meanwhile are no longer part of this end.
       const answered = () => { if (call.overruled.length) expectedIds.splice(0, expectedIds.length, ...call.cameras); return !call.overruled.length || expectedIds.length > 0; };
@@ -1800,12 +1804,12 @@ const createPanelToolbar = () => {
     _combinedFeatures() { const scope=this._pauseStreamType; if(scope==='main') return ['recordings','snapshots']; if(['recordings','snapshots','detect','motion','audio_detection','review_alerts','review_detections'].includes(scope)) return [scope]; return null; }
     _pausePayloadScope() { const features=this._combinedFeatures(); return this._alsoPausePreview && features && features.every(scope=>this._selectedScopeSupported(scope)) ? {features:[...features,'live_view']} : {stream_type:this._pauseStreamType}; }
     _pause() {
-      const cameras=this._selectedCameraIds();if(!cameras.length||!this._selectedScopeSupported()||this._secondTap(cameras))return false;
+      const cameras=this._withoutSecondTap(this._selectedCameraIds());if(!cameras.length||!this._selectedScopeSupported())return false;
       const minutes=Math.max(1,Math.min(1440,Number.parseInt(this._customMinutes,10)||30));this._customMinutes=minutes;haToolsPersistence.save('ha-frigate-privacy-pause-minutes',minutes);
       return this._runMutation('pause_camera',{cameras,duration_minutes:minutes,...this._pausePayloadScope(),operation_id:this._newOperationId('pause')});
     }
     _quickPause(id,minutes) {
-      if(!this._visibleCameras().some(camera=>camera.camera_id===id&&this._scopeSupported(camera,this._pauseStreamType))||![15,30,60].includes(minutes)||this._secondTap([id]))return false;
+      if(!this._visibleCameras().some(camera=>camera.camera_id===id&&this._scopeSupported(camera,this._pauseStreamType))||![15,30,60].includes(minutes)||!this._withoutSecondTap([id]).length)return false;
       return this._runMutation('pause_camera',{cameras:[id],duration_minutes:minutes,...this._pausePayloadScope(),operation_id:this._newOperationId('quick-pause')});
     }
     _quickAllStrings() {
@@ -1817,7 +1821,7 @@ const createPanelToolbar = () => {
     _quickAllPaused() { return this._visibleCameras().filter(cam=>this._ownCameraRecord(this._paused,cam.camera_id)).map(cam=>cam.camera_id); }
     _quickPauseAll(minutes) {
       // Fixed Frigate processing scope; the Control tab scope draft is not reused.
-      const cameras=this._quickAllTargets();if(!cameras.length||![15,30,60].includes(minutes)||this._secondTap(cameras))return false;
+      const cameras=this._withoutSecondTap(this._quickAllTargets());if(!cameras.length||![15,30,60].includes(minutes))return false;
       return this._runMutation('pause_camera',{cameras,duration_minutes:minutes,stream_type:'all',operation_id:this._newOperationId('quick-pause-all')});
     }
     _buildQuickAll() {
@@ -1944,7 +1948,7 @@ const createPanelToolbar = () => {
     }
     _startFrigate() { if(!this._hardStop?.active||this._hardStopWire)return false;return this._runHardStop('start_frigate'); }
     _extendPrivacy(id) {
-      if(!this._visibleCameras().some(camera=>camera.camera_id===id)||!this._paused[id]?.active||!Number.isFinite(Date.parse(this._paused[id].ends_at)))return false;
+      if(!this._visibleCameras().some(camera=>camera.camera_id===id)||!this._paused[id]?.active||!this._canExtend(this._paused[id]))return false;
       return this._runMutation('extend_privacy',{cameras:[id],duration_minutes:15,operation_id:this._newOperationId('extend')});
     }
     _resume(cameraIds) {
@@ -2113,13 +2117,8 @@ const createPanelToolbar = () => {
       const format=createFormatUi.forHass(this._hass),clock=format.clock(value);
       return clock?`${this._lang==='pl'?' do':' until'} ${Date.parse(value)-Date.now()>20*3600000?`${format.date(value,true)} `:''}${clock}`:'';
     }
-    // A second tap or a held key must not hit the button that has just replaced the first one.
-    // Other cameras answer at once.
-    _householdTapped(cameras) { this._householdLast=[...(Date.now()-this._householdSettled<FP_SECOND_TAP?this._householdLast:[]),...cameras];this._householdSettled=Date.now(); }
-    _householdPress(command,cameras,all=false) {
-      if(Date.now()-(this._householdSettled||0)<FP_SECOND_TAP&&(all||cameras.some(id=>this._householdLast.includes(id))))return;
-      return this._householdAction(command,cameras);
-    }
+    // Here the answer to a request replaces the button as well, so it starts the same short wait (also for a held key).
+    _householdPress(command,cameras) { return this._householdAction(command,this._withoutSecondTap(cameras)); }
     // One request takes up to 64 cameras. Every group is tried, and one that failed is never hidden by another that worked.
     async _householdSend(command,cameras,userId) {
       let last=null,ok=true,failure=null;
@@ -2137,7 +2136,7 @@ const createPanelToolbar = () => {
       if(pausing)fpOverrule(cameras,this._userId);
       const pl=this._lang==='pl',userId=this._userId,active=this.shadowRoot.activeElement,row=active?.closest?.('[data-household-camera]')?.dataset.householdCamera;
       const call={command,user:userId,overruled:[],cameras:[...cameras]};this._householdCalls=[...this._householdCalls,call];
-      if(!pausing){fpEnds.add(call);this._householdTapped(cameras);}
+      if(!pausing){fpEnds.add(call);this._markTapped(cameras);}
       this._updateUI();let message='',kind='success';
       try{
         const result=await this._householdSend(command,cameras,userId);
@@ -2161,7 +2160,7 @@ const createPanelToolbar = () => {
         fpEnds.delete(call);
         if(this._userId===userId){
           this._householdCalls=this._householdCalls.filter(item=>item!==call);this._householdEpoch+=1;this._householdAt=Date.now();
-          const own=call.cameras.length>0;if(own)this._householdTapped(call.cameras);
+          const own=call.cameras.length>0;if(own)this._markTapped(call.cameras);
           this._updateUI();if(own)this._showToast(message,kind);
           if(own&&active&&!this.shadowRoot.activeElement&&(!document.activeElement||document.activeElement===document.body)){
             const scope=row===undefined?this.shadowRoot.querySelector('.household .form-actions'):[...this.shadowRoot.querySelectorAll('[data-household-camera]')].find(item=>item.dataset.householdCamera===row);
@@ -2398,7 +2397,7 @@ const createPanelToolbar = () => {
     _quickControls(cam) {
       const pl=this._lang==='pl',record=this._paused[cam.camera_id],ready=this._recoveryReady&&!this._hardStopBlocks(),disabled=this._blocked([cam.camera_id])||!ready, pauseDisabled=this._blocked([cam.camera_id],true)||!ready||!this._scopeSupported(cam,this._pauseStreamType);
       const ending=!!record&&this._ending(cam.camera_id);
-      if(record&&!ending)return `<div class="camera-quick-actions">${record.active&&Number.isFinite(Date.parse(record.ends_at))?`<button class="btn btn-secondary" data-extend-camera="${_esc(cam.camera_id)}" ${disabled?'disabled':''}>+15 min</button>`:''}<button class="btn btn-danger" data-resume-camera="${_esc(cam.camera_id)}" ${disabled?'disabled':''}>${pl?'Wznów':'Resume'}</button></div>`;
+      if(record&&!ending)return `<div class="camera-quick-actions">${record.active&&this._canExtend(record)?`<button class="btn btn-secondary" data-extend-camera="${_esc(cam.camera_id)}" ${disabled?'disabled':''}>+15 min</button>`:''}<button class="btn btn-danger" data-resume-camera="${_esc(cam.camera_id)}" ${disabled?'disabled':''}>${pl?'Wznów':'Resume'}</button></div>`;
       return `<div class="camera-quick-actions"><span>${pl?'Prywatność':'Privacy'}:</span>${[15,30,60].map(minutes=>`<button class="btn btn-secondary" data-quick-camera="${_esc(cam.camera_id)}" data-quick-minutes="${minutes}" aria-label="${_esc((pl?'Prywatność':'Privacy')+' · '+cam.name+' · '+minutes+' min')}" ${pauseDisabled?'disabled':''}>${minutes===60?'1 h':minutes+' min'}</button>`).join('')}${ending?`<button class="btn btn-danger" data-resume-camera="${_esc(cam.camera_id)}" disabled>${pl?'Wznów':'Resume'}</button>`:`<button class="btn btn-secondary" data-camera-more="${_esc(cam.camera_id)}" aria-label="${pl?'Więcej opcji':'More options'} · ${_esc(cam.name)}">⋯</button>`}</div>`;
     }
     _cameraTile(cam) {
@@ -2935,8 +2934,8 @@ const createPanelToolbar = () => {
       r.querySelectorAll('[data-quick-camera]').forEach(button=>button.addEventListener('click',()=>this._quickPause(button.dataset.quickCamera,Number(button.dataset.quickMinutes))));
       r.querySelectorAll('[data-household-pause]').forEach(button=>button.addEventListener('click',()=>this._householdPress('household_pause',[button.dataset.householdPause])));
       r.querySelectorAll('[data-household-resume]').forEach(button=>button.addEventListener('click',()=>this._householdPress('household_resume',[button.dataset.householdResume])));
-      r.querySelector('[data-household-pause-all]')?.addEventListener('click',()=>this._householdPress('household_pause',this._householdTargets('household_pause'),true));
-      r.querySelector('[data-household-resume-all]')?.addEventListener('click',()=>this._householdPress('household_resume',this._householdTargets('household_resume'),true));
+      r.querySelector('[data-household-pause-all]')?.addEventListener('click',()=>this._householdPress('household_pause',this._householdTargets('household_pause')));
+      r.querySelector('[data-household-resume-all]')?.addEventListener('click',()=>this._householdPress('household_resume',this._householdTargets('household_resume')));
       r.querySelectorAll('.household button').forEach(button=>button.addEventListener('keydown',event=>{if(event.repeat&&(event.key==='Enter'||event.key===' '))event.preventDefault();}));
       r.querySelector('[data-household-toggle]')?.addEventListener('change',event=>this._setHousehold(event.target.checked));
       r.querySelector('[data-literal-toggle]')?.addEventListener('change',event=>this._setLiteral(event.target.checked));

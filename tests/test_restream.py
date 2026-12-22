@@ -588,3 +588,123 @@ def test_frigate_restart_recreating_the_stream_closes_the_orphan_as_restored(mon
     assert not any(call[0] in {"PUT", "DELETE"} for call in backend.calls[seen:])
     assert not any(call[0] in {"PUT", "DELETE"} for call in backend.direct_calls[direct_seen:])
     assert storage.paused["front"]["restream"]["status"] == "restored"
+
+
+class _SlowGo2rtc(_Go2rtc):
+    """Answers after ``delay`` seconds; ``hangs``: methods that never answer. Remembers who asked at the same time."""
+
+    def __init__(self, cameras, delay=0.01, hangs=(), direct=True, no_direct_answer=False):
+        super().__init__()
+        self.sources = {name: SECRET for name in cameras}
+        self.streams = {name: {"producers": [], "consumers": []} for name in cameras}
+        self.direct, self.delay, self.hangs = direct, delay, set(hangs)
+        self.no_direct_answer, self.busy, self.together = no_direct_answer, 0, 0
+
+    async def answer(self, method, path, direct):
+        on_the_list = "streams" in path
+        if on_the_list:
+            self.busy += 1
+            self.together = max(self.together, self.busy)
+        try:
+            await asyncio.sleep(3600 if method in self.hangs or direct and self.no_direct_answer else self.delay)
+        finally:
+            if on_the_list:
+                self.busy -= 1
+
+
+def _slow_hass(backend, cameras):
+    hass = _hass_with(backend)
+    client = hass.data["frigate"]["frigate-1"]["client"]
+    real = client._session.request
+
+    class Answer:
+        def __init__(self, *args, **kwargs):
+            self.args, self.kwargs = args, kwargs
+
+        async def __aenter__(self):
+            await backend.answer(self.args[0], self.args[1], ":1984" in self.args[1])
+            return real(*self.args, **self.kwargs)
+
+        async def __aexit__(self, *_):
+            return False
+
+    client._session.request = Answer
+    return hass
+
+
+def _many(cameras):
+    config = {**_config(), "go2rtc": {"streams": {name: [MASKED] for name in cameras}},
+              "cameras": {name: {"live": {"streams": {name: name}}, "ffmpeg": {"inputs": []}} for name in cameras}}
+    return [_instance(config=config, camera=name) for name in cameras]
+
+
+CAMERAS = ["one", "two", "three", "four", "five", "six"]
+
+
+@pytest.mark.parametrize("direct", [True, False])
+def test_s52_only_one_request_at_a_time_reaches_the_stream_list(direct):
+    backend = _SlowGo2rtc(CAMERAS, direct=direct)
+    hass = _slow_hass(backend, CAMERAS)
+
+    async def all_at_once():
+        records = await asyncio.gather(*(restream.async_detach(hass, item) for item in _many(CAMERAS)))
+        assert [record["status"] for record in records] == ["detached"] * 6 and not backend.streams
+        back = await asyncio.gather(*(restream.async_restore(hass, record, 5) for record in records))
+        assert [record["status"] for record in back] == ["restored"] * 6 and len(backend.streams) == 6
+
+    run(all_at_once())
+    assert backend.together == 1
+
+
+def test_s52_waiting_for_a_stream_to_come_back_holds_nobody_up():
+    backend = _SlowGo2rtc(CAMERAS)
+    hass = _slow_hass(backend, CAMERAS)
+
+    async def go():
+        first, second, *_ = _many(CAMERAS)
+        record = await restream.async_detach(hass, first)
+        backend.put_effective = False
+        waiting = asyncio.ensure_future(restream.async_restore(hass, record, 3))
+        await asyncio.sleep(0.2)
+        started = asyncio.get_running_loop().time()
+        assert (await restream.async_detach(hass, second))["status"] == "detached"
+        assert asyncio.get_running_loop().time() - started < 0.5 and not waiting.done()
+        assert (await waiting)["status"] == "restore_failed"
+
+    run(go())
+
+
+@pytest.mark.parametrize("hangs", ["DELETE", "GET"])
+def test_s52_a_request_without_an_answer_holds_the_others_for_one_time_limit(monkeypatch, hangs):
+    monkeypatch.setattr(restream, "REQUEST_TIMEOUT", 0.3)
+    monkeypatch.setattr(restream, "PROBE_TIMEOUT", 0.1)
+    backend = _SlowGo2rtc(CAMERAS, hangs=[hangs])
+    hass = _slow_hass(backend, CAMERAS)
+
+    async def go():
+        started = asyncio.get_running_loop().time()
+        records = await asyncio.gather(*(restream.async_detach(hass, item) for item in _many(CAMERAS)))
+        # A camera sends four such requests; each waits at most once for its turn and once for its answer.
+        assert asyncio.get_running_loop().time() - started < 4 * 2 * 0.3
+        assert {record["status"] for record in records} <= {"unavailable", "failed", "detached"}, "tried again later"
+        backend.hangs.clear()
+        for record in records:
+            assert (await restream.async_enforce(hass, record))[1]["status"] == "detached"
+
+    run(go())
+    assert backend.together == 1 and not backend.streams
+
+
+def test_s52_a_closed_port_is_tried_once_for_cameras_that_ask_together(monkeypatch):
+    """go2rtc's own port often is not reachable: that must not add up over the cameras."""
+    monkeypatch.setattr(restream, "PROBE_TIMEOUT", 0.3)
+    backend = _SlowGo2rtc(CAMERAS, delay=0.001, no_direct_answer=True)
+    hass = _slow_hass(backend, CAMERAS)
+
+    async def go():
+        started = asyncio.get_running_loop().time()
+        records = await asyncio.gather(*(restream.async_detach(hass, item) for item in _many(CAMERAS)))
+        assert asyncio.get_running_loop().time() - started < 0.6
+        assert {(record["status"], record["via"]) for record in records} == {("detached", "frigate")}
+
+    run(go())

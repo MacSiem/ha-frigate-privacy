@@ -281,6 +281,9 @@ class _GuardStorage:
 
 
 class _NoMqtt:
+    async def async_start(self):
+        """Nothing to subscribe to."""
+
     def add_listener(self, _listener):
         return lambda: None
 

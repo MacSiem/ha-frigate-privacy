@@ -61,6 +61,7 @@ only to that camera and uses the current scope selection; the tile shows its
 confirmed result and backend deadline. **⋯** opens the full duration controls.
 During a finite manual pause, **+15 min** adds time without changing its scope,
 original channel states or restoration evidence. It does not retry failed targets.
+After privacy could not be turned off the button is not shown: turn privacy off once more.
 While privacy is ending the button waits. The `extend_privacy` action, or the button on another
 device, then keeps privacy on: everything goes off again, and if the old end time has passed,
 the new time counts from now.
@@ -69,7 +70,7 @@ Schedule-owned windows and indefinite pauses cannot be extended with this action
 privacy will end. The card then checks the backend result and fresh state.
 
 **Po polsku:** wybierz 15 min, 30 min albo 1 h przy kamerze. „+15 min” wydłuża
-jej bieżącą pauzę bez zmiany zakresu. „Wznów” wymaga potwierdzenia nazw kamer
+jej bieżącą pauzę bez zmiany zakresu. Nie ma go, gdy prywatności nie udało się wyłączyć. „Wznów” wymaga potwierdzenia nazw kamer
 i zakończenia prywatności. Termin i wynik pozostają widoczne pod kamerą.
 
 **Privacy for all** at the top of the card (also in compact mode) pauses every
@@ -221,14 +222,17 @@ back:
   integration's configuration data (version, MQTT topic prefix, camera config).
   Each channel is shown as supported, **not supported** or **unknown**. Without
   the Home Assistant MQTT integration connected to Frigate's broker, MQTT channels
-  are not supported. There is no HTTP fallback.
+  are not supported. There is no HTTP fallback. Frigate's configuration and MQTT may
+  also appear after Home Assistant has started. The first pause then waits up to
+  5 seconds for the current states; one that comes later is still acted on.
 - A channel counts as stopped only after a fresh state message or switch state
   confirms it. A timeout is reported as `readback_failed` and the pause as
   partial. Not supported or unknown channels are never reported as stopped, and
   an unknown channel keeps `privacy_enforced` off.
 - Channels are switched off before the camera entity; on resume the camera is
   turned on first, then the channels. Resume restores only values this integration
-  changed, and only while they still have the value it set. A channel that was told
+  changed, and only while they still have the value it set. A channel whose state cannot be
+  read is told to go on as well; if that is not confirmed, a notification names it. A channel that was told
   to go off but was not confirmed is told to go on again also when it still reads as
   on, because Frigate may carry out the first command late. A channel this
   integration turned off and that someone turns back on during the pause ends the
@@ -384,7 +388,8 @@ it off takes the controls away.
   that privacy is ending; other cameras can be changed meanwhile. Someone who turns privacy
   on again does not have to wait: the button for it works all the time, in the same card too,
   and everything is told to go off at once. The other buttons of that camera wait. In the
-  first moment after pressing "turn off" a second tap in the same place does nothing.
+  first moment (0.7 seconds) after pressing "turn off" a second tap does not turn privacy on
+  again, also when it has already ended by then. "All" then leaves out only that camera.
   Only a request for at least as much privacy stops the end. An administrator who asks for
   a part meanwhile (for example only detection) gets it after the end. If the end fails, all
   of it stays private and the card says so.
@@ -399,14 +404,24 @@ it off takes the controls away.
   - everything is on: privacy is over, as after any manual change;
   - only a part is on: it stays on and is not looked after any more. One notification names what
     is still off; turning privacy off once more in the card turns it on;
-  - everything is off: the camera stays private and is looked after, as described above.
+  - everything is off: the camera stays private and is looked after, as described above. One
+    notification says that privacy could not be turned off, because someone wanted that earlier.
 
   Turning privacy on again takes the whole camera to full privacy as usual.
+- **Nobody ended privacy, but a restart cut it short before the update to 6.11.** When Frigate was
+  missing for a few minutes after a start of Home Assistant, earlier versions stopped looking after
+  the camera, and Frigate could come back with everything on. The last request was for privacy, so
+  after the update the whole camera is private and looked after again. If something was running, one
+  notification says so once all of it is off, and how to turn privacy off. If its time was over in
+  the meantime, nothing is turned off: privacy ends as usual.
 - **Frigate refuses to turn something on**, for example a function that is not enabled in its
   configuration. When someone tried that shortly before privacy, the part is told to go on again
   at the end, but privacy ends without waiting for it. A notification names it about a minute later.
 - **Home Assistant restarts while privacy is ending.** Frigate Privacy finishes the end after
-  the start, as soon as Frigate's entities are there.
+  the start, as soon as Frigate's entities are there. This holds for an end by a person, by its
+  time and by a schedule, and for turning the rest on again after someone turned a part on. If
+  someone asked for privacy again just before the restart, the camera stays private instead, and
+  a notification says that privacy was not turned off.
 - **Privacy turned on again right after it ended.** Late commands from the pause before
   can still turn something on. For two minutes that does not end the new pause: what
   stays on for about 10 seconds is turned off again. The same applies when someone turned a
@@ -1034,7 +1049,16 @@ skończy, bo ktoś włączył kamerę lub jej funkcję, powiadomienie podaje kam
 Sama niczego tam nie wyłącza. Jeśli wszystko zostało już włączone ręcznie, prywatność jest
 zakończona. Jeśli włączona jest tylko część, ta część działa dalej, a jedno powiadomienie wymienia,
 co nadal jest wyłączone; włączysz to, wyłączając prywatność na karcie jeszcze raz. Jeśli wszystko jest wyłączone,
-kamera pozostaje prywatna.
+kamera pozostaje prywatna, a jedno powiadomienie mówi, że nie udało się wyłączyć prywatności.
+
+Inaczej jest, gdy prywatności nikt nie wyłączał, a przerwał ją tylko restart Home Assistant, po którym
+Frigate długo nie wracał. Ostatnim poleceniem było wtedy włączenie prywatności, więc po aktualizacji cała
+kamera znowu jest prywatna. Jeśli coś działało, powie o tym jedno powiadomienie. Jeśli czas prywatności
+już minął, nic nie jest wyłączane i prywatność normalnie się kończy.
+
+**Po polsku: dlaczego drugie stuknięcie zaraz po wyłączeniu prywatności nic nie robi?**
+Przez pierwsze 0,7 sekundy nie włącza ono prywatności z powrotem, także gdy zdążyła się już skończyć.
+„Wszystkie” pomija wtedy tylko tę kamerę.
 
 **Does this send data anywhere?**
 No telemetry is implemented. Schedules and state are stored locally by Home

@@ -37,10 +37,11 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote, urlsplit
+from weakref import WeakKeyDictionary
 
 from .const import DOMAIN, OPTION_RESTREAM_LITERAL_CREDENTIALS
 from .stream_coverage import local_reference, owned_aliases
@@ -109,6 +110,38 @@ def _go2rtc_base(client: Any) -> str | None:
     return f"http://[{host}]:{GO2RTC_PORT}" if ":" in host else f"http://{host}:{GO2RTC_PORT}"
 
 
+class _StreamList:
+    """go2rtc's list of streams in one Frigate: go2rtc does not protect it, so requests go one at a time.
+
+    Only a single request is inside, never the waiting for its effect. A request
+    that gets no turn within the time limit of one request is given up like
+    one without an answer: the pause or its end reads the list and tries again.
+    """
+
+    def __init__(self) -> None:
+        self.turn = asyncio.Lock()
+        self.base: str | None = None  # the last answer of _direct, and when it came
+        self.asked_at = -1.0
+
+    async def request(self, send: Callable[[], Awaitable[tuple[int | None, Any]]]) -> tuple[int | None, Any]:
+        try:
+            async with asyncio.timeout(REQUEST_TIMEOUT):
+                await self.turn.acquire()
+        except TimeoutError:
+            return None, None
+        try:
+            return await send()
+        finally:
+            self.turn.release()
+
+
+_LISTS: WeakKeyDictionary[Any, _StreamList] = WeakKeyDictionary()
+
+
+def _list_of(client: Any) -> _StreamList:
+    return _LISTS.setdefault(client, _StreamList())
+
+
 async def _direct(client: Any) -> str | None:
     """The go2rtc API base when it answers with a stream map, else ``None``.
 
@@ -117,8 +150,22 @@ async def _direct(client: Any) -> str | None:
     base = _go2rtc_base(client)
     if base is None:
         return None
-    status, body = await _http(client, "GET", f"{base}/api/streams", None, auth=False, timeout=PROBE_TIMEOUT)
-    return base if status == 200 and isinstance(body, dict) else None
+    streams, clock = _list_of(client), asyncio.get_running_loop().time
+    since, answered = clock(), False
+
+    async def ask() -> tuple[int | None, Any]:
+        nonlocal answered
+        if streams.asked_at < since:  # else another camera has asked meanwhile: a closed port is tried once
+            status, body = await _http(client, "GET", f"{base}/api/streams", None, auth=False, timeout=PROBE_TIMEOUT)
+            streams.base = base if status == 200 and isinstance(body, dict) else None
+            streams.asked_at = clock()
+        answered = True
+        return None, None
+
+    await streams.request(ask)
+    # Without a turn nothing is known about the port. Taken as closed, a password
+    # could go another way; as open, the next request fails and is tried again.
+    return streams.base if answered else base
 
 
 def _route(source: str, direct: str | None, allow: bool) -> str | None:
@@ -266,11 +313,11 @@ async def _request(client: Any, method: str, path: str, params: dict[str, str] |
 
 
 async def _http(
-    client: Any, method: str, url: str, params: dict[str, str] | None, *, auth: bool, timeout: float = REQUEST_TIMEOUT
+    client: Any, method: str, url: str, params: dict[str, str] | None, *, auth: bool, timeout: float | None = None
 ) -> tuple[int | None, Any]:
     """One request on the Frigate integration's session; never logs URL, params or body."""
     try:
-        async with asyncio.timeout(timeout):
+        async with asyncio.timeout(REQUEST_TIMEOUT if timeout is None else timeout):
             headers = await client.get_auth_headers() if auth else {}
             async with client._session.request(  # noqa: SLF001
                 method, url, params=params, headers=headers, ssl=client.validate_ssl,
@@ -290,27 +337,25 @@ async def _http(
 
 
 async def _streams(client: Any, direct: str | None = None) -> dict[str, Any] | None:
-    if direct is not None:
-        status, body = await _http(client, "GET", f"{direct}/api/streams", None, auth=False)
-    else:
-        status, body = await _request(client, "GET", "api/go2rtc/streams")
+    status, body = await _list_of(client).request(
+        lambda: _http(client, "GET", f"{direct}/api/streams", None, auth=False) if direct is not None
+        else _request(client, "GET", "api/go2rtc/streams"))
     return body if status == 200 and isinstance(body, dict) else None
 
 
 async def _delete(client: Any, direct: str | None, alias: str) -> int | None:
-    if direct is not None:
-        status, _ = await _http(client, "DELETE", f"{direct}/api/streams", {"src": alias}, auth=False)
-    else:
-        status, _ = await _request(client, "DELETE", f"api/go2rtc/streams/{quote(alias, safe='')}")
+    status, _ = await _list_of(client).request(
+        lambda: _http(client, "DELETE", f"{direct}/api/streams", {"src": alias}, auth=False) if direct is not None
+        else _request(client, "DELETE", f"api/go2rtc/streams/{quote(alias, safe='')}"))
     return status
 
 
 async def _put(client: Any, route: str, direct: str | None, alias: str, source: str) -> None:
     # The source holds credentials: one request, nothing kept or logged.
-    if route == "go2rtc" and direct is not None:
-        await _http(client, "PUT", f"{direct}/api/streams", {"name": alias, "src": source}, auth=False)
-    else:
-        await _request(client, "PUT", f"api/go2rtc/streams/{quote(alias, safe='')}", params={"src": source})
+    await _list_of(client).request(
+        lambda: _http(client, "PUT", f"{direct}/api/streams", {"name": alias, "src": source}, auth=False)
+        if route == "go2rtc" and direct is not None
+        else _request(client, "PUT", f"api/go2rtc/streams/{quote(alias, safe='')}", params={"src": source}))
 
 
 def _consumers(streams: Mapping[str, Any], aliases: list[str]) -> int:

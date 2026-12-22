@@ -193,6 +193,13 @@ def channels_untried(record: dict[str, Any]) -> list[str]:
             if isinstance(item, dict) and item.get("reason") == _NO_CONFIG]
 
 
+def channels_unread(record: dict[str, Any]) -> list[str]:
+    """Channels that Frigate has, but whose state had not come when the pause looked at them."""
+    outcomes = record.get("channel_outcomes") or {}
+    return [name for name, item in (record.get("channel_capabilities") or {}).items()
+            if isinstance(item, dict) and item.get("status") == "supported" and outcomes.get(name) == "unknown"]
+
+
 def config_missing(record: dict[str, Any]) -> bool:
     """Whether the stream or a channel may still work because Frigate's configuration was not there yet.
 
