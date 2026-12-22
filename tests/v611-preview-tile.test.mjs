@@ -127,7 +127,7 @@ for (const path of ['ha-frigate-privacy.js', 'custom_components/ha_frigate_priva
   });
 
   test(path + ': the message after a pause names what was really paused (EN and PL)', async () => {
-    const only = {en:/^Only the live view .* Frigate Privacy panel is paused\. Recording and detection in Frigate were not changed/, pl:/^Wstrzymano tylko podgląd .* w panelu Frigate Privacy\. Nagrywania i detekcji we Frigate nie zmieniono/};
+    const only = {en:/^The live view .* Frigate Privacy panel is paused\. This did not change recording or detection in Frigate/, pl:/^Wstrzymano podgląd .* w panelu Frigate Privacy\. Nie zmieniło to nagrywania ani detekcji we Frigate/};
     const frigate = {en:/requested Frigate pause/, pl:/pauzę we Frigate/}, live = {en:/^Live view of the selected cameras/, pl:/^Wstrzymano podgląd wybranych kamer/};
     for (const language of ['en', 'pl']) {
       const f = await fixture({language});
@@ -137,6 +137,8 @@ for (const path of ['ha-frigate-privacy.js', 'custom_components/ha_frigate_priva
         assert.match(single, only[language]);
         assert.doesNotMatch(single, frigate[language]);
         assert.doesNotMatch(single, /go2rtc/);
+        // The camera may already be in full privacy, so the message must not claim that nothing else is paused.
+        assert.doesNotMatch(single, /^Only|\bonly\b|tylko/);
         const both = await say({features:['motion', 'live_view']});
         assert.match(both, live[language]);
         assert.match(both, frigate[language]);
