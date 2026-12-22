@@ -33,7 +33,9 @@ def describe_event(event_type: str, data: dict) -> dict[str, str]:
     kind = next((key for key, value in PUBLIC_EVENTS.items() if value == event_type), "")
     message = _MESSAGES.get(kind, "privacy state changed")
     scope = data.get("scope")
-    if scope and kind in {"paused", "partial"}:
+    if kind == "paused" and scope and scope != "all":
+        message = f"only part of the camera functions paused (scope: {scope}); the camera may still record"
+    elif scope and kind in {"paused", "partial"}:
         message = f"{message} (scope: {scope})"
     reason = data.get("reason")
     if reason and kind in {"partial", "failed", "resumed"}:

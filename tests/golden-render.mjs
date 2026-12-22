@@ -33,6 +33,7 @@ export async function renderGolden(source, {config, admin, language}) {
       const action = message.type.split('/').at(-1);
       if (action === 'get_state') return JSON.parse(JSON.stringify(state));
       if (action === 'get_periods') return null;
+      if (action === 'household_state') return {allowed:false};
       throw new Error('unexpected ' + message.type);
     }};
   const card = w.document.createElement('ha-frigate-privacy');

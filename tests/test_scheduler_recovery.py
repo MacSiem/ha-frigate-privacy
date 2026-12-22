@@ -51,6 +51,7 @@ def _load_scheduler():
     control = types.ModuleType("fpr_scheduler_recovery.control")
     control.async_finalize_recovery_pending = None
     control.async_pause_cameras = None
+    control._camera_lock = lambda *_args: asyncio.Lock()
     control.async_recover_transitions = None
     control.async_resume_camera = None
     control.discover_frigate_cameras = None

@@ -64,13 +64,13 @@ class FrigatePrivacyHubEntity(Entity):
         """Same authority as the privacy actions, checked before any planning.
 
         With the administrator's household option on, an active non-admin user
-        may pause or resume through these entities as well.
+        may pause or resume through these entities as well. Returns the actor.
         """
         import types  # noqa: PLC0415
         from . import async_require_privacy_actor  # noqa: PLC0415 - avoid import cycle
 
         context = self._context or types.SimpleNamespace(user_id=None, id=None)
-        await async_require_privacy_actor(self.hass, types.SimpleNamespace(context=context, data={}))
+        return await async_require_privacy_actor(self.hass, types.SimpleNamespace(context=context, data={}))
 
     async def _call_cameras(self, service, cameras, **data):
         """Forward to the guarded action with the caller's own context."""

@@ -320,7 +320,8 @@ or script, explicitly select its entity under **Trusted automations and scripts*
 in the integration options. Review its triggers and actions first: this delegates
 privacy control to that action. Only its real running HA context is accepted;
 a matching state name or parent context is insufficient. Revoking trust applies to
-the next action. Direct household-user calls remain denied. The card provides examples
+the next action. Direct calls by household members
+are denied unless the option below is on. The card provides examples
 and opens HA editors; it does not silently create helpers or automations.
 
 ### For household members (non-admin)
@@ -328,14 +329,31 @@ and opens HA editors; it does not silently create helpers or automations.
 **Option in the card (6.11).** An administrator can turn on **Household members can
 turn camera privacy on and off** in the card's **Actions** tab (or in the integration
 options). A household member then sees, in the same card, a camera list with
-**Turn privacy on** and **Turn privacy off**. It always uses the full scope (Frigate
-processing and the restream cut), without a deadline. A household member cannot end
-a schedule window, change schedules, scopes or any setting, or call other actions.
-The logbook and the card show who turned privacy on. The option is off by default;
-turning it off removes the controls at once. The `pause_camera` and `resume_camera`
-actions accept a household member under the same rule: a narrower `stream_type` or
-`features` is refused, and the camera privacy switches and timer buttons use the full
-scope for them whatever default scope is selected.
+**Turn privacy on** and **Turn privacy off**. The option is off by default; turning
+it off takes the controls away.
+
+- **Always complete.** A household member always gets full privacy: the camera stops
+  recording and detecting and its live view is turned off, whatever default scope an
+  administrator selected. This also applies to the `pause_camera` action, the privacy
+  switches and the timer buttons. A request for only some functions (`stream_type`
+  other than `all`, or `features`) is refused.
+- **When an administrator paused only some functions**, the card says that the camera
+  may still record. One press on **Turn full privacy on** pauses the rest; what is
+  already paused stays paused meanwhile. If both have an end time, the later one
+  counts; otherwise there is none. Turning privacy off then ends the
+  administrator's pause as well.
+- **"Privacy on" means confirmed.** The card says it only when everything was
+  confirmed as stopped. Otherwise it says that privacy is not complete and offers
+  another try. The action, the switches and the buttons show an error then.
+- **Not allowed:** ending privacy that a schedule holds, and changing schedules,
+  scopes or any other setting.
+
+While the option is on, the privacy switches read **on** only for complete, confirmed
+privacy. With only some functions paused they read **unknown**, for administrators
+too. With the option off they work as before. `sensor.<camera>_privacy_state` has the
+attribute `full_privacy`, which is `true` only for complete, confirmed privacy.
+The other sensors describe the chosen scope, so "Paused" there can mean
+only some functions. The logbook shows who turned privacy on.
 
 **Helper path.** Without the option, the card, the camera privacy switches and the
 timer buttons are administrator-only.
@@ -372,17 +390,30 @@ title: Frigate Privacy
 entities:
   - entity: input_boolean.frigate_privacy
     name: "Camera privacy (all)"
-  - binary_sensor.front_door_privacy_active
+  - type: attribute
+    entity: sensor.front_door_privacy_state
+    attribute: full_privacy
+    name: "Front door: privacy complete"
 ```
 
+The toggle shows what was asked for; the second row shows whether it is complete.
 The toggle pauses all cameras (Frigate processing, no deadline) and resumes them.
 Anyone who can change the helper can change camera privacy, so review who can see
-that dashboard. Direct calls by a household member remain denied.
+that dashboard. A camera with only some functions paused is taken to full privacy too.
+Without the option, direct calls by a household member remain denied.
 
 **Dla domowników:** administrator może w zakładce **Akcje** włączyć opcję
 „Domownik może włączać i wyłączać prywatność kamer”. Domownik widzi wtedy listę kamer
-z przyciskami prywatności (pełny zakres, bez terminu); nie może zakończyć okna
-harmonogramu ani zmienić ustawień, a dziennik pokazuje, kto włączył prywatność.
+z przyciskami prywatności. Zawsze włącza pełną prywatność: kamera przestaje nagrywać
+i wykrywać ruch, a jej podgląd się wyłącza. Jeśli administrator wstrzymał tylko część
+funkcji, karta mówi, że kamera może nadal nagrywać, a jedno naciśnięcie „Włącz pełną
+prywatność” wstrzymuje resztę; to, co już wstrzymane, takie zostaje. Gdy obie pauzy
+mają termin, liczy się późniejszy, a w innym razie terminu nie ma. „Prywatność
+włączona” pojawia się dopiero po potwierdzeniu wszystkiego.
+Domownik nie może zakończyć prywatności z harmonogramu ani zmienić ustawień,
+a dziennik pokazuje, kto włączył prywatność. Gdy opcja jest włączona, przełączniki
+prywatności pokazują „włączone” tylko przy pełnej, potwierdzonej prywatności;
+przy częściowej ich stan jest nieznany, także dla administratora.
 Bez tej opcji domownik widzi w karcie tylko krótkie zdanie, że prywatnością kamer
 zajmuje się administrator. Zamiast opcji administrator może utworzyć pomocnik
 `input_boolean.frigate_privacy` i powyższą automatyzację, a następnie wybrać ją

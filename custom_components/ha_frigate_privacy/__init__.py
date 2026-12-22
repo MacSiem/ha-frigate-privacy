@@ -207,7 +207,10 @@ def _async_register_services(hass: HomeAssistant) -> None:
         return
 
     async def _handle_pause(call: ServiceCall):
-        await async_require_privacy_actor(hass, call)
+        actor = await async_require_privacy_actor(hass, call)
+        household = actor == "household"
+        if household:
+            _require_household_control(hass)
         _require_frigate_running(hass)
         _require_recovery_ready(hass)
         features = call.data.get("features")
@@ -216,9 +219,14 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 translation_domain=DOMAIN,
                 translation_key="stream_type_and_features",
             )
+        # A household member (directly or through a trusted automation) never
+        # stays with the part an administrator paused. An administrator's own
+        # request leaves an existing pause as it is.
+        complete = (household or actor == "automation") and not features and call.data.get("stream_type") in {None, "all"}
+        storage = hass.data[DOMAIN][DATA_STORAGE]
         result = await async_pause_cameras(
             hass,
-            hass.data[DOMAIN][DATA_STORAGE],
+            storage,
             _service_camera_refs(call),
             duration_minutes=call.data.get("duration_minutes"),
             stream_type=call.data.get("stream_type") or "all",
@@ -226,11 +234,20 @@ def _async_register_services(hass: HomeAssistant) -> None:
             context=call.context,
             operation_id=call.data.get("operation_id"),
             **({"features": list(features)} if features else {}),
+            **({"complete": True} if complete else {}),
         )
+        if household:
+            from .household import async_all_on  # noqa: PLC0415 - avoid import cycle
+            result["ok"] = await async_all_on(hass, storage, result)
         from .websocket_api import _kick_scheduler_watch
         _kick_scheduler_watch(hass)
         if getattr(call, "return_response", False):
             return _pause_response(result)
+        if household and not result["ok"]:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="household_pause_incomplete",
+            )
         return None
 
     async def _handle_status(call: ServiceCall):
@@ -287,11 +304,13 @@ def _async_register_services(hass: HomeAssistant) -> None:
 
     async def _handle_resume(call: ServiceCall) -> None:
         actor = await async_require_privacy_actor(hass, call)
+        if actor == "household":
+            _require_household_control(hass)
         _require_frigate_running(hass)
         _require_recovery_ready(hass)
         if actor == "household":
             await _refuse_household_schedule_resume(hass, _service_camera_refs(call))
-        await async_resume_cameras(
+        result = await async_resume_cameras(
             hass,
             hass.data[DOMAIN][DATA_STORAGE],
             _service_camera_refs(call),
@@ -300,6 +319,11 @@ def _async_register_services(hass: HomeAssistant) -> None:
         )
         from .websocket_api import _kick_scheduler_watch
         _kick_scheduler_watch(hass)
+        if actor == "household" and isinstance(result, dict) and not result.get("ok"):
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="household_resume_incomplete",
+            )
 
     async def _handle_extend(call: ServiceCall) -> None:
         await _async_require_admin(hass, call)
@@ -420,6 +444,16 @@ async def _refuse_household_schedule_resume(hass: HomeAssistant, refs: list[str]
                 translation_domain=DOMAIN,
                 translation_key="household_schedule_active",
             )
+
+
+def _require_household_control(hass: HomeAssistant) -> None:
+    """The two checks below, in words for someone who does not run Home Assistant."""
+    from .hard_stop import refuses_camera_requests  # noqa: PLC0415
+
+    if refuses_camera_requests(hass):
+        raise HomeAssistantError(translation_domain=DOMAIN, translation_key="household_frigate_stopped")
+    if not hass.data.get(DOMAIN, {}).get(DATA_RECOVERY_READY, False):
+        raise HomeAssistantError(translation_domain=DOMAIN, translation_key="household_not_ready")
 
 
 def _require_recovery_ready(hass: HomeAssistant) -> None:

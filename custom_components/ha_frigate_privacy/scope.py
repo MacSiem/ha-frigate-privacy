@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .const import CUSTOM_SCOPE, FEATURES
 
 def enforced_targets(record: dict[str, Any]) -> tuple[list[str], str | None]:
     """Every target a pause owns: the switches it turned off, those already off
@@ -73,3 +74,28 @@ def adopt_unknown_targets(record: dict[str, Any], outcomes: dict[str, str]) -> d
         updates["target_outcomes"] = target_outcomes
         updates["unavailable"] = [entity_id for entity_id in unavailable if entity_id not in seen]
     return updates
+
+
+def full_scope(record: dict[str, Any]) -> bool:
+    """Whether a pause covers everything, not a part an administrator chose.
+
+    A pause that a schedule took over (``extension``) was widened to the full
+    scope; records written before 6.11.0 kept the narrower scope name then.
+    """
+    if record.get("extension"):
+        return True
+    features = record.get("features")
+    if features or record.get("stream_type") == CUSTOM_SCOPE:
+        return set(features or ()) >= set(FEATURES) - {"live_view"}
+    return (record.get("stream_type") or "all") == "all"
+
+
+def can_complete(record: dict[str, Any]) -> bool:
+    """Whether a settled pause may be taken to the full scope now.
+
+    Not while Frigate itself is interrupted: the restart guard owns the pause
+    then. A target that did not obey the guard's own attempt may be tried again.
+    """
+    return (record.get("phase") or "paused") in {"paused", "partial"} and not (
+        record.get("resume_blocked") or record.get("interruption")
+    )

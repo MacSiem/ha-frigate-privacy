@@ -49,6 +49,8 @@ EVENT_CALL_SERVICE = "call_service"  # homeassistant.const.EVENT_CALL_SERVICE
 REAPPLY_RETRY_FIRST = timedelta(seconds=15)
 REAPPLY_RETRY_MAX = timedelta(minutes=5)
 _UNAVAILABLE_STATES = {"unavailable", "unknown"}
+# Any other request that changes a pause changes at least one of these.
+_VERIFY_KEYS = ("phase", "generation", "started_at", "updated_at", "verifying_targets")
 
 
 def _private_notification_id(kind: str, camera_id: str) -> str:
@@ -635,29 +637,51 @@ class FrigatePrivacyScheduler:
         """While an on target may be an echo, the pause is not reported as confirmed."""
         if sorted(state.get("verifying_targets") or []) == sorted(targets):
             return
-        prior = state.get("verify_from") or state.get("phase") or "paused"
-        updates: dict[str, Any] = {"verifying_targets": list(targets), "verify_from": prior}
-        if not state.get("verifying_targets"):
-            updates["reason_before_verify"] = state.get("reason")
-        await self.storage.async_transition_paused(camera_id, "partial", reason="verifying_state_change", **updates)
+        from .control import _camera_lock  # noqa: PLC0415 - shared with resilience
+
+        async with _camera_lock(self.storage, camera_id):
+            current = await self.storage.async_get_paused(camera_id)
+            if not current or any(current.get(key) != state.get(key) for key in _VERIFY_KEYS):
+                # Another request changed the pause meanwhile: what was read
+                # before says nothing about it. Judge it afresh.
+                self._create_task(self.async_tick())
+                return
+            prior = state.get("verify_from") or state.get("phase") or "paused"
+            updates: dict[str, Any] = {"verifying_targets": list(targets), "verify_from": prior}
+            if not state.get("verifying_targets"):
+                updates["reason_before_verify"] = state.get("reason")
+            await self.storage.async_transition_paused(
+                camera_id, "partial", reason="verifying_state_change", **updates
+            )
         notify_record_changed(self.hass, camera_id)
         self.hass.bus.async_fire(EVENT_STATE_CHANGED, {})
 
     async def _async_end_verifying(self, camera_id: str, state: dict[str, Any]) -> None:
         """Every target is off again: it was an echo, the pause stays as it was."""
-        prior = state.get("verify_from") or "paused"
-        now = datetime.now(timezone.utc).isoformat()
-        await self.storage.async_transition_paused(
-            camera_id, prior, verifying_targets=None, verify_from=None,
-            reason=state.get("reason_before_verify"), reason_before_verify=None,
-            **({"last_verified_state": prior, "observed_at": now} if prior == "paused" else {}),
-        )
+        from .control import _camera_lock  # noqa: PLC0415 - shared with resilience
+
+        async with _camera_lock(self.storage, camera_id):
+            current = await self.storage.async_get_paused(camera_id)
+            if not current or any(current.get(key) != state.get(key) for key in _VERIFY_KEYS):
+                self._create_task(self.async_tick())
+                return
+            prior = state.get("verify_from") or "paused"
+            now = datetime.now(timezone.utc).isoformat()
+            await self.storage.async_transition_paused(
+                camera_id, prior, verifying_targets=None, verify_from=None,
+                reason=state.get("reason_before_verify"), reason_before_verify=None,
+                **({"last_verified_state": prior, "observed_at": now} if prior == "paused" else {}),
+            )
         notify_record_changed(self.hass, camera_id)
         self.hass.bus.async_fire(EVENT_STATE_CHANGED, {})
 
     def reapplying(self) -> list[str]:
         """Cameras whose pause is being re-applied until its targets read back off."""
         return sorted(self._reapply)
+
+    def restoring(self, camera_id: str, state: dict[str, Any]) -> bool:
+        """Whether a re-apply is due for this pause and nothing has confirmed it since this run started."""
+        return camera_id in self._reapply and not self._verified_this_run(state)
 
     def _arm_reapply_tick(self) -> None:
         """One owned tick at the earliest pending re-apply."""

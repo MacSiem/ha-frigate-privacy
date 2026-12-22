@@ -38,6 +38,7 @@ def entities(monkeypatch):
     const.EVENT_STATE_CHANGED = 'state_changed'
     monkeypatch.setitem(sys.modules, 'homeassistant.const', const)
     package = types.ModuleType('entity_contract'); package.__path__ = [str(PKG)]
+    package.household_allowed = lambda hass: False
     monkeypatch.setitem(sys.modules, 'entity_contract', package)
     monkeypatch.setitem(sys.modules, 'entity_contract.control', control)
     result = {}

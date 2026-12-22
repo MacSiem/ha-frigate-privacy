@@ -329,6 +329,18 @@
     },
     "household_schedule_active": {
       "message": "A privacy schedule is active for this camera. Only an administrator can end it early."
+    },
+    "household_pause_incomplete": {
+      "message": "Privacy is not complete. The camera may still record. Try again, or ask an administrator."
+    },
+    "household_resume_incomplete": {
+      "message": "Privacy could not be fully turned off. Try again, or ask an administrator."
+    },
+    "household_frigate_stopped": {
+      "message": "Frigate is stopped, or is being stopped or started. Camera privacy can be changed when it is running again."
+    },
+    "household_not_ready": {
+      "message": "Frigate Privacy is still starting. Try again in a moment."
     }
   }
 }

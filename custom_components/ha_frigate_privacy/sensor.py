@@ -4,6 +4,7 @@ from homeassistant.core import callback
 from .const import DATA_RECOVERY_READY, DATA_STORAGE, DOMAIN, EVENT_STATE_CHANGED, PRIVACY_STATES
 from .entity import FrigatePrivacyEntity, async_setup_camera_entities, finite_deadline
 from .hub_entity import HUB_DEVICE_INFO, FrigatePrivacyHubEntity
+from .household import household_status
 from .status import privacy_state
 
 
@@ -39,7 +40,9 @@ class FrigatePrivacyState(FrigatePrivacyEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self):
-        return {'resume_blocked': bool((self._record or {}).get('active', True) and (self._record or {}).get('resume_blocked'))}
+        # full_privacy: everything is paused and confirmed, not only a chosen part.
+        return {'resume_blocked': bool((self._record or {}).get('active', True) and (self._record or {}).get('resume_blocked')),
+                'full_privacy': household_status(self.hass, self._camera_id, self._record) == 'on'}
 
 
 class FrigatePrivacyOutcome(SensorEntity):

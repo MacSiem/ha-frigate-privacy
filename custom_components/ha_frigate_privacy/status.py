@@ -94,15 +94,17 @@ def fire_public_event(
     if event_type is None or bus is None:
         return
     record = record or {}
+    # A schedule or a full request widened this pause: it covers everything.
+    widened = bool(record.get("extension"))
     data = {
         "camera_id": camera_id,
-        "scope": record_scope(record),
+        "scope": "all" if widened else record_scope(record),
         "phase": phase or privacy_state(record),
         "source": source if source in EVENT_SOURCES else record_source(record),
         "ends_at": record.get("ends_at"),
         "operation_id": operation_id or record.get("operation_id"),
     }
-    if record.get("features"):
+    if record.get("features") and not widened:
         data["features"] = list(record["features"])
     if reason:
         data["reason"] = reason

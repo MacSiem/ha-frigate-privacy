@@ -404,7 +404,9 @@ def test_household_option_allows_only_pause_and_resume():
         assert control_calls == []
 
         on = _household_hass(True)
-        await handlers(on, const_module.SERVICE_PAUSE_CAMERA)(_call("member", camera="front", duration_minutes=30))
+        # The double confirms only a part: a member is told so, never left with silence.
+        await _expect(handlers(on, const_module.SERVICE_PAUSE_CAMERA),
+                      _call("member", camera="front", duration_minutes=30), HomeAssistantError)
         await handlers(on, const_module.SERVICE_RESUME_CAMERA)(_call("member", camera="front"))
         assert [item[0] for item in control_calls] == ["pause", "resume"]
         assert control_calls[0][2]["context"].user_id == "member"

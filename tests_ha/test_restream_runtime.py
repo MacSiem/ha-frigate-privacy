@@ -164,7 +164,7 @@ async def test_household_ws_pause_and_resume_only_with_option(
 
     async def pause(hass_, storage_, refs, **kwargs):
         calls.append(("pause", refs, kwargs["stream_type"], kwargs["context"].user_id))
-        storage.records["bedroom"] = {"phase": "paused", "source": "manual"}
+        storage.records["bedroom"] = {"phase": "paused", "source": "manual", "stream_type": "all", "camera_toggled": True}
         return {"ok": True, "phase": "paused"}
 
     async def resume(hass_, storage_, refs, **kwargs):
@@ -190,6 +190,7 @@ async def test_household_ws_pause_and_resume_only_with_option(
     assert calls == [("pause", ["bedroom"], "all", hass_read_only_user.id)]
     camera = response["result"]["cameras"][0]
     assert camera == {"camera_id": "bedroom", "name": '<img src=x onerror="alert(1)">', "private": True,
+                      "partial_scope": False, "status": "on", "can_turn_on": False,
                       "phase": "paused", "ends_at": None, "schedule": False}
 
     # Settings stay admin-only even with the option on.

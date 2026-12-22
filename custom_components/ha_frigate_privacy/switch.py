@@ -3,6 +3,17 @@ from homeassistant.components.switch import SwitchEntity
 from .const import DATA_STORAGE, DOMAIN, SERVICE_PAUSE_CAMERA, SERVICE_RESUME_CAMERA
 from .entity import FrigatePrivacyEntity, async_setup_camera_entities
 from .hub_entity import FrigatePrivacyHubEntity
+from .household import household_status
+
+
+def _household_mode(hass):
+    """With the household option on, "on" must mean complete privacy for everyone.
+
+    A narrower or unconfirmed pause then reads as unknown, and Home Assistant
+    offers both "on" (take it to the full scope) and "off".
+    """
+    from . import household_allowed  # noqa: PLC0415 - avoid import cycle
+    return household_allowed(hass)
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -16,6 +27,8 @@ class FrigatePrivacySwitch(FrigatePrivacyEntity, SwitchEntity):
     @property
     def is_on(self):
         if self._record and self._record.get('active', True):
+            if _household_mode(self.hass):
+                return True if household_status(self.hass, self._camera_id, self._record) == 'on' else None
             return True if self._record.get('phase') == 'paused' else None
         return False
 
@@ -32,11 +45,17 @@ class FrigatePrivacyAllCamerasSwitch(FrigatePrivacyHubEntity, SwitchEntity):
     def __init__(self, storage):
         super().__init__(storage, 'all_cameras_privacy')
 
+    def _status(self, cid):
+        return household_status(self.hass, cid, self._records.get(cid))
+
     @property
     def is_on(self):
         ids = self._scope_ids()
         if not ids:
             return False
+        if _household_mode(self.hass):
+            states = {self._status(cid) for cid in ids}
+            return None if states - {'on', 'off'} else states == {'on'}
         if any((self._records.get(cid) or {}).get('phase', 'paused') != 'paused'
                for cid in ids if cid in self._records):
             return None
@@ -51,12 +70,18 @@ class FrigatePrivacyAllCamerasSwitch(FrigatePrivacyHubEntity, SwitchEntity):
         """Pause every camera that is not private yet, each with its default scope.
 
         Like the per-camera switch: no deadline, cameras already in privacy keep
-        their own timer and scope.
+        their own timer and scope. A household member always gets the full
+        scope, also for a camera that is paused only in part.
         """
         from .status import default_scope  # noqa: PLC0415
 
-        await self._require_admin()
+        actor = await self._require_admin()
         await self.async_update()
+        if actor == 'household':
+            cameras = [cid for cid in self._camera_ids if self._status(cid) != 'on']
+            if cameras:
+                await self._call_cameras(SERVICE_PAUSE_CAMERA, cameras)
+            return
         groups: dict[str, list[str]] = {}
         for cid in self._camera_ids:
             if cid not in self._records:

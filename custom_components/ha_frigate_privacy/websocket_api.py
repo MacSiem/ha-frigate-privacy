@@ -479,21 +479,11 @@ async def _record_users(hass: HomeAssistant, state: dict[str, Any]) -> dict[str,
     return users
 
 
-def _household_view(cameras: list[dict[str, Any]], records: dict[str, Any]) -> list[dict[str, Any]]:
-    """Only what a household member needs: no topology, targets or history."""
-    view = []
-    for camera in cameras:
-        record = records.get(camera["camera_id"]) or {}
-        phase = record.get("phase") if record else "active"
-        view.append({
-            "camera_id": camera["camera_id"],
-            "name": str(camera.get("name") or camera["camera_id"])[:100],
-            "private": bool(record) and phase in {"paused", "partial", "pausing", "error"},
-            "phase": phase,
-            "ends_at": record.get("ends_at") if record else None,
-            "schedule": bool(record) and (record.get("source") == "schedule" or bool(record.get("active_schedule_ids"))),
-        })
-    return view
+def _household_view(hass: HomeAssistant, records: dict[str, Any]) -> list[dict[str, Any]]:
+    from .household import household_camera  # noqa: PLC0415 - avoid import cycle
+
+    return [household_camera(hass, camera, records.get(camera["camera_id"]))
+            for camera in discover_frigate_cameras(hass)]
 
 
 async def _household_actor(hass: HomeAssistant, connection: websocket_api.ActiveConnection) -> str | None:
@@ -513,7 +503,8 @@ async def _send_household_state(hass, connection, msg, extra=None) -> None:
     connection.send_result(msg["id"], {
         "allowed": True,
         "recovery_ready": bool(hass.data.get(DOMAIN, {}).get(DATA_RECOVERY_READY, False)),
-        "cameras": _household_view(discover_frigate_cameras(hass), records),
+        "frigate_stopped": refuses_camera_requests(hass),
+        "cameras": _household_view(hass, records),
         **(extra or {}),
     })
 
@@ -535,7 +526,11 @@ async def _ws_household_state(hass, connection, msg) -> None:
 })
 @websocket_api.async_response
 async def _ws_household_pause(hass, connection, msg) -> None:
-    """Full-scope privacy for the chosen cameras; nothing else is configurable."""
+    """Full-scope privacy for the chosen cameras; nothing else is configurable.
+
+    A camera an administrator paused only in part goes to the full scope.
+    ``ok`` means complete, confirmed privacy on every one of them.
+    """
     if await _household_actor(hass, connection) is None:
         connection.send_error(msg["id"], "unauthorized", "Not allowed")
         return
@@ -545,14 +540,16 @@ async def _ws_household_pause(hass, connection, msg) -> None:
         result = await async_pause_cameras(
             hass, _storage(hass), msg.get("cameras"),
             duration_minutes=msg.get("duration_minutes"), stream_type="all",
-            source="manual", context=connection.context(msg),
+            source="manual", context=connection.context(msg), complete=True,
         )
+        from .household import async_all_on  # noqa: PLC0415 - avoid import cycle
+        ok = await async_all_on(hass, _storage(hass), result)
     except Exception as err:  # noqa: BLE001
         _LOGGER.error("household pause failed (%s)", type(err).__name__)
         connection.send_error(msg["id"], "pause_failed", "Could not complete the privacy pause")
         return
     _kick_scheduler_watch(hass)
-    await _send_household_state(hass, connection, msg, {"ok": bool(result.get("ok")), "phase": result.get("phase")})
+    await _send_household_state(hass, connection, msg, {"ok": ok, "phase": result.get("phase")})
 
 
 @websocket_api.websocket_command({

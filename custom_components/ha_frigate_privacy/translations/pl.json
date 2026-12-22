@@ -329,6 +329,18 @@
     },
     "household_schedule_active": {
       "message": "Dla tej kamery działa harmonogram prywatności. Wcześniej może go zakończyć tylko administrator."
+    },
+    "household_pause_incomplete": {
+      "message": "Prywatność nie jest pełna. Kamera może nadal nagrywać. Spróbuj ponownie albo poproś administratora."
+    },
+    "household_resume_incomplete": {
+      "message": "Nie udało się w pełni wyłączyć prywatności. Spróbuj ponownie albo poproś administratora."
+    },
+    "household_frigate_stopped": {
+      "message": "Frigate jest zatrzymany albo właśnie się zatrzymuje lub uruchamia. Prywatność kamer zmienisz, gdy znów zacznie działać."
+    },
+    "household_not_ready": {
+      "message": "Frigate Privacy jeszcze się uruchamia. Spróbuj ponownie za chwilę."
     }
   }
 }
