@@ -74,6 +74,32 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
     } finally { f.close(); }
   });
 
+  test(sourcePath + ': allowed household members are not told the card is for administrators only', async () => {
+    const cameras = [{camera_id:'hall', name:'Hall', private:false, phase:'active', ends_at:null, schedule:false}];
+    for (const [language, off, on] of [['en', 'Privacy off', 'Privacy on'], ['pl', 'Prywatność wyłączona', 'Prywatność włączona']]) {
+      const f = await fixture({language, household:view(cameras), reply:async (message, action) => action === 'household_pause' ? view([{...cameras[0], private:true, phase:'paused'}], {ok:true}) : undefined});
+      try {
+        assert.equal(f.r.querySelector('.notice.error'), null);
+        assert.doesNotMatch(f.r.querySelector('.card').textContent, /administrator/i);
+        assert.equal(f.r.querySelector('.status-pill').textContent.trim(), off);
+        f.r.querySelector('[data-household-pause="hall"]').click();
+        await settle();
+        assert.equal(f.r.querySelector('.status-pill').textContent.trim(), on);
+      } finally { f.close(); }
+    }
+  });
+
+  test(sourcePath + ': State tab keeps the phase beside the name and the stream limits on their own full row', async () => {
+    const f = await fixture({admin:true, config:{default_tab:'state'}, state:adminState({paused:{front:{active:true, phase:'paused', name:'Front', ends_at:null}}})});
+    try {
+      const row = f.r.querySelector('.state-row');
+      const children = [...row.children];
+      assert.ok(children[1].classList.contains('phase'));
+      assert.ok(children[2].hasAttribute('data-stream-boundary'));
+      assert.match(f.r.querySelector('style').textContent, /\.state-row > \[data-stream-boundary\] \{ grid-column: 1 \/ -1; \}/);
+    } finally { f.close(); }
+  });
+
   test(sourcePath + ': option switched off meanwhile falls back to the instructions (PL)', async () => {
     const f = await fixture({language:'pl', household:view([{camera_id:'hall', name:'Hol', private:false, phase:'active', ends_at:null, schedule:false}]),
       reply:async (message, action) => action === 'household_pause' ? Promise.reject(Object.assign(new Error('no'), {code:'unauthorized'})) : undefined});

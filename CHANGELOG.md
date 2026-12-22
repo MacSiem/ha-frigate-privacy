@@ -18,6 +18,8 @@
 - If a restream cannot be restored on resume, the camera is still turned on. The card explains what is missing, and the restream is restored once go2rtc answers.
 - The card of a household member updates as soon as privacy changes on another device.
 - Long camera and group names keep their place in the schedule form on phones.
+- A household member who may use the controls no longer sees a note that the card is for administrators only.
+- The State tab is readable again on tablets and wide screens while a camera has a recorded state.
 
 ## 6.10.2 (2026-12-20)
 
