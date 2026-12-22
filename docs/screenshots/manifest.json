@@ -1,10 +1,10 @@
 {
  "schema_version": 1,
- "generated_at": "2026-12-21",
+ "generated_at": "2026-12-22",
  "fixture": "privacy-safe-generic-home",
  "source": {
   "path": "ha-frigate-privacy.js",
-  "sha256": "86662b7328bf8fd867e9a72cf647d0192b12d41ef4ce0d4ee96a2b40ef8c4507"
+  "sha256": "c5922cc741d8dd880cd851d7da8429c21d49d701c4b7e26e0bfa336b5d1c31cf"
  },
  "harness": {
   "path": "docs/screenshots/_harness.html",
@@ -17,7 +17,7 @@
    "language": "en",
    "height": 1907,
    "width": 1280,
-   "sha256": "43a3051e7a9b5aa9a322032ea45bd88b055578668c73f2389ac521c730d17791"
+   "sha256": "7f8f938c480fffc9e9c3ec320ce224a53759de6edd31f9f76deab8c957b07619"
   },
   {
    "path": "docs/screenshots/card-cameras-dark.jpg",
@@ -25,7 +25,7 @@
    "language": "en",
    "height": 1907,
    "width": 1280,
-   "sha256": "c6400cc732d222616635190a559ab26e884a1a65c422b5c2200d7cd0e9775b91"
+   "sha256": "60cf3bcc287348a1a4ba24e7bbb74eb7053289e18b248a5f77bd77377ed39379"
   },
   {
    "path": "docs/screenshots/card-history-light.jpg",
@@ -33,7 +33,7 @@
    "language": "en",
    "height": 1969,
    "width": 1280,
-   "sha256": "b4cce18a83e1c541898c1e4058b126c6f752a4996b1e3f60f394ffd4d0ae9d10"
+   "sha256": "ea03167595c5716ec231115656c58e08df3fba8e5cf90773ab2daee686bd32c3"
   },
   {
    "path": "docs/screenshots/card-notifications-light.jpg",
@@ -41,7 +41,7 @@
    "language": "en",
    "height": 1807,
    "width": 1280,
-   "sha256": "1e274934d3be3f6f2386dde580705d36524299e9005e347c370c87cc9cdefc8e"
+   "sha256": "4d8c5bce40336a37c647a698e91f17e86b863d0828357770ed0935440b39d924"
   },
   {
    "path": "docs/screenshots/card-notifications-pl.jpg",
@@ -49,7 +49,7 @@
    "language": "pl",
    "height": 1830,
    "width": 1280,
-   "sha256": "5c1d2a44ec326b9a07e6a2d4bfee325b3bf95e02d3cdfada7cb8f17d25b5304a"
+   "sha256": "e6d3563c4a0a62a5d156456634646230fb3b3e83e1c1a3ec4b67fac806484f1f"
   },
   {
    "path": "docs/screenshots/card-mobile-light.jpg",
@@ -57,7 +57,7 @@
    "language": "en",
    "height": 4350,
    "width": 390,
-   "sha256": "0d430926cd98f7de737ec9253cfd2cc2f4da9fdffdb5c0e6d556a06db9dc6852"
+   "sha256": "6997ac7fc63d2b13139135959ab2b0135c29e1d59cf786d14ca16ef088385fe5"
   },
   {
    "path": "docs/screenshots/card-mobile-dark.jpg",
@@ -65,7 +65,7 @@
    "language": "pl",
    "height": 4533,
    "width": 390,
-   "sha256": "cf8305d2a66f95959097e840ae2c1f2ec48c215ccbe655c272ce22963ac51ae6"
+   "sha256": "63c2bdbc32288c1a12ba27c574b49690de56d52a53787faecc35af6af068e4b6"
   },
   {
    "path": "docs/screenshots/card-compact-dark.jpg",
@@ -73,7 +73,7 @@
    "language": "pl",
    "height": 1654,
    "width": 390,
-   "sha256": "de8ab132762abb84c72e0a091072252c393ea41a052da21ef9922057ceaaa018"
+   "sha256": "b93ee637cf1953131beb96df2a3ce74d55593b18134b9f958d3701ce474af332"
   },
   {
    "path": "docs/screenshots/card-stream-coverage-light.jpg",
@@ -81,17 +81,17 @@
    "language": "en",
    "height": 1929,
    "width": 1280,
-   "sha256": "7bf15c44be4eb721ec9c08f9f893833889abfc340ac6207254a404ed2f9f4563"
+   "sha256": "ea25a9e6aee55ba29c2c2a9cd2c18e49ea34d27ad4785721537fd91ece5d9e9c"
   },
   {
    "path": "docs/screenshots/card-hard-stop-light.jpg",
-   "sha256": "5cefd1fe42903253238afab510e2bf4ad16d2592bad31be4c985e024d85c5422",
+   "sha256": "a4e2443fa2e7384cd9e5427f31315570c7ff457aa294f9e66eb56b97414c074d",
    "width": 1280,
    "height": 2064
   },
   {
    "path": "docs/screenshots/card-hard-stop-mobile-dark.jpg",
-   "sha256": "d76d1b847624e22d6384ff60d2a00cbaf826292b8fa11ab91c5dda647e065f81",
+   "sha256": "bead30670de35294138e6f1cb082804e1503fc6d5f195819f63277420937ff53",
    "width": 390,
    "height": 4780
   },
@@ -101,7 +101,7 @@
    "language": "en",
    "height": 336,
    "width": 390,
-   "sha256": "5f005dff7df2047be2bf5deb30c8301490cabc9ee2c8ee29975600c8b3ef3046"
+   "sha256": "ea0cab915b9ef5bdd414a6d1b760d97b237611b5d824e1668957a5f28aa2f71c"
   },
   {
    "path": "docs/screenshots/card-sizes-light-1280.jpg",
@@ -109,7 +109,7 @@
    "language": "en",
    "height": 368,
    "width": 1280,
-   "sha256": "fd13acb587a0046d0c0b6336be1020937f25ee3edeb511333216742d58fb19eb"
+   "sha256": "6780e2232ffd41987d937a56d59065c1abbb78963d6cbc4a6d1472c03c6cbc4c"
   }
  ],
  "privacy": {
@@ -119,12 +119,12 @@
  },
  "capture": {
   "method": "Original Chrome headless JPEG bytes (quality 90, full page, device scale 1) through Playwright from the unchanged harness; no image editing, resizing or overlays",
-  "source_head": "claude/fp-6.11.0 working tree (6.11.0 QA fix D8 of 21.12; bound by captured_source SHA-256)",
+  "source_head": "claude/fp-6.11.0 (6.11.0 candidate of 22.12; bound by captured_source SHA-256)",
   "scope": "Synthetic documentation captured from the committed candidate source; exact source bound by captured_source SHA-256. Live HA/HACS remains separate.",
-  "review": "Thirteen images recaptured on 21.12 for the 6.11.0 QA fixes (later rounds: the restart re-apply notes, the preview path and the notes about targets left off and changes being checked change no pixels of these scenes; only displayed clock times differ) from the candidate card source and the unchanged harness, same scenes, file names and parameters as before (1280 or 390 px wide, full page; the two card-size frames with a 200 px viewport so the frame ends at the grid). The 'How does it work?' help is collapsed as in the earlier images; unlike the earlier captures the full-page frames no longer end with empty space below the card, so several heights are smaller. Changes against the earlier 6.11.0 images come from the card source only: the restream limit text now says that a restream brought back by a Frigate or go2rtc restart is removed again only while privacy is on. Synthetic stream_coverage count values 1 and 3 in the stream coverage frame as before. Each image was inspected after capture. Generic Front Door/Garden only, no camera imagery or household data.",
+  "review": "Thirteen images recaptured on 22.12 from the candidate card source and the unchanged harness, same scenes, file names and parameters as before (1280 or 390 px wide, full page; the two card-size frames with a 200 px viewport). The 'How does it work?' help is collapsed. Card source changes since the previous capture: the State tab layout, the note for allowed household members and the arrow of collapsed sections. Synthetic stream_coverage count values 1 and 3 in the stream coverage frame as before. Each image was inspected after capture. Generic Front Door/Garden only, no camera imagery or household data.",
   "captured_source": {
    "path": "ha-frigate-privacy.js",
-   "sha256": "86662b7328bf8fd867e9a72cf647d0192b12d41ef4ce0d4ee96a2b40ef8c4507"
+   "sha256": "c5922cc741d8dd880cd851d7da8429c21d49d701c4b7e26e0bfa336b5d1c31cf"
   },
   "captured_harness": {
    "path": "docs/screenshots/_harness.html",

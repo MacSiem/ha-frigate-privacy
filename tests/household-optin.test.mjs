@@ -335,4 +335,10 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
       assert.deepEqual(plain(f.calls.find(m => m.type.endsWith('/set_restream_literal'))), {type:'ha_frigate_privacy/set_restream_literal', enabled:true});
     } finally { f.close(); }
   });
+
+  test(sourcePath + ': collapsed details keep their arrow', () => {
+    const css = readFileSync(new URL('../' + sourcePath, import.meta.url), 'utf8');
+    assert.doesNotMatch(css, /(?:^|[,}\s])summary\s*\{[^}]*display:\s*flex/m);
+    assert.match(css, /summary\{display:list-item;list-style-position:inside/);
+  });
 }

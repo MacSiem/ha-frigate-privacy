@@ -1,6 +1,6 @@
 # Changelog
 
-## 6.11.0 (2026-12-21)
+## 6.11.0 (2026-12-22)
 
 - **go2rtc restream cut.** With Frigate processing (`all`) or Frigate Camera Off (`camera`) on Frigate 0.17 or newer, the camera's go2rtc restream is removed through Frigate's API and restored on resume, so new RTSP/WebRTC viewers cannot connect. The result is read back from go2rtc. If Frigate is unreachable, the pause is reported as partial and the cut is applied as soon as Frigate answers.
 - While privacy is on, after a Frigate or go2rtc restart the stream is removed again when Frigate reports online and by a check every 30 seconds. A cut left behind by privacy that ended outside a resume is restored by the same check. A failed restore keeps the camera private.
@@ -20,6 +20,7 @@
 - Long camera and group names keep their place in the schedule form on phones.
 - A household member who may use the controls no longer sees a note that the card is for administrators only.
 - The State tab is readable again on tablets and wide screens while a camera has a recorded state.
+- Collapsed sections such as "Evidence" show their arrow, so it is visible that they open.
 
 ## 6.10.2 (2026-12-20)
 
