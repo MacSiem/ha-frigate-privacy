@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Frigate Privacy — marketing render</title>
+<style>
+html,body{margin:0;font:16px Roboto,system-ui,-apple-system,"Segoe UI",sans-serif}
+body{padding:24px;box-sizing:border-box;background:#f4f5f7;color:#1c1e26}
+body.dark{background:#111318;color:#e8eaf0}
+main{width:var(--w,480px)}
+ha-frigate-privacy{display:block;--primary-text-color:#1c1e26;--secondary-text-color:#5f6673;--card-background-color:#fff;--ha-card-background:#fff;--primary-background-color:#f4f5f7;--divider-color:#e1e4ea;--secondary-background-color:#eef0f4;--primary-color:#03a9f4;--accent-color:#ff9800;--success-color:#43a047;--warning-color:#ffa000;--error-color:#db4437}
+.dark ha-frigate-privacy{--primary-text-color:#e8eaf0;--secondary-text-color:#a3a9b6;--card-background-color:#1c1e26;--ha-card-background:#1c1e26;--primary-background-color:#111318;--divider-color:#2e323d;--secondary-background-color:#262a34;--primary-color:#4fc3f7}
+</style></head><body><main><ha-frigate-privacy id="card"></ha-frigate-privacy></main>
+<script>
+// MDI 7.4.47 icon paths (Pictogrammers, Apache-2.0) for offline rendering.
+const iconPaths={"shield":"M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1Z","close":"M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z","information-outline":"M11,9H13V7H11M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,17H13V11H11V17Z","shield-off-outline":"M1,4.27L3,6.27V11C3,16.55 6.84,21.74 12,23C13.87,22.54 15.57,21.56 16.97,20.24L19.23,22.5L20.5,21.22L2.28,3L1,4.27M12,21C8.25,20 5,15.54 5,11.22V8.27L15.59,18.86C14.53,19.89 13.3,20.65 12,21M21,5V11C21,13.28 20.35,15.5 19.23,17.4L17.77,15.95C18.54,14.5 19,12.84 19,11.22V6.3L12,3.18L7.16,5.34L5.65,3.82L12,1L21,5Z","shield-lock":"M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z","shield-sync-outline":"M12 21C8.25 20 5 15.54 5 11.22V6.3L12 3.18L19 6.3V12.07A6.45 6.45 0 0 1 20.91 12.67A11.63 11.63 0 0 0 21 11V5L12 1L3 5V11C3 16.55 6.84 21.74 12 23C12.35 22.91 12.7 22.8 13 22.68A6.3 6.3 0 0 1 12 21M18 14.5V13L15.75 15.25L18 17.5V16A2.5 2.5 0 0 1 20.24 19.62L21.33 20.71A4 4 0 0 0 18 14.5M18 21A2.5 2.5 0 0 1 15.76 17.38L14.67 16.29A4 4 0 0 0 18 22.5V24L20.25 21.75L18 19.5Z","shield-lock-outline":"M21,11C21,16.55 17.16,21.74 12,23C6.84,21.74 3,16.55 3,11V5L12,1L21,5V11M12,21C15.75,20 19,15.54 19,11.22V6.3L12,3.18L5,6.3V11.22C5,15.54 8.25,20 12,21M14.8,11V9.5C14.8,8.1 13.4,7 12,7C10.6,7 9.2,8.1 9.2,9.5V11C8.6,11 8,11.6 8,12.2V15.7C8,16.4 8.6,17 9.2,17H14.7C15.4,17 16,16.4 16,15.8V12.3C16,11.6 15.4,11 14.8,11M13.5,11H10.5V9.5C10.5,8.7 11.2,8.2 12,8.2C12.8,8.2 13.5,8.7 13.5,9.5V11Z","timer-lock-outline":"M11 8H13V14H11V8M13 19.92C12.67 19.97 12.34 20 12 20C8.13 20 5 16.87 5 13S8.13 6 12 6C14.82 6 17.24 7.67 18.35 10.06C18.56 10.04 18.78 10 19 10C19.55 10 20.07 10.11 20.57 10.28C20.23 9.22 19.71 8.24 19.03 7.39L20.45 5.97C20 5.46 19.55 5 19.04 4.56L17.62 6C16.07 4.74 14.12 4 12 4C7.03 4 3 8.03 3 13S7.03 22 12 22C12.42 22 12.83 21.96 13.24 21.91C13.09 21.53 13 21.12 13 20.7V19.92M15 1H9V3H15V1M23 17.3V20.8C23 21.4 22.4 22 21.7 22H16.2C15.6 22 15 21.4 15 20.7V17.2C15 16.6 15.6 16 16.2 16V14.5C16.2 13.1 17.6 12 19 12S21.8 13.1 21.8 14.5V16C22.4 16 23 16.6 23 17.3M20.5 14.5C20.5 13.7 19.8 13.2 19 13.2S17.5 13.7 17.5 14.5V16H20.5V14.5Z","play-circle-outline":"M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M10,16.5L16,12L10,7.5V16.5Z","timer-plus-outline":"M11 8H13V14H11V8M15 1H9V3H15V1M12 20C8.13 20 5 16.87 5 13S8.13 6 12 6 19 9.13 19 13C19.7 13 20.36 13.13 21 13.35C21 13.23 21 13.12 21 13C21 10.88 20.26 8.93 19.03 7.39L20.45 5.97C20 5.46 19.55 5 19.04 4.56L17.62 6C16.07 4.74 14.12 4 12 4C7.03 4 3 8.03 3 13S7.03 22 12 22C12.59 22 13.16 21.94 13.71 21.83C13.4 21.25 13.18 20.6 13.08 19.91C12.72 19.96 12.37 20 12 20M20 18V15H18V18H15V20H18V23H20V20H23V18H20Z","power-plug-off-outline":"M22.11 21.46L2.39 1.73L1.11 3L6.25 8.14C6.1 8.41 6 8.7 6 9V14.5L9.5 18V21H14.5V18L15.31 17.2L20.84 22.73L22.11 21.46M13.09 16.59L12.67 17H11.33L10.92 16.59L8 13.67V9.89L13.89 15.78L13.09 16.59M12.2 9L10.2 7H14V3H16V7C17 7 18 8 18 9V14.5L17.85 14.65L16 12.8V9.09C16 9.06 15.95 9 15.92 9H12.2M10 6.8L8 4.8V3H10V6.8Z","alert-circle-outline":"M11,15H13V17H11V15M11,7H13V13H11V7M12,2C6.47,2 2,6.5 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20Z","power-plug-off":"M20.84 22.73L15.31 17.2L14.5 18V21H9.5V18L6 14.5V9C6 8.7 6.1 8.41 6.25 8.14L1.11 3L2.39 1.73L22.11 21.46L20.84 22.73M18 14.5V9C18 8 17 7 16 7V3H14V7H10.2L17.85 14.65L18 14.5M10 3H8V4.8L10 6.8V3Z","progress-clock":"M13,2.03V2.05L13,4.05C17.39,4.59 20.5,8.58 19.96,12.97C19.5,16.61 16.64,19.5 13,19.93V21.93C18.5,21.38 22.5,16.5 21.95,11C21.5,6.25 17.73,2.5 13,2.03M11,2.06C9.05,2.25 7.19,3 5.67,4.26L7.1,5.74C8.22,4.84 9.57,4.26 11,4.06V2.06M4.26,5.67C3,7.19 2.25,9.04 2.05,11H4.05C4.24,9.58 4.8,8.23 5.69,7.1L4.26,5.67M2.06,13C2.26,14.96 3.03,16.81 4.27,18.33L5.69,16.9C4.81,15.77 4.24,14.42 4.06,13H2.06M7.1,18.37L5.67,19.74C7.18,21 9.04,21.79 11,22V20C9.58,19.82 8.23,19.25 7.1,18.37M12.5,7V12.25L17,14.92L16.25,16.15L11,13V7H12.5Z","account-lock-outline":"M10 12C12.21 12 14 10.21 14 8S12.21 4 10 4 6 5.79 6 8 7.79 12 10 12M10 6C11.11 6 12 6.9 12 8S11.11 10 10 10 8 9.11 8 8 8.9 6 10 6M12 20H2V17C2 14.33 7.33 13 10 13C11 13 12.38 13.19 13.71 13.56C13.41 14.12 13.23 14.74 13.21 15.39C12.23 15.1 11.11 14.9 10 14.9C7.03 14.9 3.9 16.36 3.9 17V18.1H12C12 18.13 12 18.17 12 18.2V20M20.8 17V15.5C20.8 14.1 19.4 13 18 13C16.6 13 15.2 14.1 15.2 15.5V17C14.6 17 14 17.6 14 18.2V21.7C14 22.4 14.6 23 15.2 23H20.7C21.4 23 22 22.4 22 21.8V18.3C22 17.6 21.4 17 20.8 17M19.5 17H16.5V15.5C16.5 14.7 17.2 14.2 18 14.2C18.8 14.2 19.5 14.7 19.5 15.5V17Z","lan-disconnect":"M4,1C2.89,1 2,1.89 2,3V7C2,8.11 2.89,9 4,9H1V11H13V9H10C11.11,9 12,8.11 12,7V3C12,1.89 11.11,1 10,1H4M4,3H10V7H4V3M14,13C12.89,13 12,13.89 12,15V19C12,20.11 12.89,21 14,21H11V23H23V21H20C21.11,21 22,20.11 22,19V15C22,13.89 21.11,13 20,13H14M3.88,13.46L2.46,14.88L4.59,17L2.46,19.12L3.88,20.54L6,18.41L8.12,20.54L9.54,19.12L7.41,17L9.54,14.88L8.12,13.46L6,15.59L3.88,13.46M14,15H20V19H14V15Z","text-box-outline":"M5,3C3.89,3 3,3.89 3,5V19C3,20.11 3.89,21 5,21H19C20.11,21 21,20.11 21,19V5C21,3.89 20.11,3 19,3H5M5,5H19V19H5V5M7,7V9H17V7H7M7,11V13H17V11H7M7,15V17H14V15H7Z","text-box-search-outline":"M15.5,12C18,12 20,14 20,16.5C20,17.38 19.75,18.21 19.31,18.9L22.39,22L21,23.39L17.88,20.32C17.19,20.75 16.37,21 15.5,21C13,21 11,19 11,16.5C11,14 13,12 15.5,12M15.5,14A2.5,2.5 0 0,0 13,16.5A2.5,2.5 0 0,0 15.5,19A2.5,2.5 0 0,0 18,16.5A2.5,2.5 0 0,0 15.5,14M5,3H19C20.11,3 21,3.89 21,5V13.03C20.5,12.23 19.81,11.54 19,11V5H5V19H9.5C9.81,19.75 10.26,20.42 10.81,21H5C3.89,21 3,20.11 3,19V5C3,3.89 3.89,3 5,3M7,7H17V9H7V7M7,11H12.03C11.23,11.5 10.54,12.19 10,13H7V11M7,15H9.17C9.06,15.5 9,16 9,16.5V17H7V15Z","view-grid-outline":"M3 11H11V3H3M5 5H9V9H5M13 21H21V13H13M15 15H19V19H15M3 21H11V13H3M5 15H9V19H5M13 3V11H21V3M19 9H15V5H19Z","bell-ring-outline":"M10,21H14A2,2 0 0,1 12,23A2,2 0 0,1 10,21M21,19V20H3V19L5,17V11C5,7.9 7.03,5.17 10,4.29C10,4.19 10,4.1 10,4A2,2 0 0,1 12,2A2,2 0 0,1 14,4C14,4.1 14,4.19 14,4.29C16.97,5.17 19,7.9 19,11V17L21,19M17,11A5,5 0 0,0 12,6A5,5 0 0,0 7,11V18H17V11M19.75,3.19L18.33,4.61C20.04,6.3 21,8.6 21,11H23C23,8.07 21.84,5.25 19.75,3.19M1,11H3C3,8.6 3.96,6.3 5.67,4.61L4.25,3.19C2.16,5.25 1,8.07 1,11Z","subtitles-outline":"M20,4A2,2 0 0,1 22,6V18A2,2 0 0,1 20,20H4A2,2 0 0,1 2,18V6A2,2 0 0,1 4,4H20M20,18V6H4V18H20M6,10H8V12H6V10M6,14H14V16H6V14M16,14H18V16H16V14M10,10H18V12H10V10Z","cctv":"M6.03 12.03L8.03 15.5L5.5 18.68L2 12.62L6.03 12.03M17 18V15.29C17.88 14.9 18.5 14.03 18.5 13C18.5 12.43 18.3 11.9 17.97 11.5L19.94 10.35C20.95 9.76 21.3 8.47 20.71 7.46L19.33 5.06C18.74 4.05 17.45 3.7 16.44 4.28L8.31 9C7.36 9.53 7.03 10.75 7.58 11.71L9.08 14.31C9.63 15.26 10.86 15.59 11.81 15.04L13.69 13.96C13.94 14.55 14.41 15.03 15 15.29V18C15 19.1 15.9 20 17 20H22V18H17Z","check-circle":"M12 2C6.5 2 2 6.5 2 12S6.5 22 12 22 22 17.5 22 12 17.5 2 12 2M10 17L5 12L6.41 10.59L10 14.17L17.59 6.58L19 8L10 17Z","video-outline":"M15,8V16H5V8H15M16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5V7A1,1 0 0,0 16,6Z","record-rec":"M12.5,5A7.5,7.5 0 0,0 5,12.5A7.5,7.5 0 0,0 12.5,20A7.5,7.5 0 0,0 20,12.5A7.5,7.5 0 0,0 12.5,5M7,10H9A1,1 0 0,1 10,11V12C10,12.5 9.62,12.9 9.14,12.97L10.31,15H9.15L8,13V15H7M12,10H14V11H12V12H14V13H12V14H14V15H12A1,1 0 0,1 11,14V11A1,1 0 0,1 12,10M16,10H18V11H16V14H18V15H16A1,1 0 0,1 15,14V11A1,1 0 0,1 16,10M8,11V12H9V11","camera-outline":"M20,4H16.83L15,2H9L7.17,4H4A2,2 0 0,0 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V6A2,2 0 0,0 20,4M20,18H4V6H8.05L9.88,4H14.12L15.95,6H20V18M12,7A5,5 0 0,0 7,12A5,5 0 0,0 12,17A5,5 0 0,0 17,12A5,5 0 0,0 12,7M12,15A3,3 0 0,1 9,12A3,3 0 0,1 12,9A3,3 0 0,1 15,12A3,3 0 0,1 12,15Z","motion-sensor":"M10,0.2C9,0.2 8.2,1 8.2,2C8.2,3 9,3.8 10,3.8C11,3.8 11.8,3 11.8,2C11.8,1 11,0.2 10,0.2M15.67,1A7.33,7.33 0 0,0 23,8.33V7A6,6 0 0,1 17,1H15.67M18.33,1C18.33,3.58 20.42,5.67 23,5.67V4.33C21.16,4.33 19.67,2.84 19.67,1H18.33M21,1A2,2 0 0,0 23,3V1H21M7.92,4.03C7.75,4.03 7.58,4.06 7.42,4.11L2,5.8V11H3.8V7.33L5.91,6.67L2,22H3.8L6.67,13.89L9,17V22H10.8V15.59L8.31,11.05L9.04,8.18L10.12,10H15V8.2H11.38L9.38,4.87C9.08,4.37 8.54,4.03 7.92,4.03Z","bell-outline":"M10 21H14C14 22.1 13.1 23 12 23S10 22.1 10 21M21 19V20H3V19L5 17V11C5 7.9 7 5.2 10 4.3V4C10 2.9 10.9 2 12 2S14 2.9 14 4V4.3C17 5.2 19 7.9 19 11V17L21 19M17 11C17 8.2 14.8 6 12 6S7 8.2 7 11V18H17V11Z","eye-outline":"M12,9A3,3 0 0,1 15,12A3,3 0 0,1 12,15A3,3 0 0,1 9,12A3,3 0 0,1 12,9M12,4.5C17,4.5 21.27,7.61 23,12C21.27,16.39 17,19.5 12,19.5C7,19.5 2.73,16.39 1,12C2.73,7.61 7,4.5 12,4.5M3.18,12C4.83,15.36 8.24,17.5 12,17.5C15.76,17.5 19.17,15.36 20.82,12C19.17,8.64 15.76,6.5 12,6.5C8.24,6.5 4.83,8.64 3.18,12Z","microphone-outline":"M17.3,11C17.3,14 14.76,16.1 12,16.1C9.24,16.1 6.7,14 6.7,11H5C5,14.41 7.72,17.23 11,17.72V21H13V17.72C16.28,17.23 19,14.41 19,11M10.8,4.9C10.8,4.24 11.34,3.7 12,3.7C12.66,3.7 13.2,4.24 13.2,4.9L13.19,11.1C13.19,11.76 12.66,12.3 12,12.3C11.34,12.3 10.8,11.76 10.8,11.1M12,14A3,3 0 0,0 15,11V5A3,3 0 0,0 12,2A3,3 0 0,0 9,5V11A3,3 0 0,0 12,14Z","headphones":"M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z","volume-high":"M14,3.23V5.29C16.89,6.15 19,8.83 19,12C19,15.17 16.89,17.84 14,18.7V20.77C18,19.86 21,16.28 21,12C21,7.72 18,4.14 14,3.23M16.5,12C16.5,10.23 15.5,8.71 14,7.97V16C15.5,15.29 16.5,13.76 16.5,12M3,9V15H7L12,20V4L7,9H3Z","pencil-outline":"M14.06,9L15,9.94L5.92,19H5V18.08L14.06,9M17.66,3C17.41,3 17.15,3.1 16.96,3.29L15.13,5.12L18.88,8.87L20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18.17,3.09 17.92,3 17.66,3M14.06,6.19L3,17.25V21H6.75L17.81,9.94L14.06,6.19Z","delete-outline":"M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19M8,9H16V19H8V9M15.5,4L14.5,3H9.5L8.5,4H5V6H19V4H15.5Z","toggle-switch":"M17,7H7A5,5 0 0,0 2,12A5,5 0 0,0 7,17H17A5,5 0 0,0 22,12A5,5 0 0,0 17,7M17,15A3,3 0 0,1 14,12A3,3 0 0,1 17,9A3,3 0 0,1 20,12A3,3 0 0,1 17,15Z","toggle-switch-off-outline":"M17 6H7c-3.31 0-6 2.69-6 6s2.69 6 6 6h10c3.31 0 6-2.69 6-6s-2.69-6-6-6zm0 10H7c-2.21 0-4-1.79-4-4s1.79-4 4-4h10c2.21 0 4 1.79 4 4s-1.79 4-4 4zM7 9c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z","check":"M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z","chevron-down":"M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z","chevron-right":"M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z","cctv-off":"M20.84 22.73L18.11 20H17C15.9 20 15 19.1 15 18V16.89L12.66 14.55L11.81 15.04C10.86 15.59 9.63 15.26 9.08 14.31L7.58 11.71C7.18 11 7.25 10.18 7.68 9.57L1.11 3L2.39 1.73L22.11 21.46L20.84 22.73M18.5 13C18.5 12.43 18.3 11.9 17.97 11.5L19.94 10.35C20.95 9.76 21.3 8.47 20.71 7.46L19.33 5.06C18.74 4.05 17.45 3.7 16.44 4.28L10.77 7.57L17.86 14.66C18.26 14.22 18.5 13.64 18.5 13M2 12.62L5.5 18.68L8.03 15.5L6.03 12.03L2 12.62Z","pause-circle-outline":"M13,16V8H15V16H13M9,16V8H11V16H9M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22A10,10 0 0,1 2,12A10,10 0 0,1 12,2M12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4Z","alert-outline":"M12,2L1,21H23M12,6L19.53,19H4.47M11,10V14H13V10M11,16V18H13V16"};
+customElements.define('ha-icon',class extends HTMLElement{
+ static get observedAttributes(){return['icon'];}
+ connectedCallback(){this.draw();} attributeChangedCallback(){this.draw();}
+ draw(){const p=iconPaths[(this.getAttribute('icon')||'').replace('mdi:','')];
+  this.style.cssText='display:inline-flex;width:var(--mdc-icon-size,24px);height:var(--mdc-icon-size,24px);flex-shrink:0';
+  this.innerHTML=p?'<svg viewBox="0 0 24 24" aria-hidden="true" style="width:100%;height:100%;fill:currentColor"><path d="'+p+'"></path></svg>':'';}
+});
+</script>
+<script src="../../../ha-frigate-privacy.js"></script>
+<script>
+// Invented home: four Frigate cameras, no real data.
+const params=new URLSearchParams(location.search);
+const theme=params.get('theme')==='dark'?'dark':'light';
+document.body.className=theme;
+if(params.get('width'))document.documentElement.style.setProperty('--w',params.get('width')+'px');
+const now=Date.now(), iso=ms=>new Date(ms).toISOString(), min=60000, hour=60*min, day=24*hour;
+const INSTANCE='a3f1c9e27b4d4e0f', USER='7c2e91b04a6d4f3b';
+try{localStorage.setItem('ha-frigate-help:'+INSTANCE+':'+USER,'closed');localStorage.setItem('ha-intro-dismissed-ha-frigate-privacy','1');localStorage.setItem('ha-frigate-privacy-support-dismissed','1');}catch(e){}
+const SUFFIXES=['_enabled','_detect','_recordings','_snapshots','_motion','_review_alerts','_review_detections'];
+function camera(id,name,states,extra={}){
+  const sw=SUFFIXES.concat(extra.audio?['_audio_detection']:[]).map(s=>({entity_id:'switch.'+id+s,suffix:s,state:states[s]??'on',name:name+' '+s.slice(1).replace(/_/g,' ')}));
+  return {camera_id:id,entity_id:'camera.'+id,name,camera_state:extra.camera_state||'streaming',camera_can_toggle:true,
+    feature_scopes:['recordings','snapshots','detect','motion','review_alerts','review_detections','camera'].concat(extra.audio?['audio_detection']:[]),
+    switches:sw,available_switches:sw.map(s=>s.entity_id),missing_switches:[],stream_coverage:{status:'best_effort',count:2},
+    channels:{object_descriptions:{status:'supported',state:extra.genai||'on'},review_descriptions:{status:'supported',state:extra.genai||'on'},birdseye:{status:'supported',state:extra.genai||'on'},notifications:{status:'supported',state:extra.genai||'on'},audio_transcription:{status:extra.audio?'supported':'unsupported',state:extra.genai||'on'}}};
+}
+const OFF={_detect:'off',_recordings:'off',_snapshots:'off',_motion:'off',_review_alerts:'off',_review_detections:'off',_audio_detection:'off'};
+const cameras=[
+  camera('front_door','Front Door',{},{audio:true}),
+  camera('driveway','Driveway',{}),
+  camera('back_garden','Back Garden',OFF,{camera_state:'idle',audio:true,genai:'off'}),
+  camera('garage','Garage',{_recordings:'off',_snapshots:'off'},{}),
+];
+function pauseRecord(cam,{phase='paused',source='manual',startedAgo,endsIn,scope='all',scheduleId}){
+  const c=cameras.find(x=>x.camera_id===cam), targets=c.switches.map(s=>s.entity_id).filter(e=>!e.endsWith('_enabled'));
+  const pre=cam==='garage'?['switch.garage_recordings','switch.garage_snapshots']:[];
+  const paused=targets.filter(t=>!pre.includes(t));
+  const outcomes=Object.fromEntries([...paused.map(t=>[t,'paused']),...pre.map(t=>[t,'preexisting_off']),['camera.'+cam,'paused']]);
+  return {camera_entity_id:'camera.'+cam,name:c.name,phase,desired_state:'paused',stream_type:scope,source,schedule_id:scheduleId,
+    planned_switches:paused,switches:paused,preexisting_off:pre,skipped:[],unavailable:[],failed:[],
+    camera_planned:true,camera_toggled:true,camera_failed:false,target_outcomes:outcomes,active:true,reason:null,
+    operation_id:'op-'+cam+'-'+(Math.floor(now/1000)%100000),observed_at:iso(now-startedAgo+2000),resume_attempt_count:0,
+    last_verified_actual_state:Object.fromEntries([...targets.map(t=>[t,'off']),['camera.'+cam,'idle']]),
+    started_at:iso(now-startedAgo),ends_at:endsIn==null?null:iso(now+endsIn)};
+}
+const garageStart=Math.floor((now-3*hour)/(5*min))*5*min;
+const paused={
+  back_garden:pauseRecord('back_garden',{source:'manual',startedAgo:38*min,endsIn:82*min}),
+};
+paused.back_garden.channel_outcomes={object_descriptions:'paused',review_descriptions:'paused',birdseye:'paused',notifications:'paused',audio_transcription:'paused'};
+const garage=pauseRecord('garage',{startedAgo:now-garageStart,endsIn:garageStart+2*hour-now});
+garage.phase='active';garage.active=false;garage.resume_operation_id='op-garage-resume';garage.resume_target_outcomes=Object.fromEntries(garage.switches.map(t=>[t,'active']));
+garage.last_verified_actual_state=Object.fromEntries([...garage.switches.map(t=>[t,'on']),...garage.preexisting_off.map(t=>[t,'off']),['camera.garage','streaming']]);
+const last_operations={garage};
+const schedules=[
+  {id:'sch-family-evening',label:'Family evening — indoor & garden',enabled:true,days:[1,2,3,4,5],startHour:18,startMin:30,endHour:21,endMin:0,repeat:true},
+  {id:'sch-garden-party',label:'Weekend in the garden',enabled:true,days:[6,7],startHour:11,startMin:0,endHour:19,endMin:0,repeat:true},
+  {id:'sch-cleaner',label:'Cleaner visit',enabled:true,days:[3],startHour:9,startMin:0,endHour:12,endMin:0,repeat:true},
+  {id:'sch-holiday',label:'Guests over the holidays',enabled:true,days:[4,5,6],startHour:17,startMin:0,endHour:23,endMin:0,repeat:true},
+];
+function chan(channel,target,pause='paused',restore='active',observed='on'){return {channel,target,pause_outcome:pause,restore_outcome:restore,restore_expected:true,observed_state:observed,outcomes_seen:restore==='unknown'?[pause]:[restore,pause]};}
+let gen=40;
+// Wall-clock helper in the home time zone (Europe/Berlin, UTC+1 in winter).
+const today=new Date(now+hour);today.setUTCHours(0,0,0,0);
+const at=(daysAgo,hh,mm)=>today.getTime()-daysAgo*day+(hh-1)*hour+mm*min;
+function period(cam,startMs,durMin,{source='manual',end='admin_request',open=false,planned}={}){
+  const s=startMs, e=s+durMin*min; gen+=1;
+  const chans=[chan('detection','switch.'+cam+'_detect'),chan('recording','switch.'+cam+'_recordings'),chan('snapshots','switch.'+cam+'_snapshots'),chan('motion','switch.'+cam+'_motion'),chan('camera_control','camera.'+cam,'paused','active','streaming')];
+  if(open)chans.forEach(c=>{c.restore_outcome='unknown';c.observed_state='off';c.outcomes_seen=['paused'];});
+  let h=2166136261;const hex=[];for(let i=0;i<8;i++){for(const ch of cam+':'+gen+':'+i){h^=ch.charCodeAt(0);h=Math.imul(h,16777619)>>>0;}hex.push(h.toString(16).padStart(8,'0'));}
+  return {id:hex.join(''),camera_id:cam,generation:gen,started_at:iso(s),ended_at:open?null:iso(e),
+    planned_ends_at:planned?iso(planned):iso(e),observed_at:iso(s+1800),phase:open?'paused':'active',source,reason:null,end_reason:open?null:end,
+    verified_restore:!open,duration_seconds:open?null:durMin*60,channels:chans,unknown_channels:[],evidence_scope:'transition_intent'};
+}
+const periods={schema:1,status:'ready',durability:'confirmed',periods:[
+  period('back_garden',now-38*min,0,{open:true,planned:now+82*min}),
+  period('garage',garageStart,120,{end:'manual_deadline_elapsed'}),
+  period('back_garden',at(1,11,0),480,{source:'schedule',end:'schedule_window_ended'}),
+  period('front_door',at(1,11,0),480,{source:'schedule',end:'schedule_window_ended'}),
+  period('driveway',at(2,15,10),30,{end:'manual_deadline_elapsed'}),
+  period('front_door',at(3,18,30),150,{source:'schedule',end:'schedule_window_ended'}),
+  period('back_garden',at(3,18,30),150,{source:'schedule',end:'schedule_window_ended'}),
+  period('garage',at(4,20,15),45,{end:'admin_request'}),
+],retention:{max_periods:200,max_days:30,max_bytes:1048576,read_filtered:true},scope:'recorded_transitions',days:30};
+const states={};
+for(const c of cameras){states[c.entity_id]={entity_id:c.entity_id,state:c.camera_state,attributes:{friendly_name:c.name}};for(const s of c.switches)states[s.entity_id]={entity_id:s.entity_id,state:s.state,attributes:{friendly_name:s.name}};}
+const connection=new EventTarget();connection.connected=true;
+connection.subscribeEvents=async()=>()=>{};connection.subscribeMessage=async()=>()=>{};
+const notifications={destination:'notify.mobile_app_pixel_8',label:'Pixel 8 (Companion app)',available:true,events:{errors:true,paused:true,resumed:true,scheduled:true}};
+const hass={language:'en',locale:{language:'en',time_format:'24',number_format:'language',time_zone:'server'},themes:{darkMode:theme==='dark'},
+  config:{time_zone:'Europe/Berlin',instance_id:INSTANCE,version:'2026.12.1',unit_system:{}},connection,states,entities:{},devices:{},areas:{},
+  user:{id:USER,name:'Alex',is_admin:true,is_active:true},
+  callWS:async m=>{
+    if(m.type==='ha_frigate_privacy/get_state')return structuredClone({cameras,schedules,paused,last_operations,recovery_ready:true,notifications});
+    if(m.type==='ha_frigate_privacy/get_periods')return {...structuredClone(periods),days:m.days||30};
+    if(m.type==='ha_frigate_privacy/test_notification')return {status:'ha_accepted'};
+    console.warn('unmocked',JSON.stringify(m));return {};
+  },
+  callService:async()=>({}),callApi:async()=>({}),hassUrl:p=>p,formatEntityState:s=>s.state};
+const card=document.getElementById('card');
+card.setConfig({type:'custom:ha-frigate-privacy',show_support:false,...(params.get('cameras')?{cameras:params.get('cameras').split(',')}:{}),...(params.get('tab')?{default_tab:params.get('tab')}:{})});
+card.hass=hass;
+window.__hass=hass;
+</script></body></html>
