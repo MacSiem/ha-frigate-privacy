@@ -108,7 +108,7 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
     const f = await fixture({variant:'tile', cameras:['camera.front']}, {language:'pl', paused:{front:{active:true, phase:'paused'}}});
     try {
       assert.equal(f.r.querySelector('.hat-l-name').textContent, 'Prywatność kamer');
-      assert.equal(f.r.querySelector('.hat-l-value').textContent, 'Wszystkie wstrzymane');
+      assert.equal(f.r.querySelector('.hat-l-value').textContent, 'Wstrzymane');
       assert.equal(f.r.querySelector('.hat-l-secondary').textContent, 'Bez terminu');
       assert.equal(f.r.querySelectorAll('[data-hat-action]').length, 1);
       assert.equal(f.r.querySelector('[data-hat-action]').dataset.hatAction, 'resume_all');
@@ -143,7 +143,7 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
       f.card.hass = {...f.card._hass, states:{...f.card._hass.states, 'sensor.garden_privacy_state':{state:'error', attributes:{}}}};
       await settle();
       assert.equal(f.r.querySelector('.hat-l').dataset.state, 'error');
-      assert.equal(f.r.querySelector('.hat-l-value').textContent, '1 camera with a problem');
+      assert.equal(f.r.querySelector('.hat-l-value').textContent, '1 problem');
     } finally { f.close(); }
   });
 

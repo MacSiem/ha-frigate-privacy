@@ -681,7 +681,7 @@ and `compact: true` keeps its one-camera compact view.
 | `full` | All tabs and controls (the default) | 12 columns × 4 rows |
 
 The summary reads, for example, "2 of 3 paused · Until 22:15", "All recording ·
-Schedule 22:00" or "1 camera with a problem". Button and tile use a Bubble
+Schedule 22:00" or "1 problem". Button and tile use a Bubble
 Card style icon circle; the icon turns amber while a change is being applied
 and red when a pause failed, a Frigate stop has a problem or the integration is
 not available (`accent: theme` uses the theme colour instead). On the compact

@@ -1201,10 +1201,10 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
       return `${pl ? 'Do' : 'Until'} ${day}${text}`;
     };
     if (data.hardStop?.active || data.hardStop?.problem) {
-      return {icon:'mdi:shield-lock', name, value:data.hardStop.problem ? (pl ? 'Problem z zatrzymaniem Frigate' : 'Frigate stop problem') : (pl ? 'Frigate zatrzymany' : 'Frigate stopped'),
+      return {icon:'mdi:shield-lock', name, value:data.hardStop.problem ? (pl ? 'Błąd Frigate' : 'Frigate error') : (pl ? 'Frigate stop' : 'Frigate stopped'),
         secondary:data.hardStop.endsAt ? until(data.hardStop.endsAt) : '', state:data.hardStop.problem ? 'error' : 'ok', actions:[]};
     }
-    if (data.recovering) return {icon:'mdi:shield-sync-outline', name, value:pl ? 'Odzyskiwanie stanu' : 'Recovering state', secondary:'', state:'warn', actions:[]};
+    if (data.recovering) return {icon:'mdi:shield-sync-outline', name, value:pl ? 'Odzyskiwanie' : 'Recovering', secondary:'', state:'warn', actions:[]};
     const cameras = data.cameras || [], records = data.records || {};
     const phaseOf = id => records[id]?.phase || null;
     const total = cameras.length;
@@ -1215,13 +1215,14 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
     const failing = cameras.filter(camera => ['partial','error'].includes(phaseOf(camera.id)) || records[camera.id]?.resume_blocked).length;
     const anyPrivate = cameras.some(camera => phaseOf(camera.id));
     let value;
-    if (failing) value = format.count(failing, pl ? {one:'kamera z problemem', few:'kamery z problemem', many:'kamer z problemem', other:'kamery z problemem'} : {one:'camera with a problem', other:'cameras with a problem'});
+    // Short enough to read in full on the smallest tile (about 14 characters).
+    if (failing) value = pl ? `${format.number(failing)} z problemem` : format.count(failing, {one:'problem', other:'problems'});
     else if (!total) value = pl ? 'Brak kamer' : 'No cameras';
     else if (moving) value = pl ? 'Trwa zmiana' : 'Applying';
     else if (limited) value = pl ? 'Tylko część' : 'Only partly';
-    else if (!paused) value = pl ? 'Wszystkie nagrywają' : 'All recording';
-    else if (paused === total) value = pl ? 'Wszystkie wstrzymane' : 'All paused';
-    else value = pl ? `${format.number(paused)} z ${format.number(total)} wstrzymane` : `${format.number(paused)} of ${format.number(total)} paused`;
+    else if (!paused) value = pl ? 'Nagrywają' : 'All recording';
+    else if (paused === total) value = pl ? 'Wstrzymane' : 'All paused';
+    else value = pl ? `Pauza: ${format.number(paused)} z ${format.number(total)}` : `${format.number(paused)} of ${format.number(total)} paused`;
     const ends = cameras.map(camera => fpIsoTime(records[camera.id]?.ends_at)).filter(Boolean).filter(value => Date.parse(value) > Date.now()).sort((a, b) => Date.parse(a) - Date.parse(b));
     let secondary = '';
     if (limited && !failing && !moving && !snapshot) secondary = pl ? 'Kamera może nadal nagrywać' : 'A camera may still record';
@@ -1244,7 +1245,7 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
 [data-fp-small]{block-size:100%}
 .hat-l[data-variant=button] .hat-l-name{font-weight:600}
 @container (min-width:141px){.hat-l[data-variant=button] .hat-l-name,.hat-l[data-variant=tile] .hat-l-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;line-height:16px}}
-@container (max-width:480px){.hat-l[data-variant=compact] .hat-l-actions button[data-fp-short] .hat-l-action-label{display:none}.hat-l[data-variant=compact] .hat-l-actions button[data-fp-short]::after{content:attr(data-fp-short)}}
+@container (max-width:480px){.hat-l:is([data-variant=compact],[data-variant=tile]) .hat-l-actions button[data-fp-short] .hat-l-action-label{display:none}.hat-l:is([data-variant=compact],[data-variant=tile]) .hat-l-actions button[data-fp-short]::after{content:attr(data-fp-short)}}
 @container (min-width:300px){.hat-l[data-variant=button] .hat-l-actions button[data-fp-short]{inline-size:auto;block-size:30px;min-inline-size:44px;padding:0 10px;gap:4px;border-radius:var(--ha-tools-action-radius,999px);font-size:12px;font-weight:600;--mdc-icon-size:16px}.hat-l[data-variant=button] .hat-l-actions button[data-fp-short]::after{content:attr(data-fp-short)}}
 .hat-l[data-state=warn]:not([style*="--hat-l-accent"]),.hat-l[data-state=error]:not([style*="--hat-l-accent"]){background:color-mix(in srgb,var(--hat-l-state) 22%,var(--hat-l-bg))}
 dialog[data-resume-confirm]{box-sizing:border-box;inline-size:min(calc(100vw - 32px),420px);padding:20px;border:1px solid var(--divider-color,#e0e0e0);border-radius:var(--ha-dialog-border-radius,16px);background:var(--ha-dialog-surface-background,var(--card-background-color,#fff));color:var(--primary-text-color,#212121);font:inherit}

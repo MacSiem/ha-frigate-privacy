@@ -240,7 +240,7 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
         const small = f.r.querySelector('[data-fp-small]');
         assert.match(small.textContent, new RegExp(value));
         assert.match(small.innerHTML, new RegExp(detail));
-        assert.doesNotMatch(small.textContent, /Wszystkie wstrzymane|All paused/);
+        assert.doesNotMatch(small.textContent, /Wstrzymane|All paused/);
         assert.equal(small.querySelector('[data-state]').dataset.state, 'warn');
       } finally { f.close(); }
     }

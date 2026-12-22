@@ -4,7 +4,7 @@
  "fixture": "privacy-safe-generic-home",
  "source": {
   "path": "ha-frigate-privacy.js",
-  "sha256": "5ec2823410b82567d61630fd75f04e6c6c96a6597efff63d6717f9226bf074e3"
+  "sha256": "4a798705d36ab06db4a4174f100dfa20adf85a026c2fe75f7c57e2fca47b1eb3"
  },
  "harness": {
   "path": "docs/screenshots/_harness.html",
@@ -101,7 +101,7 @@
    "language": "en",
    "height": 336,
    "width": 390,
-   "sha256": "4000f8d44132d5f2667d3bd1a8ecf7658bf949424ce949af34107cab52475c8f"
+   "sha256": "9a8a4d1c374f53c6006813b5a7485781e7b51af1553fab4cf116be19c21070ed"
   },
   {
    "path": "docs/screenshots/card-sizes-light-1280.jpg",
@@ -109,7 +109,7 @@
    "language": "en",
    "height": 368,
    "width": 1280,
-   "sha256": "5847d611069918a2f42d1cfd2f749042b7f6c7554c9bf63a1eeffbc5e9cb3f1b"
+   "sha256": "fec58ec0f8bd5da10f1cd85464cf2f47699347807f6701512e747d5fc4bc1530"
   }
  ],
  "privacy": {
@@ -121,10 +121,10 @@
   "method": "Original Chrome headless JPEG bytes (quality 90, full page, device scale 1) through Playwright from the unchanged harness; no image editing, resizing or overlays",
   "source_head": "claude/fp-6.11.0 (6.11.0 candidate of 22.12; bound by captured_source SHA-256)",
   "scope": "Synthetic documentation captured from the committed candidate source; exact source bound by captured_source SHA-256. Live HA/HACS remains separate.",
-  "review": "Both card-size frames were recaptured on 22.12 after button and tile names got up to two lines; the names moved by one pixel. Earlier, seven images whose view changed were recaptured on 22.12 from the candidate card source and the unchanged harness, same scenes, file names and parameters as before (1280 or 390 px wide, full page): the two camera views, the two phone views, the stream coverage frame and the two hard stop frames. The change is the space between Enable privacy and Resume. The 'How does it work?' help is collapsed. Synthetic stream_coverage count values 1 and 3 in the stream coverage frame as before. Each recaptured image was inspected after capture. Generic Front Door/Garden only, no camera imagery or household data.",
+  "review": "Both card-size frames were recaptured on 22.12 after button and tile names got up to two lines, the state texts became shorter and the tile's action label became short on narrow cards. Earlier, seven images whose view changed were recaptured on 22.12 from the candidate card source and the unchanged harness, same scenes, file names and parameters as before (1280 or 390 px wide, full page): the two camera views, the two phone views, the stream coverage frame and the two hard stop frames. The change is the space between Enable privacy and Resume. The 'How does it work?' help is collapsed. Synthetic stream_coverage count values 1 and 3 in the stream coverage frame as before. Each recaptured image was inspected after capture. Generic Front Door/Garden only, no camera imagery or household data.",
   "captured_source": {
    "path": "ha-frigate-privacy.js",
-   "sha256": "5ec2823410b82567d61630fd75f04e6c6c96a6597efff63d6717f9226bf074e3"
+   "sha256": "4a798705d36ab06db4a4174f100dfa20adf85a026c2fe75f7c57e2fca47b1eb3"
   },
   "captured_harness": {
    "path": "docs/screenshots/_harness.html",
