@@ -170,6 +170,9 @@ Frigate Live view. Frigate's own recording input is stopped by Camera Off first.
 
 If go2rtc becomes unreachable while such a stream is cut, Frigate Privacy does not fall back to Frigate's logged API. Resuming still ends privacy as usual: the camera and its Frigate switches are turned on again, and the stream stays cut, recorded as "restore failed (go2rtc unreachable)". The card says what happened and that viewing from outside comes back after a Frigate restart or once go2rtc answers. Frigate Privacy retries every 30 seconds through go2rtc only, never removes that stream again, and marks it restored when go2rtc answers or a Frigate restart has recreated it. If Frigate reads the camera through its own restream (`preset-rtsp-restream`), recording resumes only once the stream is back. In all routes go2rtc keeps the restored source in Frigate's `/config/go2rtc_homekit.yml` until go2rtc restarts, as for any stream added at runtime. Frigate Privacy itself never stores, logs or shows a source.
 
+Full or Camera Off privacy that was turned on in a version without this cut (for example
+6.9.1) and is still on after the update removes the stream once, shortly after the start.
+
 If a resume cannot restore the stream for another reason, the camera stays private and
 the card says so. If privacy ends outside a resume (for example a manual override), the
 stream is restored by the 30-second check.
@@ -179,7 +182,8 @@ Frigate** Frigate Privacy usuwa restream go2rtc kamery przez API Frigate (0.17 l
 nowszy) i przywraca go przy wznowieniu. Nowi widzowie RTSP/WebRTC się nie połączą;
 klienci połączeni wcześniej odbierają obraz do rozłączenia. Gdy prywatność jest włączona,
 po restarcie Frigate lub go2rtc restream wraca na najwyżej około 30 sekund, po czym jest
-ponownie usuwany. Samo wyłączenie
+ponownie usuwany. Prywatność włączona w wersji bez usuwania restreamu (np. 6.9.1) usuwa go raz
+po aktualizacji. Samo wyłączenie
 kamery we Frigate nie zatrzymuje go2rtc: nowy widz nadal otworzy restream. Przywrócenie
 wymaga wysłania źródła w adresie żądania. Przy dodatku HA robimy to bezpośrednio w API
 go2rtc (port 1984 w sieci dodatków), bez logu. Jeśli go2rtc jest nieosiągalne, a hasło jest
@@ -216,7 +220,9 @@ back:
   an unknown channel keeps `privacy_enforced` off.
 - Channels are switched off before the camera entity; on resume the camera is
   turned on first, then the channels. Resume restores only values this integration
-  changed, and only while they still have the value it set. A channel this
+  changed, and only while they still have the value it set. A channel that was told
+  to go off but was not confirmed is told to go on again also when it still reads as
+  on, because Frigate may carry out the first command late. A channel this
   integration turned off and that someone turns back on during the pause ends the
   pause as overridden, like a switch, and is left as it is.
 - Frigate restart (detected through Frigate's MQTT `available` topic, so only with
@@ -292,8 +298,9 @@ cached state and late responses.
 Open Settings → Devices & services → Frigate Privacy → Configure to select a
 notification destination and events: errors/partial privacy, manual selected-scope
 pause and verified restoration, plus scheduled pause start/restoration. Extra notifications default to off. Messages contain
-no camera names, addresses, images or schedule details. Notification delivery failures
-do not change camera control. Existing local fail-safe alerts remain enabled.
+no camera names, addresses, images or schedule details, and are in English or Polish like Home Assistant. Notification delivery failures
+do not change camera control. Alerts inside Home Assistant always work: privacy ended because
+someone turned the camera on, privacy could not be turned off, or something stayed off. They name the camera.
 
 After saving, return to **Buttons and automations** and choose **Refresh saved
 settings**. The card shows the saved destination and events, or explains that
@@ -356,6 +363,11 @@ it off takes the controls away.
 - **Something did not go off and is unavailable when privacy ends.** Everything else is
   turned on again, and a notification names what to check. A part that was confirmed off
   and is unavailable still keeps the camera private until an administrator tries again.
+- **Privacy ended before Frigate had carried out everything.** Frigate can need several
+  seconds for a command. Everything the pause told to go off is then told to go on
+  again, also when it still reads as on, so a late "off" does not stay. About a minute
+  later Frigate Privacy looks once more. It switches nothing then; a notification names
+  what is still off, unless a Home Assistant user turned it off.
 - **Not allowed:** ending privacy that a schedule holds, and changing schedules,
   scopes or any other setting.
 
@@ -936,7 +948,9 @@ path: compensation and evidence persistence finish before cancellation propagate
 The integration marks the pause as a terminal manual override: within seconds for a change made by a Home Assistant user, after about 10 seconds for a change without one (Frigate UI, MQTT), once the target is still on; a target that goes back off by itself (a delayed MQTT echo) does not end the pause. The target you turned
 on stays on; the other targets of the pause return to their state before it (the
 ones the pause turned off are turned on again, the ones that were already off stay
-off), so a manual override never leaves functions off for good. For a schedule, the same active coverage is not
+off), so a manual override never leaves functions off for good. A Home Assistant
+notification, in English or Polish, names the camera, what was turned on and what you can do.
+For a schedule, the same active coverage is not
 immediately re-applied; a later schedule occurrence can start a fresh pause.
 
 A Home Assistant restart is never such a change. After a start Frigate's entities can
@@ -956,6 +970,13 @@ the card name it so you can turn it on manually if needed.
 **Can guests (non-admin users) view or control the card?**
 No. The card explains the permission boundary without requesting camera topology or
 schedule data.
+
+**Po polsku: co się dzieje, gdy prywatność wyłączę, zanim Frigate wszystko wykona?**
+Frigate może potrzebować kilku sekund na polecenie. Wszystko, co prywatność kazała wyłączyć,
+dostaje wtedy polecenie włączenia, także gdy nadal jest odczytywane jako włączone. Po około
+minucie integracja sprawdza to jeszcze raz: niczego już nie przełącza, ale powiadomienie wymienia
+to, co nadal jest wyłączone, chyba że wyłączył to użytkownik Home Assistanta. Gdy prywatność się
+skończy, bo ktoś włączył kamerę lub jej funkcję, powiadomienie podaje kamerę i co można zrobić.
 
 **Does this send data anywhere?**
 No telemetry is implemented. Schedules and state are stored locally by Home

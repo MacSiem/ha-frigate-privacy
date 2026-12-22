@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -20,8 +19,11 @@ from .channels import current_value, get_bridge
 from .const import DATA_RECOVERY_READY, DOMAIN, EVENT_STATE_CHANGED
 from .control import (
     ResumeAuthority,
+    async_check_after_end,
     async_finalize_recovery_pending,
+    async_notify_override,
     async_pause_cameras,
+    async_reclaim_restream,
     async_recover_transitions,
     async_restore_after_override,
     async_resume_camera,
@@ -30,7 +32,7 @@ from .control import (
     seen_off,
 )
 from .failsafe import decide_manual_override
-from .scope import can_finish, enforced_targets, never_off
+from .scope import can_finish, enforced_targets, never_off, wants_cut
 from .status import fire_public_event, notify_record_changed
 from .storage import FrigatePrivacyStorage
 
@@ -52,12 +54,6 @@ REAPPLY_RETRY_MAX = timedelta(minutes=5)
 _UNAVAILABLE_STATES = {"unavailable", "unknown"}
 # Any other request that changes a pause changes at least one of these.
 _VERIFY_KEYS = ("phase", "generation", "started_at", "updated_at", "verifying_targets")
-
-
-def _private_notification_id(kind: str, camera_id: str) -> str:
-    """Return a stable notification id without exposing household topology."""
-    reference = hashlib.sha256(f"{kind}\0{camera_id}".encode()).hexdigest()[:16]
-    return f"{DOMAIN}_{kind}_{reference}"
 
 
 class FrigatePrivacyScheduler:
@@ -458,6 +454,9 @@ class FrigatePrivacyScheduler:
                     reason="manual_deadline_elapsed",
                 )
 
+        for camera_id, state in all_records.items():
+            if state.get("check_after_end"):
+                await async_check_after_end(self.hass, self.storage, camera_id)
         await self._async_handle_manual_overrides()
         await self._async_refresh_override_watch()
         await self._async_refresh_deadlines()
@@ -771,6 +770,10 @@ class FrigatePrivacyScheduler:
                     state = {**state, **updates}
                     if not never_off(state):
                         self._reapply.pop(camera_id, None)  # everything is off: finish now
+                if (state.get("phase") or "paused") == "paused" and state.get("restream") is None and wants_cut(state):
+                    # Stored complete by a version that did not cut the stream yet.
+                    await async_reclaim_restream(self.hass, self.storage, camera_id)
+                    state = await self.storage.async_get_paused(camera_id) or state
             # Only a settled pause is judged: pausing, resuming and error are
             # the integration's own transitions (6.11.0 QA, O3).
             if (state.get("phase") or "paused") not in {"paused", "partial"}:
@@ -892,31 +895,7 @@ class FrigatePrivacyScheduler:
                 self.hass, "overridden", camera_id, overridden or state,
                 phase="overridden", reason="managed_target_reenabled",
             )
-            message = (
-                "A Frigate Privacy window was interrupted because one or more "
-                "managed targets were re-enabled outside the integration. The "
-                "integration will not claim that privacy is enforced. An "
-                "administrator can review exact details in the Frigate Privacy "
-                "card."
-            )
-            try:
-                await self.hass.services.async_call(
-                    "persistent_notification",
-                    "create",
-                    {
-                        "notification_id": _private_notification_id(
-                            "override", camera_id
-                        ),
-                        "title": "Frigate Privacy pause interrupted",
-                        "message": message,
-                    },
-                    blocking=False,
-                )
-            except Exception as err:  # noqa: BLE001
-                _LOGGER.warning(
-                    "Could not create override notification (%s)",
-                    type(err).__name__,
-                )
+            await async_notify_override(self.hass, camera_id, state, proven_on)
 
     async def _async_refresh_override_watch(self) -> None:
         """Keep an instant state listener on every target changed by a pause."""

@@ -111,6 +111,23 @@ def never_off(record: dict[str, Any]) -> set[str]:
     }
 
 
+def told_off(record: dict[str, Any]) -> set[str]:
+    """Targets that may still carry out an "off" after the pause has ended.
+
+    Frigate obeys late, but in order. The pause (or a resume that failed and
+    turned things off again) sent "off" and did not see it happen. Such a target
+    needs an "on" at the end also when it reads as on.
+    """
+    outcomes = record.get("resume_target_outcomes") or {}
+    late = never_off(record) | {
+        target for target, outcome in outcomes.items() if str(outcome).startswith("re_pause_")}
+    if (record.get("restream") or {}).get("status") in {"pending", "failed", "unavailable"}:
+        late.add(RESTREAM)
+    else:
+        late.discard(RESTREAM)
+    return late
+
+
 def wants_cut(record: dict[str, Any]) -> bool:
     """Whether the scope of the pause includes cutting the go2rtc stream."""
     return full_scope(record) or record.get("stream_type") == "camera" or "camera" in (record.get("features") or ())

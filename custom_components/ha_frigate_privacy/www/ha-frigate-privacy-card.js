@@ -1108,7 +1108,7 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
   // Short text for the pill sub-buttons of a wide button; the full label stays the accessible name.
   const FP_SHORT_LABELS = {pause_all_15:{en:'15 min',pl:'15 min'}, pause_all_30:{en:'30 min',pl:'30 min'}, resume_all:{en:'Resume',pl:'Wznów'}, extend_15:{en:'+15 min',pl:'+15 min'}};
   const fpShortLabels = (html, pl) => html.replace(/ data-hat-action="([a-z0-9_]+)"/g, (match, id) => FP_SHORT_LABELS[id] ? `${match} data-fp-short="${_esc(FP_SHORT_LABELS[id][pl ? 'pl' : 'en'])}"` : match);
-  // A name cut with an ellipsis on a narrow card keeps its full text as a tooltip.
+  // A long name takes two lines on a button or tile; one that is still cut keeps its full text as a tooltip.
   const fpNameTitles = html => html.replace(/<span class="hat-l-name">([^<]*)<\/span>/g, (match, name) => `<span class="hat-l-name" title="${name}">${name}</span>`);
   const FP_RECORD_PHASES = ['pausing','paused','partial','resuming','error'];
   // A pause of everything, not of a part an administrator chose. A schedule widens a pause (extension).
@@ -1243,6 +1243,7 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
   const FP_SMALL_CSS = `:host{display:block;block-size:100%;font-family:var(--ha-font-family-body,var(--paper-font-body1_-_font-family,inherit))}
 [data-fp-small]{block-size:100%}
 .hat-l[data-variant=button] .hat-l-name{font-weight:600}
+@container (min-width:141px){.hat-l[data-variant=button] .hat-l-name,.hat-l[data-variant=tile] .hat-l-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;line-height:16px}}
 @container (max-width:480px){.hat-l[data-variant=compact] .hat-l-actions button[data-fp-short] .hat-l-action-label{display:none}.hat-l[data-variant=compact] .hat-l-actions button[data-fp-short]::after{content:attr(data-fp-short)}}
 @container (min-width:300px){.hat-l[data-variant=button] .hat-l-actions button[data-fp-short]{inline-size:auto;block-size:30px;min-inline-size:44px;padding:0 10px;gap:4px;border-radius:var(--ha-tools-action-radius,999px);font-size:12px;font-weight:600;--mdc-icon-size:16px}.hat-l[data-variant=button] .hat-l-actions button[data-fp-short]::after{content:attr(data-fp-short)}}
 .hat-l[data-state=warn]:not([style*="--hat-l-accent"]),.hat-l[data-state=error]:not([style*="--hat-l-accent"]){background:color-mix(in srgb,var(--hat-l-state) 22%,var(--hat-l-bg))}

@@ -54,6 +54,18 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
     } finally { f.close(); }
   });
 
+  test(sourcePath + ': a button or tile shows a long name on two lines instead of cutting it', async () => {
+    for (const variant of ['button', 'tile']) {
+      const f = await fixture({variant});
+      try {
+        const css = f.r.querySelector('style').textContent;
+        const rule = css.match(new RegExp(`@container \\(min-width:141px\\)\\{[^}]*\\.hat-l\\[data-variant=${variant}\\] \\.hat-l-name[^}]*\\{([^}]*)\\}`))?.[1] || '';
+        assert.match(rule, /-webkit-line-clamp:2/); assert.match(rule, /white-space:normal/); assert.match(rule, /line-height:16px/);
+        assert.equal(f.r.querySelector('.hat-l-name').title, f.r.querySelector('.hat-l-name').textContent);
+      } finally { f.close(); }
+    }
+  });
+
   test(sourcePath + ': no variant keeps the full card grid; variant full drops legacy compact', async () => {
     const f = await fixture({});
     try {

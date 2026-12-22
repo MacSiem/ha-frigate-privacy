@@ -38,12 +38,27 @@ class FrigatePrivacyNotifications:
                 return
             phase = record.get('phase')
             scheduled = record.get('source') == 'schedule'
+            polish = str(getattr(getattr(self.hass, 'config', None), 'language', '') or '').lower().startswith('pl')
+            # May go to a phone or an outside service: never names the camera.
             if phase in {'partial', 'error'} and options.get('notify_errors', True):
-                message = 'Privacy is not fully confirmed. An administrator should review the target evidence in Frigate Privacy.'
+                message = (
+                    'Prywatność kamery nie jest potwierdzona: kamera może nadal nagrywać lub pokazywać obraz. Sprawdź ją na karcie Frigate Privacy.'
+                    if polish else
+                    'Camera privacy is not confirmed: the camera may still record or show video. Check it in the Frigate Privacy card.')
             elif phase == 'paused' and options.get('notify_scheduled' if scheduled else 'notify_paused', False):
-                message = ('The scheduled Frigate scope is paused.' if scheduled else 'The selected Frigate scope is paused.') + " Only the Frigate functions listed as stopped in Frigate Privacy are confirmed. The go2rtc restream (RTSP/WebRTC) and the camera's own stream or app may still send video and audio, including to clients that are already connected; Frigate cannot stop them."
+                message = (
+                    ('Prywatność kamery włączona zgodnie z harmonogramem.' if scheduled else 'Prywatność kamery włączona.')
+                    + ' Zatrzymane jest tylko to, co pokazuje karta Frigate Privacy. Aplikacja producenta kamery i już otwarte podglądy mogą nadal pokazywać obraz i dźwięk; Frigate nie może ich zatrzymać.'
+                    if polish else
+                    ('Camera privacy is on as scheduled.' if scheduled else 'Camera privacy is on.')
+                    + " Only what the Frigate Privacy card lists is stopped. The camera's own app and streams that are already open may still show video and sound; Frigate cannot stop them.")
             elif phase == 'active' and options.get('notify_scheduled' if scheduled else 'notify_resumed', False) and record.get('reason') != 'manual_override':
-                message = ('The scheduled privacy window ended' if scheduled else 'The privacy window ended') + ' and the saved targets were restored after verification.'
+                message = (
+                    ('Prywatność kamery wyłączona zgodnie z harmonogramem.' if scheduled else 'Prywatność kamery wyłączona.')
+                    + ' To, co wyłączyła, zostało włączone ponownie.'
+                    if polish else
+                    ('Camera privacy is off as scheduled.' if scheduled else 'Camera privacy is off.')
+                    + ' What it turned off was turned on again.')
             else:
                 return
             signature = (destination, phase, record.get('generation'), record.get('operation_id'), record.get('resume_operation_id'))

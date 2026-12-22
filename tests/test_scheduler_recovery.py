@@ -57,6 +57,19 @@ def _load_scheduler():
     control.discover_frigate_cameras = None
     control.complete_scope = lambda *_args: {}
     control.seen_off = lambda *_args: {}
+    control.async_check_after_end = None
+
+    async def nothing(*_args):
+        return "none"
+
+    control.async_reclaim_restream = nothing
+    control.override_notices = []
+
+    async def notify_override(_hass, camera_id, record, turned_on):
+        control.override_notices.append((camera_id, record.get("name"), turned_on))
+
+    notify_override.calls = control.override_notices
+    control.async_notify_override = notify_override
     control.override_restores = []
 
     async def restore_after_override(_hass, _storage, camera_id, **kwargs):
@@ -214,7 +227,7 @@ def _confirmed_scheduler(hass, storage):
     return scheduler
 
 
-def test_camera_entity_override_is_detected_and_notification_is_redacted():
+def test_camera_entity_override_is_detected_and_its_public_event_is_redacted():
     async def scenario():
         now = datetime.now(timezone.utc)
         storage = _Storage(
@@ -262,10 +275,9 @@ def test_camera_entity_override_is_detected_and_notification_is_redacted():
         "reason": "managed_target_reenabled",
         "affected_target_count": 1,
     }
-    notification = hass.services.calls[0][2]
-    assert "Front Door" not in notification["message"]
-    assert "camera.front" not in notification["message"]
-    assert "front" not in notification["notification_id"]
+    # The notification at home names the camera and what was turned on.
+    assert scheduler_module.async_notify_override.calls[-1] == (
+        "front", "Front Door", ["camera.front"])
 
 
 def test_frigate_idle_after_restart_keeps_persisted_pause():

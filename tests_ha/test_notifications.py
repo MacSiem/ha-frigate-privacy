@@ -22,7 +22,7 @@ async def test_optional_notifications_are_generic_and_deduplicate(hass: HomeAssi
     first = await notifications()
     own = [n for n in first if n['title'].startswith('Frigate Privacy')]
     assert len(own) == 1
-    assert 'not fully confirmed' in own[0]['message']
+    assert 'not confirmed' in own[0]['message']
     assert 'private_' not in str(own) and 'private-' not in str(own)
     hass.bus.async_fire(EVENT_STATE_CHANGED, {'camera_id':'private_camera_name'})
     await hass.async_block_till_done()
@@ -81,8 +81,8 @@ async def test_notify_entity_obeys_selected_events_and_live_preferences(hass: Ho
         await hass.async_block_till_done()
     assert len(delivered) == 2
     assert all(item['entity_id'] == 'notify.qa_phone' for item in delivered)
-    assert 'paused' in delivered[0]['message'] and 'restored' in delivered[1]['message']
-    assert 'go2rtc' in delivered[0]['message'] and 'video and audio' in delivered[0]['message'] and 'already connected' in delivered[0]['message']
+    assert 'privacy is on' in delivered[0]['message'] and 'turned on again' in delivered[1]['message']
+    assert 'video and sound' in delivered[0]['message'] and 'already open' in delivered[0]['message']
     assert 'Frigate cannot stop them' in delivered[0]['message']
     assert 'private' not in str(delivered)
     hass.config_entries.async_update_entry(entry, options={'notify_destination':''})
@@ -109,7 +109,7 @@ async def test_scheduled_notifications_are_selected_independently(hass: HomeAssi
         await hass.async_block_till_done()
     assert len(delivered) == 2, 'scheduled start/end is selectable without manual on/off events'
     assert 'scheduled' in delivered[0]['message'].lower()
-    assert 'restored' in delivered[1]['message'].lower()
+    assert 'turned on again' in delivered[1]['message'].lower()
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 async def test_changing_notification_recipient_while_storage_waits_rechecks_preferences(hass: HomeAssistant):

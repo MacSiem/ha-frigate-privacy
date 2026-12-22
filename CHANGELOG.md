@@ -21,6 +21,9 @@
 - When privacy ends, each part returns to its state before the pause. If that state is unknown, the part stays off, and a notification and the card name what to turn on yourself. This also holds for a part that went off late or only after another try, and when Home Assistant restarted while privacy was being turned on.
 - A pause that is not complete keeps trying to turn off what is missing, including the camera's stream, and becomes complete by itself, also after a Home Assistant restart in the middle of turning it on. It does not turn off again what someone turned on meanwhile.
 - A part that did not go off and is unavailable when privacy ends no longer keeps the rest of the camera private. A notification names it.
+- Privacy turned off before Frigate had carried out every command no longer leaves the camera or recording off. Everything the pause told to go off is told to go on again, also when it still reads as on. About a minute later a notification names anything that is still off, unless a Home Assistant user turned it off.
+- Complete privacy that was turned on in a version without the stream cut (for example 6.9.1) also gets its stream cut, once, after the update.
+- Notifications are in plain English or Polish. When privacy ends because someone turned the camera or one of its functions on, the notification names the camera, what was turned on and what you can do.
 - Repeating a request for full privacy never moves the end of a pause that already covers everything.
 - When someone turns a paused camera on in Home Assistant, privacy ends as a manual override within seconds. A change made in Frigate or over MQTT counts after it has stayed on for about 10 seconds.
 - If a restream cannot be restored on resume, the camera is still turned on. The card explains what is missing, and the restream is restored once go2rtc answers.
@@ -28,7 +31,7 @@
 - Long camera and group names keep their place in the schedule form on phones.
 - With the household option off, a household member sees one short sentence in the card instead of setup steps and YAML. The helper and automation recipe for administrators is in the README.
 - After pausing only the live view in the Frigate Privacy panel, the message says exactly that.
-- On tablets the six tabs wrap into two even rows, so the first and last tab are no longer cut off in Polish. A name shortened on a small card shows in full as a tooltip.
+- On tablets the six tabs wrap into two even rows, so the first and last tab are no longer cut off in Polish. The small button and tile show a long name on two lines; a name that is still shortened shows in full as a tooltip.
 - On a phone there is space between **Enable privacy** and **Resume**.
 - The sidebar panel stays where you scrolled it when the card refreshes.
 - The State tab is readable again on tablets and wide screens while a camera has a recorded state.

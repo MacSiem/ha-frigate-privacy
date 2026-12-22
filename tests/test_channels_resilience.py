@@ -258,11 +258,13 @@ def test_readback_timeout_is_partial_and_preexisting_off_is_not_restored():
     assert result["phase"] == "partial" and result["paused"] is False
     assert status.privacy_enforced(record) is False
     published = [call[1] for call in hass.services.calls if call[0] == "mqtt"]
-    # Never-confirmed or pre-existing values are not touched on resume.
-    assert f"{PREFIX}/front/birdseye/set" not in published
+    # Told to go off but never seen off: the command may still arrive, so "on"
+    # is sent after it. Pre-existing and unknown values are not touched.
+    assert [call for call in hass.services.calls if call[1] == f"{PREFIX}/front/birdseye/set"] == [
+        ("mqtt", f"{PREFIX}/front/birdseye/set", "ON")]
     assert f"{PREFIX}/front/audio_transcription/set" not in published
     assert f"{PREFIX}/front/notifications/set" not in published
-    assert resumed["channel_outcomes"]["birdseye"] == "not_changed"
+    assert resumed["channel_outcomes"]["birdseye"] == "restored"
 
 
 def test_frigate_restart_reports_partial_then_reapplies_non_persistent_channels():
@@ -657,3 +659,40 @@ def test_a_channel_off_before_the_pause_and_turned_on_during_it_stays_off_at_the
 
     during, after = asyncio.run(scenario())
     assert (during, after) == ("OFF", "OFF")
+
+
+def test_a_channel_told_to_go_off_that_obeys_only_after_the_end_is_on_again():
+    """Frigate carries out commands in order, but late."""
+    async def scenario(end):
+        hass, storage, broker, bridge = _setup()
+        await bridge.async_ensure(PREFIX)
+        topic, queue, answer = f"{PREFIX}/front/birdseye", [], broker.publish
+
+        async def publish(target, payload):
+            if target == f"{topic}/set":
+                queue.append(payload)
+            else:
+                await answer(target, payload)
+
+        bridge._publish = publish
+        await control.async_pause_camera(hass, storage, "front")
+        resumed = None
+        if end == "resume":
+            resumed = await control.async_resume_camera(hass, storage, "front")
+        else:
+            await storage.async_update_record("front", active=False, overridden=True)
+            await control.async_restore_after_override(
+                hass, storage, "front", keep_on=["switch.front_detect"], keep_channels=[])
+        for payload in queue:
+            broker.emit(f"{topic}/state", payload)
+        return resumed, broker.retained[f"{topic}/state"], storage.paused["front"]
+
+    timeout, channels.READBACK_TIMEOUT = channels.READBACK_TIMEOUT, 0.05
+    try:
+        for end in ("resume", "override"):
+            resumed, value, record = asyncio.run(scenario(end))
+            assert value == "ON", end
+            assert record["check_after_end"]["targets"] == ["channel:birdseye"]
+            assert resumed is None or not resumed.get("channel_restore_failed")
+    finally:
+        channels.READBACK_TIMEOUT = timeout

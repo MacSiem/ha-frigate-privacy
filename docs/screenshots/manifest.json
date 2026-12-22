@@ -4,7 +4,7 @@
  "fixture": "privacy-safe-generic-home",
  "source": {
   "path": "ha-frigate-privacy.js",
-  "sha256": "950e0e8d9cf832b1e3686874c81171bbbd08de5ea67b5331e1bb105ccaf7505a"
+  "sha256": "5ec2823410b82567d61630fd75f04e6c6c96a6597efff63d6717f9226bf074e3"
  },
  "harness": {
   "path": "docs/screenshots/_harness.html",
@@ -101,7 +101,7 @@
    "language": "en",
    "height": 336,
    "width": 390,
-   "sha256": "eb2ec980d0241bd4d0b64bc5d77141d05874397ae0be4ac2c670d8e295b2ece8"
+   "sha256": "4000f8d44132d5f2667d3bd1a8ecf7658bf949424ce949af34107cab52475c8f"
   },
   {
    "path": "docs/screenshots/card-sizes-light-1280.jpg",
@@ -109,7 +109,7 @@
    "language": "en",
    "height": 368,
    "width": 1280,
-   "sha256": "9ba3c81a779bd9e6600d08f841ceb1b65560534e717bc79f3c54fbfec6e0ae70"
+   "sha256": "5847d611069918a2f42d1cfd2f749042b7f6c7554c9bf63a1eeffbc5e9cb3f1b"
   }
  ],
  "privacy": {
@@ -121,16 +121,16 @@
   "method": "Original Chrome headless JPEG bytes (quality 90, full page, device scale 1) through Playwright from the unchanged harness; no image editing, resizing or overlays",
   "source_head": "claude/fp-6.11.0 (6.11.0 candidate of 22.12; bound by captured_source SHA-256)",
   "scope": "Synthetic documentation captured from the committed candidate source; exact source bound by captured_source SHA-256. Live HA/HACS remains separate.",
-  "review": "Seven images whose view changed were recaptured on 22.12 from the candidate card source and the unchanged harness, same scenes, file names and parameters as before (1280 or 390 px wide, full page): the two camera views, the two phone views, the stream coverage frame and the two hard stop frames. The change is the space between Enable privacy and Resume. The 'How does it work?' help is collapsed. Synthetic stream_coverage count values 1 and 3 in the stream coverage frame as before. Each recaptured image was inspected after capture. Generic Front Door/Garden only, no camera imagery or household data.",
+  "review": "Both card-size frames were recaptured on 22.12 after button and tile names got up to two lines; the names moved by one pixel. Earlier, seven images whose view changed were recaptured on 22.12 from the candidate card source and the unchanged harness, same scenes, file names and parameters as before (1280 or 390 px wide, full page): the two camera views, the two phone views, the stream coverage frame and the two hard stop frames. The change is the space between Enable privacy and Resume. The 'How does it work?' help is collapsed. Synthetic stream_coverage count values 1 and 3 in the stream coverage frame as before. Each recaptured image was inspected after capture. Generic Front Door/Garden only, no camera imagery or household data.",
   "captured_source": {
    "path": "ha-frigate-privacy.js",
-   "sha256": "950e0e8d9cf832b1e3686874c81171bbbd08de5ea67b5331e1bb105ccaf7505a"
+   "sha256": "5ec2823410b82567d61630fd75f04e6c6c96a6597efff63d6717f9226bf074e3"
   },
   "captured_harness": {
    "path": "docs/screenshots/_harness.html",
    "sha256": "9bd0037fa9089cee2bc389046d97ccc47ad5a1f9091496d879f391fe54d1125a"
   },
-  "qualified_reuse": "Six images (history, both notification frames, compact, both card-size frames) keep their earlier bytes from 22.12: the same scene rendered from the previous and the current card source shows no difference. The household view change of 22.12 leaves every published scene as it was, so all thirteen images are kept."
+  "qualified_reuse": "Eleven images keep their earlier bytes from 22.12: the last card change only affects names on button and tile, which appear in no other published scene."
  },
- "qualified_reuse": "Six images (history, both notification frames, compact, both card-size frames) keep their earlier bytes from 22.12: the same scene rendered from the previous and the current card source shows no difference. The household view change of 22.12 leaves every published scene as it was, so all thirteen images are kept."
+ "qualified_reuse": "Eleven images keep their earlier bytes from 22.12: the last card change only affects names on button and tile, which appear in no other published scene."
 }
