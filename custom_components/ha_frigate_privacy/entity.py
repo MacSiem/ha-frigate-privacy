@@ -11,7 +11,9 @@ from homeassistant.helpers.entity import Entity
 from .const import (
     DATA_ENTITY_HUB, DATA_RECOVERY_READY, DATA_STORAGE, DOMAIN, EVENT_STATE_CHANGED,
 )
-from .control import ALL_SUFFIXES, DISCOVERY_SUFFIXES, UNAVAILABLE_STATES, discover_frigate_cameras
+from .control import (
+    ALL_SUFFIXES, DISCOVERY_SUFFIXES, UNAVAILABLE_STATES, _is_frigate_entity, discover_frigate_cameras,
+)
 
 
 def _unavailable(state) -> bool:
@@ -22,7 +24,9 @@ class _EntityHub:
     """One HA state listener per config entry for discovery and availability.
 
     Platforms register their factories; entities register for availability.
-    Unrelated state changes return before any registry or discovery scan.
+    Unrelated state changes return before any discovery scan. Changes of one
+    moment (a Frigate restart changes every switch at once) are handled
+    together in the next event loop pass, with one scan for all entities.
     """
 
     def __init__(self, hass, entry):
@@ -30,6 +34,10 @@ class _EntityHub:
         self.entry = entry
         self.platforms: list[tuple[object, set[str], object, object]] = []
         self.entities: set = set()
+        self._cameras: list[dict[str, Any]] | None = None
+        self._discover_due = False
+        self._refresh_due = False
+        self._pending = None
         self._unsubscribe = hass.bus.async_listen(HA_EVENT_STATE_CHANGED, self._handle)
 
     @staticmethod
@@ -48,20 +56,43 @@ class _EntityHub:
     def _handle(self, event) -> None:
         entity_id = event.data.get("entity_id", "")
         relevant, discovery = self.relevant(entity_id)
-        if not relevant:
+        # Frigate's own switch may have been renamed to anything.
+        if not relevant and not (entity_id.startswith("switch.") and _is_frigate_entity(self.hass, entity_id)):
             return
+        self._cameras = None  # what was read before this change no longer counts
         new_state, old_state = event.data.get("new_state"), event.data.get("old_state")
         if discovery and new_state is not None and old_state is None:
-            self.discover()
+            self._discover_due = True
         if _unavailable(old_state) != _unavailable(new_state):
+            self._refresh_due = True
+        if (self._discover_due or self._refresh_due) and self._pending is None:
+            self._pending = self.hass.loop.call_soon(self._run_due)
+
+    @callback
+    def _run_due(self) -> None:
+        discover, refresh = self._discover_due, self._refresh_due
+        self._pending, self._discover_due, self._refresh_due = None, False, False
+        if discover:
+            self.discover()
+        if refresh:
             for entity in list(self.entities):
                 entity.async_schedule_update_ha_state(True)
 
+    @callback
+    def cameras(self) -> list[dict[str, Any]]:
+        """Current Frigate cameras, looked up once per event loop pass."""
+        if self._cameras is None:
+            self._cameras = discover_frigate_cameras(self.hass)
+            self.hass.loop.call_soon(self._forget_cameras)
+        return self._cameras
+
+    @callback
+    def _forget_cameras(self) -> None:
+        self._cameras = None
+
     def discover(self) -> None:
-        cameras = None
         for add_entities, known, factory, storage in list(self.platforms):
-            cameras = cameras if cameras is not None else discover_frigate_cameras(self.hass)
-            for camera in cameras:
+            for camera in self.cameras():
                 cid = camera["camera_id"]
                 if cid not in known:
                     known.add(cid)
@@ -71,6 +102,9 @@ class _EntityHub:
         if self._unsubscribe:
             self._unsubscribe()
             self._unsubscribe = None
+        if self._pending is not None:
+            self._pending.cancel()
+            self._pending = None
         self.platforms.clear()
         self.entities.clear()
         bucket = self.hass.data.get(DOMAIN, {})
@@ -90,15 +124,22 @@ def _entity_hub(hass, entry) -> _EntityHub:
     return hub
 
 
+def current_cameras(hass) -> list[dict[str, Any]]:
+    """The shared camera lookup of this event loop pass (read only)."""
+    hub = (getattr(hass, 'data', {}) or {}).get(DOMAIN, {}).get(DATA_ENTITY_HUB)
+    return hub.cameras() if hub is not None else discover_frigate_cameras(hass)
+
+
 async def async_setup_camera_entities(hass, entry, async_add_entities, factory):
     """Add persisted/discovered cameras once; one shared listener adds late cameras."""
     storage = hass.data[DOMAIN][DATA_STORAGE]
     records = await storage.async_get_paused(None) or {}
-    cameras = {item['camera_id']: item for item in discover_frigate_cameras(hass)}
+    hub = _entity_hub(hass, entry)
+    cameras = {item['camera_id']: item for item in hub.cameras()}
     known = set(records) | set(cameras)
     async_add_entities([entity for cid in sorted(known)
                         for entity in factory(storage, cid, cameras.get(cid, {}).get('name'))], True)
-    _entity_hub(hass, entry).platforms.append((async_add_entities, known, factory, storage))
+    hub.platforms.append((async_add_entities, known, factory, storage))
 
 
 class FrigatePrivacyEntity(Entity):
@@ -123,7 +164,7 @@ class FrigatePrivacyEntity(Entity):
     def available(self):
         if not self.hass.data.get(DOMAIN, {}).get(DATA_RECOVERY_READY, False):
             return False
-        for camera in discover_frigate_cameras(self.hass):
+        for camera in current_cameras(self.hass):
             if camera['camera_id'] == self._camera_id:
                 return any(item.get('state') not in {None, 'unknown', 'unavailable'}
                            for item in camera['switches'])

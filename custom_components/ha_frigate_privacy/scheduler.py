@@ -20,6 +20,7 @@ from .commands import commands
 from .const import DATA_RECOVERY_READY, DOMAIN, EVENT_STATE_CHANGED
 from .control import (
     ResumeAuthority,
+    async_answer_asked_again,
     async_check_after_end,
     async_dismiss,
     async_finalize_recovery_pending,
@@ -31,17 +32,20 @@ from .control import (
     async_report_stopped_end,
     async_restore_after_override,
     async_note_user_off,
+    async_note_user_on,
     async_supervise_again,
     async_resume_camera,
     complete_scope,
     discover_frigate_cameras,
     seen_off,
     seen_on,
+    still_waits,
 )
 from .failsafe import decide_manual_override
+from .orders import note_turned_on
 from .scope import (
-    asked_at, can_finish, channels_unread, config_missing, cut_untried, enforced_targets, full_scope, never_off,
-    returning_targets,
+    asked_at, can_finish, channels_unread, config_missing, cut_untried, enforced_targets, full_scope,
+    never_off, person_asked_again, restore_cut_short, returning_targets, severity,
 )
 from .status import fire_public_event, notify_record_changed
 from .storage import FrigatePrivacyStorage
@@ -112,6 +116,7 @@ class FrigatePrivacyScheduler:
         self._reapply: dict[str, tuple[datetime, timedelta]] = {}
         # Those of them that only finish a pause that was incomplete all along.
         self._finishing: set[str] = set()
+        self._answering: set[str] = set()
         self._reapply_unsub = None
         # Ends of pauses under way, by camera: they may wait for Frigate and
         # must not hold up anything else.
@@ -215,13 +220,13 @@ class FrigatePrivacyScheduler:
         try:
             ended = await async_resume_camera(self.hass, self.storage, camera_id, **end)
         except Exception as err:  # noqa: BLE001 - the pause stays; the next tick looks again
-            _LOGGER.warning("Could not end a Frigate Privacy pause (%s)", type(err).__name__)
+            _LOGGER.log(severity(err), "Could not end a Frigate Privacy pause (%s)", type(err).__name__)
         finally:
             self._ending.pop(camera_id, None)
         if ended.get("operation_id") and ended.get("decision"):  # it was tried: look after the result
             self._create_task(self.async_tick())
 
-    def _can_go_on(self, state: dict[str, Any]) -> bool:
+    def can_go_on(self, state: dict[str, Any]) -> bool:
         """Whether what a restart cut short can go on: Frigate's entities can be read, or were waited for."""
         targets = [*(state.get("switches") or []), *(
             [state["camera_entity_id"]] if state.get("camera_toggled") and state.get("camera_entity_id") else [])]
@@ -234,20 +239,34 @@ class FrigatePrivacyScheduler:
             return False
         return True
 
+    def _answer_asked_again(self, records: dict[str, Any]) -> None:
+        """Carry out requests for privacy that waited when a restart came."""
+        for camera_id, record in records.items():
+            asked = person_asked_again(record)
+            # Whoever still waits here gets the answer there.
+            if (asked and not still_waits(self.storage, camera_id, asked)
+                    and camera_id not in self._answering and self.can_go_on(record)):
+                self._answering.add(camera_id)
+                self._create_task(self._async_answer(camera_id))
+
+    async def _async_answer(self, camera_id: str) -> None:
+        try:
+            await async_answer_asked_again(self.hass, self.storage, camera_id)
+        finally:
+            self._answering.discard(camera_id)
+
     async def _async_finish_overrides(self, records: dict[str, Any]) -> None:
         """Turn the rest on again after a manual change, when a restart came in between."""
         from .control import _camera_lock  # noqa: PLC0415 - shared with resilience
 
-        def cut_short(record: dict[str, Any] | None) -> bool:
-            return bool(record and not record.get("active", True) and record.get("override_restore") == "pending")
-
         for camera_id, record in records.items():
             lock = _camera_lock(self.storage, camera_id)
-            if not cut_short(record) or lock.locked() or not self._can_go_on(record):
+            if (not restore_cut_short(record) or person_asked_again(record) or lock.locked()
+                    or not self.can_go_on(record)):
                 continue
             async with lock:
                 record = await self.storage.async_get_record(camera_id)
-                if cut_short(record):
+                if restore_cut_short(record):
                     await async_restore_after_override(
                         self.hass, self.storage, camera_id, keep_on=record.get("overridden_switches") or [],
                         keep_channels=record.get("overridden_channels") or [])
@@ -255,7 +274,7 @@ class FrigatePrivacyScheduler:
 
     def _continue_end(self, camera_id: str, state: dict[str, Any]) -> bool:
         """Finish an end that a restart cut short, once Frigate's entities can be read."""
-        if not self._can_go_on(state):
+        if not self.can_go_on(state):
             return False
         self._start_end(camera_id, authority=ResumeAuthority.RECOVERY, reason="restart_recovery",
                         operation_id=state.get("resume_operation_id"))
@@ -350,7 +369,8 @@ class FrigatePrivacyScheduler:
             # failed attempt left the pause interrupted (6.11.0 QA, D6).
             await reenforce(camera_id, reason, allow_interrupted=True)
         except Exception as err:  # noqa: BLE001 - the pause stays active
-            _LOGGER.warning(
+            _LOGGER.log(
+                severity(err),
                 "Could not re-enforce a Frigate Privacy pause (%s)",
                 type(err).__name__,
             )
@@ -434,6 +454,7 @@ class FrigatePrivacyScheduler:
             ) or {}
         except TypeError:  # Compatibility with small unit-test doubles.
             all_records = paused_all
+        self._answer_asked_again(all_records)
         await self._async_finish_overrides(all_records)
         terminal_schedule_overrides = {
             camera_id: state
@@ -728,6 +749,9 @@ class FrigatePrivacyScheduler:
         off = commands(self.hass).note(self.hass, event.data, getattr(event, "context", None))
         if off:
             self._create_task(async_note_user_off(self.hass, self.storage, off))
+        if on := commands(self.hass).turned_on(getattr(event, "context", None)):
+            note_turned_on(self.storage, on)
+            self._create_task(async_note_user_on(self.hass, self.storage, on))
         context_id = getattr(getattr(event, "context", None), "id", None)
         if any((command := commands(self.hass).told_on(target, None)) and command.person
                and command.context_id == context_id for target in self._watched_targets):

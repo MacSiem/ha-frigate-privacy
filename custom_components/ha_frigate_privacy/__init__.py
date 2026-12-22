@@ -37,6 +37,7 @@ from .const import (
 from .control import async_extend_privacy, async_pause_cameras, async_resume_cameras
 from .frontend import (
     async_register_card, async_register_panel, async_register_static,
+    async_remove_card_resources, async_remove_ownership_if_empty,
     async_unregister_card, async_unregister_panel,
 )
 from .hard_stop import HardStopError, HardStopManager, refuses_camera_requests
@@ -104,6 +105,8 @@ _SERVICE_START_FRIGATE_SCHEMA = vol.Schema({})
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Frigate Privacy from a config entry."""
+    # First: the stored card resource must load also when the rest fails to start.
+    await async_register_static(hass)
     bucket = hass.data.setdefault(DOMAIN, {})
     bucket["config_entry"] = entry
     storage = FrigatePrivacyStorage(hass)
@@ -120,6 +123,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     bucket[DATA_HARD_STOP] = hard_stop
     await hard_stop.async_setup()
 
+    # Optional MQTT bridge for extra Frigate channels; without MQTT those
+    # channels are reported as unsupported and never as stopped. The first
+    # tick may already finish what a reload cut short, so it is here before.
+    from .channels import ChannelBridge
+    from .resilience import FrigateRestartGuard
+    bridge = ChannelBridge(hass)
+    bucket[DATA_CHANNELS] = bridge
+    guard = FrigateRestartGuard(hass, storage, bridge)
+
     # Frigate entities can appear after config entries are loaded. Never run
     # authoritative recovery before HA has started, because treating a load-
     # order absence as target removal would destroy exact-target evidence.
@@ -133,7 +145,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         bucket[DATA_WS_REGISTERED] = True
 
     if not bucket.get(DATA_FRONTEND_REGISTERED):
-        await async_register_static(hass)
+        # One card source, settled now and after every resource change: the newer of
+        # the integration's copy and an old Dashboard (HACS plugin) download serves it.
         await async_register_card(hass)
         bucket[DATA_FRONTEND_REGISTERED] = True
     if not bucket.get(DATA_PANEL_REGISTERED):
@@ -142,13 +155,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     scheduler.async_start()
 
-    # Optional MQTT bridge for extra Frigate channels; without MQTT those
-    # channels are reported as unsupported and never as stopped.
-    from .channels import ChannelBridge
-    from .resilience import FrigateRestartGuard
-    bridge = ChannelBridge(hass)
-    bucket[DATA_CHANNELS] = bridge
-    guard = FrigateRestartGuard(hass, storage, bridge)
     bucket["restart_guard"] = guard
     guard.async_start_restream_watch()
     try:
@@ -182,13 +188,20 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await guard.async_stop()
     if hard_stop := bucket.pop(DATA_HARD_STOP, None):
         await hard_stop.async_unload()
+    if storage := bucket.get(DATA_STORAGE):
+        from .control import async_finish_running
+        await async_finish_running(storage)
     if bridge := bucket.pop(DATA_CHANNELS, None):
         await bridge.async_stop()
     bucket.pop(DATA_STORAGE, None)
     if bucket.pop(DATA_PANEL_REGISTERED, False):
         async_unregister_panel(hass)
     if bucket.pop(DATA_FRONTEND_REGISTERED, False):
-        await async_unregister_card(hass)
+        try:
+            # Disabled: hand the card back to the Dashboard download (if any), as on removal.
+            await async_unregister_card(hass, hand_back=entry.disabled_by is not None)
+        except Exception:  # noqa: BLE001 - the platforms are unloaded; the next setup settles it
+            _LOGGER.warning("Frigate Privacy resource cleanup deferred until the next setup", exc_info=True)
     if bucket.pop(DATA_SERVICES_REGISTERED, None):
         hass.services.async_remove(DOMAIN, SERVICE_PAUSE_CAMERA)
         hass.services.async_remove(DOMAIN, SERVICE_RESUME_CAMERA)
@@ -198,6 +211,35 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.services.async_remove(DOMAIN, SERVICE_START_FRIGATE)
     _LOGGER.debug("Frigate Privacy unloaded (entry_id=%s)", entry.entry_id)
     return unload_ok
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Finish an end that was under way, then give the card resource back."""
+    try:
+        await _async_finish_ends(hass)
+    except Exception:  # noqa: BLE001 - the card must still be handed back
+        _LOGGER.exception("Frigate Privacy could not finish turning privacy off while it was removed")
+    bucket = hass.data.get(DOMAIN, {})
+    # Still set only when the setup failed, so that nothing was unloaded.
+    bucket.pop(DATA_FRONTEND_REGISTERED, None)
+    if bucket.pop(DATA_PANEL_REGISTERED, False):
+        async_unregister_panel(hass)
+    try:
+        await async_remove_card_resources(hass)
+    except Exception:  # noqa: BLE001 - removal must not fail on a storage error
+        _LOGGER.warning("Frigate Privacy resource could not be handed back", exc_info=True)
+    await async_remove_ownership_if_empty(hass)
+
+
+async def _async_finish_ends(hass: HomeAssistant) -> None:
+    """Send what is still missing of an end that was under way; nobody finishes it later."""
+    from .channels import ChannelBridge
+    from .control import async_finish_ends_on_removal
+    bridge = ChannelBridge(hass)
+    try:
+        await async_finish_ends_on_removal(hass, FrigatePrivacyStorage(hass), bridge)
+    finally:
+        await bridge.async_stop()
 
 
 def _async_register_services(hass: HomeAssistant) -> None:

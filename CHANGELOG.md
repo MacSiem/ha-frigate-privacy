@@ -1,9 +1,9 @@
 # Changelog
 
-## 6.11.0 (2026-12-22)
+## 6.11.0 (2026-12-23)
 
 - **go2rtc restream cut.** With Frigate processing (`all`) or Frigate Camera Off (`camera`) on Frigate 0.17 or newer, the camera's go2rtc restream is removed through Frigate's API and restored on resume, so new RTSP/WebRTC viewers cannot connect. The result is read back from go2rtc. If Frigate is unreachable, the pause is reported as partial and the cut is applied as soon as Frigate answers.
-- While privacy is on, after a Frigate or go2rtc restart the stream is removed again when Frigate reports online and by a check every 30 seconds. A cut left behind by privacy that ended outside a resume is restored by the same check. A failed restore keeps the camera private.
+- While privacy is on, after a Frigate or go2rtc restart the stream is removed again when Frigate reports online and by a check every 30 seconds. A cut left behind by privacy that ended outside a resume is restored by the same check. If the stream cannot be restored on resume, the camera stays private, with one exception described below: a password written in plain text while go2rtc does not answer.
 - What is still NOT blocked: clients already connected before the pause, a stream whose source is the camera itself, the camera's own app, up to about 30 seconds after a Frigate restart, and Frigate older than 0.17 (the card says so).
 - Camera passwords never reach a log by default. Restoring a stream needs its source in the request's query string, which Frigate's nginx logs. Frigate Privacy therefore uses go2rtc's own API (port 1984 on the add-on network, not behind nginx) when it answers. A source with a `{FRIGATE_*}` variable (Docker installs) goes through Frigate as the placeholder. When neither route avoids the log, the restream is kept and the card says why. An administrator can explicitly allow the cut anyway (option "Also cut restreams of cameras whose password is written in the Frigate config", off by default). Camera Off alone never stops go2rtc; the card and README say what still works without the cut.
 - **Household members.** A new administrator option (card Actions tab or integration options, off by default) lets non-admin users turn camera privacy on and off from the card or with `pause_camera` / `resume_camera`, the privacy switches and the timer buttons. They always get full privacy, whatever default scope is selected; they cannot end privacy that a schedule holds or change settings. The logbook shows who turned privacy on.
@@ -12,6 +12,7 @@
 - A trusted automation that asks for full privacy now gets it also on a camera where only some functions were paused. Before, that camera was left as it was. An administrator's own request still leaves an existing pause unchanged.
 - If a camera is private but its live view may still work, the card says so next to that camera.
 - The logbook no longer calls a pause of only some functions a confirmed privacy pause.
+- **The old Dashboard card (4.x) is taken over by itself.** When it is still installed next to the integration, dashboards and the sidebar panel now load the integration's card, and removing or updating the old HACS or Marketplace entry no longer leaves dashboards with "Configuration error" until a restart. If only the old card was updated, it now tells an administrator how to add the integration. No dashboard has to be edited. Delete the automations that the 4.x card created ("Frigate Privacy - Resume cameras when timer expires" and every "Frigate Privacy Schedule: …"): they keep running without it and can turn cameras back on while privacy is active. See "Moving from the old Dashboard card (4.x)" in the README.
 - **Schedules per camera or group.** A schedule can cover chosen cameras or Frigate camera groups; with nothing chosen it covers all cameras, as before. Overlapping windows are combined per camera.
 
 **More reliable pauses**
@@ -34,34 +35,44 @@
 - Adding time with `extend_privacy` while privacy is ending keeps it on. If the old end time has passed, the new time counts from now. Before, the request did nothing. "+15 min" is not shown when turning privacy off failed.
 - Cameras are now changed side by side instead of one after another. One without an answer no longer holds up "for all", and privacy asked for during "resume all" is no longer ended by it. Requests to go2rtc's list of streams still go one at a time.
 - One camera that does not answer no longer holds up schedules, checks and changes of the other cameras when privacy ends by its time or by a schedule.
-- When Home Assistant restarts while privacy is ending, the end is finished after the start, also when it ended by its time or by a schedule and when the rest was just being turned on again after a manual change. If someone asked for privacy again just before the restart, the camera stays private and a notification says so.
-- When Frigate's configuration appears only after Home Assistant has started, Birdseye, Frigate notifications and the other functions controlled over MQTT are now read and turned on again at the end. One that cannot be confirmed is named in a notification. Turning on privacy for several cameras at once waits until these functions were read for all of them.
-- Every open card shows at once that privacy is ending, also on another device and when it ends by itself, so it can be turned on again there too.
-- The last command always wins. When someone turned a part on, and then turned it off or asked for privacy, a late "on" from Frigate no longer ends privacy.
+- When Home Assistant restarts while privacy is ending, the end is finished after the start, also when it ended by its time or by a schedule and when the rest was just being turned on again after a manual change. If someone asked for privacy again just before the restart, or before the integration was loaded again, that request is carried out after the start with the time it asked for, unless someone says something newer first.
+- Privacy turned off right after a start of Home Assistant waits until Frigate's entities are there, for household members too. Before, it could answer with an error, or leave everything off.
+- When privacy is asked for before Frigate's entities are back after a start, everything that worked before works again at the end, also when the entities come back one by one.
+- Loading the integration again and restarting Home Assistant leave no errors or warnings from the integration itself in the log. A real failure to store something is logged as an error.
+- When Home Assistant restarts, or the integration is loaded again, while privacy is ending, a late "on" from Frigate that belongs to that end no longer ends the privacy asked for since then. Turning something on by hand in Home Assistant still does.
+- A command sent while the integration is being loaded again or Home Assistant is stopping gets a plain answer in English or Polish: try again in a moment.
+- When the integration is loaded again, it first lets the commands under way come to their end and turns nothing more off, so that everything it turned off is known afterwards.
+- When the integration is removed while privacy is ending, everything that is still off is told to go on first, including Birdseye and Frigate notifications.
+- When Frigate's configuration appears only after Home Assistant has started, Birdseye, Frigate notifications and the other functions controlled over MQTT are now read and turned on again at the end. One that cannot be confirmed is named in a notification. Turning on privacy for several cameras at once waits until these functions were read for all of them. Until the state of one is known, privacy is shown as not complete.
+- Frigate notifications and live transcription are now also turned off when nobody has changed them since Frigate was set up. Frigate does not report them then, and before, they were left on.
+- Every open card shows at once that privacy is ending, also on another device and when it ends by itself, so it can be turned on again there too. The device that asked for the end shows no error when someone else turns privacy on again meanwhile.
+- On a tablet, three buttons in a row on the small card are no longer cut off in Polish.
+- The last command given in Home Assistant wins, for each part of a camera, also right after a start and when Frigate answers late. When someone turned a part on, and then turned it off or asked for privacy, a late "on" from Frigate no longer ends privacy. A change made in Frigate itself within two minutes after privacy ended cannot be told apart from a late answer. An administrator's own request for privacy still does not extend privacy that is already on for only some functions.
 - When you turn a paused part on in Home Assistant and Frigate needs several seconds to do it, this still counts as your own change, also when you turn it on through an area, a device, a label, a floor or a group, and when that part had not gone off yet.
 - Privacy asked for at the very moment when a manual change ends it is no longer lost: the newer request counts.
-- When an automation turns privacy on and minutes later, in the same run, turns a part on, privacy ends as after any other change. Before, this was taken for a late answer and turned off again.
 - While Frigate's configuration is not loaded, privacy is shown as not complete, because the stream and some functions cannot be checked. It is finished once the configuration is there. When the configuration is loaded but does not contain the camera or the MQTT prefix, nothing waits for it.
-- If the MQTT connection is lost for a moment, privacy is not called complete until the functions controlled over MQTT (for example Birdseye) are confirmed off.
+- If the MQTT connection is lost for a moment, privacy is not called complete until the functions controlled over MQTT (for example Birdseye) are confirmed off. This now also holds when MQTT is not connected at the moment privacy is turned on.
 - Trying again no longer forgets that a part was already confirmed off. If that part is unavailable, privacy does not end until it is back, so it is not left off.
 - Complete privacy that was turned on in a version without the stream cut (for example 6.9.1) also gets its stream cut, once, after the update, as soon as Frigate's configuration is loaded.
 - The optional notification says "Some camera functions are paused. The camera may still record." when the pause is not complete. After the end it says that everything was turned on again only when that is true; otherwise it asks you to check the camera in the card.
 - Notifications are in plain English or Polish. When privacy ends because someone turned the camera or one of its functions on, the notification names the camera, what was turned on and what you can do.
 - Repeating a request for full privacy never moves the end of a pause that already covers everything.
-- When someone turns a paused camera on in Home Assistant, privacy ends as a manual override within seconds. A change made in Frigate or over MQTT counts after it has stayed on for about 10 seconds.
-- If a restream cannot be restored on resume, the camera is still turned on. The card explains what is missing, and the restream is restored once go2rtc answers.
+- When someone turns the camera or one of its paused functions on in Home Assistant, privacy ends within seconds: that stays on, and everything else returns to its state before privacy. Before, privacy ended and the rest stayed off. A change made in Frigate or over MQTT counts after it has stayed on for about 10 seconds.
+- If the stream's source has a password written in plain text and go2rtc does not answer on resume, privacy ends anyway: the camera is turned on, the card explains what is missing, and the stream is restored once go2rtc answers or Frigate restarts. When a stream cannot be restored for another reason, the camera stays private and the card says so.
 - The card of a household member updates as soon as privacy changes on another device.
 - Long camera and group names keep their place in the schedule form on phones.
 - With the household option off, a household member sees one short sentence in the card instead of setup steps and YAML. The helper and automation recipe for administrators is in the README.
 - After pausing only the live view in the Frigate Privacy panel, the message says exactly that.
 - On tablets the six tabs wrap into two even rows, so the first and last tab are no longer cut off in Polish. The small button and tile show a long name on two lines; a name that is still shortened shows in full as a tooltip.
-- On a phone the wide button has at most two actions, "15 min" and "Resume", so the name and the state are whole.
+- On a phone the wide button has at most two actions, "15 min" and "Resume", so the name and the state are whole. "Until <time>" is left out when there is no room for it.
 - In Polish, the small card sizes say "Frigate stoi" while Frigate is stopped.
 - On a phone there is space between **Enable privacy** and **Resume**.
 - The sidebar panel stays where you scrolled it when the card refreshes.
 - The State tab is readable again on tablets and wide screens while a camera has a recorded state.
 - What privacy does and what may still be visible is now explained to household members in plain words. The State and Info tabs no longer use technical terms either.
 - Collapsed sections such as "Evidence" show their arrow, so it is visible that they open.
+- Home Assistant no longer freezes when Frigate restarts. In a large home with 16 cameras it could stop responding for several minutes, both when Frigate went away and when it came back; with 3 cameras for a second or two.
+- When you renamed Frigate's switches, the privacy entities of that camera now also become unavailable and available together with Frigate.
 
 ## 6.10.2 (2026-12-20)
 

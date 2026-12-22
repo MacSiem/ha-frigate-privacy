@@ -60,6 +60,9 @@ def _load_scheduler():
     control.seen_off = lambda *_args: {}
     control.seen_on = lambda *_args: {}
     control.async_check_after_end = None
+    control.async_answer_asked_again = None
+    control.async_note_user_on = None
+    control.still_waits = lambda *_args: False
     control.async_dismiss = None
     control.async_note_user_off = None
 

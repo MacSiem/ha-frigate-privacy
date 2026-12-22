@@ -134,6 +134,8 @@ def _load_init():
     frontend_module.async_register_card = _noop
     frontend_module.async_register_panel = _noop
     frontend_module.async_register_static = _noop
+    frontend_module.async_remove_card_resources = _noop
+    frontend_module.async_remove_ownership_if_empty = _noop
     frontend_module.async_unregister_card = _noop
     frontend_module.async_unregister_panel = lambda *_args, **_kwargs: None
     sys.modules["fpr_service_auth.frontend"] = frontend_module

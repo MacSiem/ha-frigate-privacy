@@ -41,8 +41,10 @@ created.
    `active`. Missing/unavailable
    targets, service failures, or readback mismatches never become a false success.
    Uncertain state stays visible for an administrator to review and retry safely.
-   For every part of a camera the last command wins, whether a person or Frigate Privacy
-   sent it. What Frigate carries out later than that is only late and is corrected.
+   For every part of a camera the last command given in Home Assistant wins, whether a
+   person or Frigate Privacy sent it. What Frigate carries out later than that is only
+   late and is corrected. One exception: an administrator's own request does not change
+   privacy that is already on for only some functions.
    If a managed target is re-enabled outside the integration, that change is treated
    as a manual override: that target stays on, every other target of the pause returns
    to its state before the pause (what the pause turned off is turned on again, what was
@@ -184,7 +186,8 @@ the card says so. While Frigate's configuration is not loaded, nobody can tell w
 stream still works: privacy is then shown as not complete, and Frigate Privacy finishes it
 once the configuration is there. When it is loaded but does not contain the camera or the MQTT
 prefix, there is nothing to wait for. If privacy ends outside a resume (for example a manual override), the
-stream is restored by the 30-second check.
+stream is restored by the 30-second check. If you remove the camera's stream by hand
+within two minutes after privacy ended, it is put back after the next privacy.
 
 **Po polsku:** przy zakresie **Przetwarzanie we Frigate** lub **Kamera wyłączona we
 Frigate** Frigate Privacy usuwa restream go2rtc kamery przez API Frigate (0.17 lub
@@ -198,7 +201,7 @@ wymaga wysłania źródła w adresie żądania. Przy dodatku HA robimy to bezpo�
 go2rtc (port 1984 w sieci dodatków), bez logu. Jeśli go2rtc jest nieosiągalne, a hasło jest
 wpisane wprost, restream nie jest usuwany i karta to wyjaśnia. Administrator może świadomie
 na to zezwolić; hasło trafi wtedy do logu dodatku Frigate. Zmienne `{FRIGATE_*}` działają
-tylko w instalacji Docker. Jeśli go2rtc przestanie odpowiadać w trakcie pauzy, wznowienie
+tylko w instalacji Docker. Jeśli go2rtc przestanie odpowiadać w trakcie pauzy, a hasło jest wpisane wprost, wznowienie
 i tak kończy prywatność (kamera i przełączniki Frigate wracają), a restream zostaje
 odcięty ze stanem „nie przywrócono (go2rtc nieosiągalne)”. Integracja nie odcina go już
 ponownie, co 30 s próbuje przywrócić go wyłącznie przez go2rtc i zamyka wpis, gdy go2rtc
@@ -221,10 +224,15 @@ back:
 - Capability is detected per Frigate instance and camera from the Frigate
   integration's configuration data (version, MQTT topic prefix, camera config).
   Each channel is shown as supported, **not supported** or **unknown**. Without
-  the Home Assistant MQTT integration connected to Frigate's broker, MQTT channels
-  are not supported. There is no HTTP fallback. Frigate's configuration and MQTT may
+  the Home Assistant MQTT integration, MQTT channels
+  are not supported. There is no HTTP fallback. While MQTT is not connected, or when it is
+  connected to another broker than Frigate, privacy stays not complete: check that both use the
+  same broker and that Home Assistant receives `<prefix>/available`. Frigate's configuration and MQTT may
   also appear after Home Assistant has started. The first pause then waits up to
-  5 seconds for the current states; one that comes later is still acted on.
+  5 seconds for the current states. Until the state of such a function is known, privacy is
+  shown as not complete; it is turned off as soon as the state comes. Frigate does not report
+  notifications and live transcription until someone changes them; until then its configuration
+  says whether they are on.
 - A channel counts as stopped only after a fresh state message or switch state
   confirms it. A timeout is reported as `readback_failed` and the pause as
   partial. Not supported or unknown channels are never reported as stopped, and
@@ -420,8 +428,15 @@ it off takes the controls away.
 - **Home Assistant restarts while privacy is ending.** Frigate Privacy finishes the end after
   the start, as soon as Frigate's entities are there. This holds for an end by a person, by its
   time and by a schedule, and for turning the rest on again after someone turned a part on. If
-  someone asked for privacy again just before the restart, the camera stays private instead, and
-  a notification says that privacy was not turned off.
+  someone asked for privacy again just before the restart, that request is carried out after the
+  start, for the time that is left of it; the same when the integration is loaded again. If
+  someone ends privacy, turns a part on or asks for privacy again before that, the newer word counts. An
+  end asked for right after the start waits for Frigate's entities, up to 30 seconds. If
+  Home Assistant restarts again while it waits, that request is lost and privacy stays on:
+  turn it off once more.
+- **The integration is removed while privacy is ending.** Everything that is still off is told to
+  go on first, including Birdseye and Frigate notifications. What cannot be reached then,
+  because Frigate or MQTT does not work, stays off: turn it on yourself.
 - **Privacy turned on again right after it ended.** Late commands from the pause before
   can still turn something on. For two minutes that does not end the new pause: what
   stays on for about 10 seconds is turned off again. The same applies when someone turned a
@@ -677,9 +692,53 @@ After installation, go to Settings → Devices & services → Add integration �
 **Frigate Privacy**. Administrators can open **Frigate Privacy** from the sidebar,
 or add the card below.
 
-The integration registers one bundled Lovelace resource in storage mode; an
-existing HACS card resource is preserved. YAML mode uses Home Assistant's
-frontend fallback. No manual resource is needed.
+The integration keeps exactly one Lovelace resource for the card in storage mode.
+If an old Dashboard download of this repository is installed too, the newer copy
+serves the card (the integration's copy when both have the same version), and this
+follows every update or removal of the old download without a restart. A copy you
+added yourself at another path is left unchanged, and nothing is added next to it.
+With YAML-managed resources your configuration is never edited; the integration adds
+its card as a frontend module when needed. No manual resource is needed.
+
+### Moving from the old Dashboard card (4.x)
+
+Version 4.x was only a card, installed as category Dashboard (Lovelace). Your
+dashboards need no editing: the card type is still `custom:ha-frigate-privacy`.
+
+End any running privacy pause in the old card before you start.
+
+1. In the Marketplace (or HACS), uninstall the old **Frigate Privacy** entry, then also
+   remove the repository from the list. As long as the old entry is there, the
+   Marketplace does not add the integration from the same repository: it answers that
+   the repository "is already in the Marketplace" (`repository_exists`).
+2. Install Frigate Privacy as an **Integration** as described above and restart
+   Home Assistant.
+3. Go to Settings → Devices & services → Add integration → **Frigate Privacy**, then
+   reload dashboards that are already open.
+
+- Between steps 1 and 3 the card on your dashboards shows an error for a while. It
+  comes back once the integration is added.
+- If you already chose **Update** on the old entry, you have the new card without the
+  integration. It says "Frigate Privacy integration is unavailable" and lists these
+  same steps to an administrator; start with step 1. A household member is asked to
+  contact an administrator.
+- If the old card is still installed when the integration is added (for example when
+  you copied the integration's files yourself), the integration takes over by itself.
+  Removing or updating the old entry later does not break the card. If you disable or
+  remove the integration first, the old card gets its place back.
+- Schedules of the 4.x card are not carried over. Before you add your schedules again in
+  the **Schedule** tab, delete the automations that the 4.x card created in Settings →
+  Automations & scenes ("Frigate Privacy - Resume cameras when timer expires" and every
+  "Frigate Privacy Schedule: …"), because they keep running without the old card and can
+  turn your cameras back on while privacy is active.
+- If you added the optional 4.x sidebar panel to `configuration.yaml`, remove that
+  `panel_custom` entry. It points to the old file and keeps the integration's own panel
+  from being added.
+- Household members cannot turn privacy on until an administrator allows it: turn on
+  **Household members can pause and resume privacy** in the integration options, or
+  **Household members can turn camera privacy on and off** in the card's **Actions**
+  tab. It is the same option, off by default; see
+  [For household members](#for-household-members-non-admin).
 
 The one-line support link is visible only to administrators. Set
 `show_support: false` in the card configuration to hide it; dismissing it is
@@ -805,7 +864,8 @@ Other appearance keys: `appearance: card | flat | pill`, `accent: state | theme`
 `--ha-tools-pill-height` on the card. A half-width button on a phone shows only
 the icon, name and state; quick actions appear from about 240 px wide, and as
 small labelled pills from 300 px. Below 480 px there are at most two of them (15 minutes
-and "Resume"), so that the name and the state stay whole.
+and "Resume"), so that the name and the state stay whole; "Until <time>" is left out when
+there is no room for it.
 
 ### Pause or resume from an automation
 

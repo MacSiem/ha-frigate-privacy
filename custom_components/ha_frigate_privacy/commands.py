@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, NamedTuple
 
 from .const import DATA_COMMANDS, DOMAIN
-from .scope import RETURNING_FOR
+from .scope import RETURNING_FOR, require_open
 
 # Home Assistant gives every change of an entity the context of the last
 # command for 5 seconds, so a late change can look like the newest command.
@@ -69,6 +69,18 @@ class Commands:
         self._others: dict[str, Command] = {}
         self._told_on: dict[str, datetime] = {}
         self._people: dict[str, datetime] = {}
+        self._under_way: list[tuple[str, str | None]] = []  # own commands that Home Assistant still carries out
+
+    def begin_own(self, target: str, context: Any | None) -> None:
+        self._under_way.append((target, getattr(context, "id", None)))
+        self.note_own(target, context)
+
+    def end_own(self, target: str, context: Any | None) -> None:
+        """Its answer may come only now, however long Home Assistant held the command."""
+        done = (target, getattr(context, "id", None))
+        if done in self._under_way:
+            del self._under_way[self._under_way.index(done)]
+        self.note_own(target, context)
 
     def note_own(self, target: str, context: Any | None) -> None:
         now = _now()
@@ -100,6 +112,12 @@ class Commands:
             else:
                 off.add(target)
         return off
+
+    def turned_on(self, context: Any | None) -> set[str]:
+        """Targets that a person told to go on with the command of this context."""
+        context_id = getattr(context, "id", None)
+        return {target for target, command in self._others.items()
+                if context_id and command.on and command.person and command.context_id == context_id}
 
     def by_person(self, context: Any | None) -> bool:
         """Whether a person is behind a context, also through an automation or script they ran."""
@@ -134,6 +152,8 @@ class Commands:
 
     def echo(self, target: str, context_id: str | None) -> bool:
         """Whether a change carries the context of a command the integration sent moments ago."""
+        if context_id and (target, context_id) in self._under_way:
+            return True
         at = self._sent.get(target, {}).get(context_id)
         return bool(at and _now() - at < OWN_ECHO)
 
@@ -145,16 +165,24 @@ def commands(hass: Any) -> Commands:
     return data.setdefault(DOMAIN, {}).setdefault(DATA_COMMANDS, Commands())
 
 
+async def async_turn_off(hass: Any, storage: Any, target: str, context: Any | None = None) -> None:
+    """The only way in which the integration turns a switch or a camera off."""
+    require_open(hass, storage)
+    await async_command(hass, target, False, context)
+
+
 async def async_command(hass: Any, target: str, on: bool, context: Any | None = None) -> None:
     """Send one command of the integration itself."""
     announced = [target]
     token = _own.set(announced)
-    commands(hass).note_own(target, context)
+    known = commands(hass)
+    known.begin_own(target, context)
     try:
         await hass.services.async_call(
             target.split(".", 1)[0], "turn_on" if on else "turn_off", {"entity_id": target}, blocking=True,
             **({"context": context} if context is not None else {}),
         )
     finally:
+        known.end_own(target, context)
         announced.clear()
         _own.reset(token)

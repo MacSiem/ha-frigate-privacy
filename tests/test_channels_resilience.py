@@ -254,16 +254,17 @@ def test_readback_timeout_is_partial_and_preexisting_off_is_not_restored():
     hass, result, record, resumed = asyncio.run(scenario())
     assert record["channel_outcomes"]["birdseye"] == "readback_failed"
     assert record["channel_outcomes"]["audio_transcription"] == "preexisting_off"
-    assert record["channel_outcomes"]["notifications"] == "unknown"
+    # Not announced by Frigate; its configuration says that they are on.
+    assert record["channel_outcomes"]["notifications"] == "paused"
     assert result["phase"] == "partial" and result["paused"] is False
     assert status.privacy_enforced(record) is False
     published = [call[1] for call in hass.services.calls if call[0] == "mqtt"]
     # Told to go off but never seen off: the command may still arrive, so "on"
-    # is sent after it. Pre-existing and unknown values are not touched.
+    # is sent after it. Pre-existing values are not touched.
     assert [call for call in hass.services.calls if call[1] == f"{PREFIX}/front/birdseye/set"] == [
         ("mqtt", f"{PREFIX}/front/birdseye/set", "ON")]
     assert f"{PREFIX}/front/audio_transcription/set" not in published
-    assert f"{PREFIX}/front/notifications/set" not in published
+    assert ("mqtt", f"{PREFIX}/front/notifications/set", "ON") in hass.services.calls
     assert resumed["channel_outcomes"]["birdseye"] == "restored"
 
 
@@ -605,8 +606,8 @@ def test_resume_after_frigate_restart_confirms_camera_by_fresh_enabled_on():
 def test_unknown_channel_keeps_enforced_off_and_status_reports_override():
     async def scenario():
         hass, storage, broker, bridge = _setup()
+        broker.retained.pop(f"{PREFIX}/available")  # nothing says that every state has come
         await bridge.async_ensure(PREFIX)
-        # Frigate publishes no per-camera notification state at startup.
         paused = await control.async_pause_camera(hass, storage, "front")
         during = await control.async_status(hass, storage, ["front"])
         record = storage.paused["front"]
@@ -616,7 +617,7 @@ def test_unknown_channel_keeps_enforced_off_and_status_reports_override():
 
     paused, during, after = asyncio.run(scenario())
     front = during["cameras"]["front"]
-    assert paused["phase"] == "paused" and front["state"] == "paused"
+    assert paused["phase"] == "partial" and front["state"] == "partial"
     assert front["channels"]["notifications"]["outcome"] == "unknown"
     assert front["enforced"] is False
     assert after["cameras"]["front"]["state"] == "overridden"

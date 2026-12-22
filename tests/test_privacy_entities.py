@@ -137,6 +137,7 @@ def test_truthful_state_deadline_and_availability(entities):
 def test_late_discovery_deduplicates_and_unsubscribes(entities):
     async def scenario():
         hass = _Hass(); hass.bus = Bus(); hass.data = {'ha_frigate_privacy':{'storage':Storage()}}
+        hass.loop = asyncio.get_running_loop()
         removers = []; entry = types.SimpleNamespace(async_on_unload=removers.append)
         added = []
         await entities.button.async_setup_entry(hass, entry, lambda items, *args: added.extend(items))
@@ -145,6 +146,7 @@ def test_late_discovery_deduplicates_and_unsubscribes(entities):
         hass.entity_registry.platforms['switch.garden_detect'] = 'frigate'
         for _ in range(2):
             hass.bus.fire('state_changed', {'entity_id':'switch.garden_detect', 'new_state':object()})
+        await asyncio.sleep(0)  # changes are handled in the next loop pass
         assert len(added) == 6
         assert len({entity._attr_unique_id for entity in added}) == 6
         assert all(entity._attr_device_info['identifiers'] == {('ha_frigate_privacy', entity._camera_id)} for entity in added)

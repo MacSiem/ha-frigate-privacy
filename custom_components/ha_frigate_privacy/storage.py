@@ -19,6 +19,7 @@ from homeassistant.helpers.storage import Store
 
 from .const import STORAGE_KEY, STORAGE_VERSION
 from .periods import capture, read_history, utc
+from .scope import StorageWriteError, require_open  # noqa: F401 - re-exported
 from .replay import (
     ReplayFilterError,
     normalize_replay_filter,
@@ -36,10 +37,6 @@ def _default_state() -> dict[str, Any]:
         "replay_integrity": {"state": "valid", "errors": []},
         "paused": {},
     }
-
-
-class StorageWriteError(RuntimeError):
-    """Home Assistant reported a storage write failure after swallowing it."""
 
 
 class ReplayIntegrityError(ValueError):
@@ -73,7 +70,7 @@ class _ConfirmedStore(Store):
         # HA may silently defer/skip a write during shutdown. Durable state
         # requires actual lower-level completion, not just async_save returning.
         if getattr(self._privacy_hass, "state", None) == (CoreState.stopping if CoreState else "stopping"):
-            raise StorageWriteError("privacy state write skipped during shutdown")
+            raise StorageWriteError("privacy state write skipped during shutdown", "integration_closing")
         self._last_write_error = None
         self._write_confirmed = False
         await super().async_save(data)
@@ -111,6 +108,9 @@ class FrigatePrivacyStorage:
         self._lock = asyncio.Lock()
         self._data: dict[str, Any] | None = None
         self._period_durability = "not_written"
+        # Set when the integration is unloaded or Home Assistant stops: the
+        # next instance owns the file from then on.
+        self.closing = False
 
     async def async_load(self) -> dict[str, Any]:
         """Load persisted state, creating defaults when absent."""
@@ -553,6 +553,7 @@ class FrigatePrivacyStorage:
             paused["phase"] = "active"
             paused["active"] = False
             paused["resume_blocked"] = False
+            paused["asked_again"] = None  # older than this change
             paused["desired_state"] = "active"
             paused["reason"] = "manual_override"
             observed = datetime.now(timezone.utc).isoformat()
@@ -603,6 +604,7 @@ class FrigatePrivacyStorage:
     ) -> None:
         """Save while preserving the last durable in-memory snapshot on failure."""
         try:
+            require_open(None, self)
             # Preserve pause identity when resume advances the control generation.
             for camera, record in data.get("paused", {}).items():
                 old = previous.get("paused", {}).get(camera, {})

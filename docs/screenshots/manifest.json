@@ -4,7 +4,7 @@
  "fixture": "privacy-safe-generic-home",
  "source": {
   "path": "ha-frigate-privacy.js",
-  "sha256": "848c0c159541cda29c9a724a1f6f9832faee055fe0bbcb2e71d98cfa31f930b8"
+  "sha256": "cb1b8a203a1b06944316ff580ade283c2efabc8c111935eed5606596a701cd30"
  },
  "harness": {
   "path": "docs/screenshots/_harness.html",
@@ -121,10 +121,10 @@
   "method": "Original Chrome headless JPEG bytes (quality 90, full page, device scale 1) through Playwright from the unchanged harness; no image editing, resizing or overlays",
   "source_head": "claude/fp-6.11.0 (6.11.0 candidate of 22.12; bound by captured_source SHA-256)",
   "scope": "Synthetic documentation captured from the committed candidate source; exact source bound by captured_source SHA-256. Live HA/HACS remains separate.",
-  "review": "Both card-size frames were recaptured on 22.12 from the candidate card source and the unchanged harness, after the button on a phone got at most two actions and a state line without a cut end time. The other changes of the card, which buttons wait or are shown while a camera is being changed or after an end that failed, are visible in no published scene. Earlier, both frames were recaptured after button and tile names got up to two lines, the state texts became shorter and the tile's action label became short on narrow cards. Earlier, seven images whose view changed were recaptured on 22.12 from the candidate card source and the unchanged harness, same scenes, file names and parameters as before (1280 or 390 px wide, full page): the two camera views, the two phone views, the stream coverage frame and the two hard stop frames. The change is the space between Enable privacy and Resume. The 'How does it work?' help is collapsed. Synthetic stream_coverage count values 1 and 3 in the stream coverage frame as before. Each recaptured image was inspected after capture. Generic Front Door/Garden only, no camera imagery or household data.",
+  "review": "On 23.12 the card source changed only in what it says when the integration is missing. 56 scenes of the harness (light and dark, English and Polish, 390 and 1280 px) rendered from that source are identical to a render of the source before it. Earlier, after the last capture the card source changed only in the short button labels of the compact size between 481 and 760 px and up to 300 px, and in what is said when someone else turns privacy on again. Both card-size frames were rendered again from that source and are byte-identical to a render of the source before it. Both card-size frames were recaptured on 22.12 from the candidate card source and the unchanged harness, after the button on a phone got at most two actions and a state line without a cut end time. The other changes of the card, which buttons wait or are shown while a camera is being changed or after an end that failed, are visible in no published scene. Earlier, both frames were recaptured after button and tile names got up to two lines, the state texts became shorter and the tile's action label became short on narrow cards. Earlier, seven images whose view changed were recaptured on 22.12 from the candidate card source and the unchanged harness, same scenes, file names and parameters as before (1280 or 390 px wide, full page): the two camera views, the two phone views, the stream coverage frame and the two hard stop frames. The change is the space between Enable privacy and Resume. The 'How does it work?' help is collapsed. Synthetic stream_coverage count values 1 and 3 in the stream coverage frame as before. Each recaptured image was inspected after capture. Generic Front Door/Garden only, no camera imagery or household data.",
   "captured_source": {
    "path": "ha-frigate-privacy.js",
-   "sha256": "848c0c159541cda29c9a724a1f6f9832faee055fe0bbcb2e71d98cfa31f930b8"
+   "sha256": "cb1b8a203a1b06944316ff580ade283c2efabc8c111935eed5606596a701cd30"
   },
   "captured_harness": {
    "path": "docs/screenshots/_harness.html",

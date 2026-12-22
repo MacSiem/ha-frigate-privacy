@@ -330,6 +330,12 @@
     "household_schedule_active": {
       "message": "A privacy schedule is active for this camera. Only an administrator can end it early."
     },
+    "integration_closing": {
+      "message": "Frigate Privacy is being loaded again or Home Assistant is stopping. Try again in a moment."
+    },
+    "not_stored": {
+      "message": "Home Assistant could not store the change, so nothing was done. Check the free disk space and try again."
+    },
     "household_pause_incomplete": {
       "message": "Privacy is not complete. The camera may still record. Try again, or ask an administrator."
     },

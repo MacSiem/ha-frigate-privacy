@@ -6,10 +6,16 @@ guard and the scheduler.
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from .const import CUSTOM_SCOPE, FEATURE_SCOPES, FEATURES
+try:
+    from homeassistant.exceptions import HomeAssistantError
+except ImportError:  # pragma: no cover - pure tests without Home Assistant
+    HomeAssistantError = RuntimeError
+
+from .const import CUSTOM_SCOPE, DOMAIN, FEATURE_SCOPES, FEATURES
 
 # The pause tried to turn the target off, or was about to, and never saw it off.
 UNFINISHED = frozenset({"pending", "readback_failed", "service_failed"})
@@ -131,6 +137,50 @@ def never_off(record: dict[str, Any]) -> set[str]:
     }
 
 
+class StorageWriteError(HomeAssistantError):
+    """What privacy does next could not be stored, so it is not done."""
+
+    def __init__(self, reason: str, key: str = "not_stored") -> None:
+        super().__init__(reason)
+        self.translation_domain, self.translation_key = DOMAIN, key
+
+
+def severity(err: BaseException, level: int = logging.WARNING) -> int:
+    """How to log ``err``. What closing refuses is no error: the next instance carries it on."""
+    return logging.DEBUG if getattr(err, "translation_key", None) == "integration_closing" else level
+
+
+def require_open(hass: Any, storage: Any) -> None:
+    """Refuse to turn anything off once this instance of the integration closes.
+
+    Nothing can be stored then, so nobody would know what to turn on again. A
+    request that was cut short is carried on by the next instance instead.
+    """
+    if getattr(storage, "closing", False) or getattr(hass, "is_stopping", False):
+        raise StorageWriteError("Frigate Privacy is closing", "integration_closing")
+
+
+def asked_again(record: dict[str, Any]) -> dict[str, Any] | None:
+    """A request for privacy that waited when Home Assistant stopped or the integration was
+    loaded again, unless the time it asked for is over."""
+    asked = record.get("asked_again")
+    if not isinstance(asked, dict):
+        return None
+    ends_at = asked.get("ends_at")
+    return asked if ends_at is None or datetime.fromisoformat(ends_at) > datetime.now(timezone.utc) else None
+
+
+def person_asked_again(record: dict[str, Any]) -> dict[str, Any] | None:
+    """The same, but not for a schedule: that asks again by itself while its window lasts."""
+    asked = asked_again(record)
+    return None if asked and asked.get("schedule") else asked
+
+
+def restore_cut_short(record: dict[str, Any] | None) -> bool:
+    """Whether the rest was being turned on again after a manual change when that was cut short."""
+    return bool(record and not record.get("active", True) and record.get("override_restore") == "pending")
+
+
 def asked_at(record: dict[str, Any]) -> datetime | None:
     """When privacy was asked for last: this overrules every command before it."""
     try:
@@ -201,12 +251,14 @@ def channels_unread(record: dict[str, Any]) -> list[str]:
 
 
 def config_missing(record: dict[str, Any]) -> bool:
-    """Whether the stream or a channel may still work because Frigate's configuration was not there yet.
+    """Whether the stream or a channel may still work because nobody could look at it yet.
+
+    Frigate's configuration was not there, or the state of a channel has not come.
 
     Not for a camera without a Frigate entry: nothing will ever be known about it.
     """
     cut = record.get("restream") or {}
-    return bool(channels_untried(record) or cut.get("entry_id") and cut_untried(record))
+    return bool(channels_untried(record) or channels_unread(record) or cut.get("entry_id") and cut_untried(record))
 
 
 def cut_missing(record: dict[str, Any]) -> bool:

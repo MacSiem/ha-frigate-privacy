@@ -7,7 +7,7 @@ from homeassistant.core import callback
 from homeassistant.helpers.entity import Entity
 
 from .const import DATA_ENTITY_HUB, DATA_RECOVERY_READY, DOMAIN, EVENT_STATE_CHANGED
-from .control import discover_frigate_cameras
+from .entity import current_cameras
 
 
 # The integration device that carries entry-wide entities (unchanged identifiers).
@@ -45,7 +45,7 @@ class FrigatePrivacyHubEntity(Entity):
         records = await self._storage.async_get_paused(None) or {}
         self._records = {key: value for key, value in records.items()
                          if isinstance(value, dict) and value.get('active', True)}
-        self._camera_ids = [item['camera_id'] for item in discover_frigate_cameras(self.hass)]
+        self._camera_ids = [item['camera_id'] for item in current_cameras(self.hass)]
 
     async def async_added_to_hass(self):
         self.async_on_remove(self.hass.bus.async_listen(EVENT_STATE_CHANGED, self._changed))

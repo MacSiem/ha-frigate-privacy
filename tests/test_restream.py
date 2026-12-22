@@ -173,7 +173,7 @@ def test_plan_cuts_only_restorable_roots_and_counts_derived_as_covered():
 def test_detach_removes_root_reads_back_and_never_keeps_sources():
     backend = _Go2rtc()
     hass = _hass_with(backend)
-    record = run(restream.async_detach(hass, _instance()))
+    record = run(restream.async_detach(hass, None, _instance()))
     assert record["status"] == "detached"
     assert record["roots"] == ["front"]
     assert record["open_sessions"] == 1
@@ -190,10 +190,10 @@ def test_detach_removes_root_reads_back_and_never_keeps_sources():
 def test_delete_status_is_not_proof_only_readback_counts():
     backend = _Go2rtc()
     backend.delete_status = 400  # go2rtc removed the stream but could not write its file
-    assert run(restream.async_detach(_hass_with(backend), _instance()))["status"] == "detached"
+    assert run(restream.async_detach(_hass_with(backend), None, _instance()))["status"] == "detached"
     backend = _Go2rtc()
     backend.delete_effective = False
-    record = run(restream.async_detach(_hass_with(backend), _instance()))
+    record = run(restream.async_detach(_hass_with(backend), None, _instance()))
     assert record["status"] == "failed" and record["roots"] == ["front"]
 
 
@@ -201,45 +201,45 @@ def test_refusal_old_frigate_and_missing_client_remove_nothing():
     backend = _Go2rtc()
     backend.delete_status = 403
     backend.delete_effective = False
-    record = run(restream.async_detach(_hass_with(backend), _instance()))
+    record = run(restream.async_detach(_hass_with(backend), None, _instance()))
     assert record["status"] == "unsupported" and record["reason"] == "frigate_admin_required" and record["roots"] == []
     backend = _Go2rtc()
-    record = run(restream.async_detach(_hass_with(backend), _instance(version=(0, 16, 0))))
+    record = run(restream.async_detach(_hass_with(backend), None, _instance(version=(0, 16, 0))))
     assert record["status"] == "unsupported" and backend.calls == []
     hass = _Hass()
     hass.data = {"frigate": {"frigate-1": {"client": object()}}}
-    assert run(restream.async_detach(hass, _instance()))["status"] == "unsupported"
+    assert run(restream.async_detach(hass, None, _instance()))["status"] == "unsupported"
 
 
 def test_unreachable_frigate_keeps_intent_for_the_guard():
     backend = _Go2rtc()
     backend.down = True
     hass = _hass_with(backend)
-    record = run(restream.async_detach(hass, _instance()))
+    record = run(restream.async_detach(hass, None, _instance()))
     assert record["status"] == "unavailable" and record["roots"] == ["front"]
     assert restream.owns_streams(record)
     backend.down = False
-    outcome, updated = run(restream.async_enforce(hass, record))
+    outcome, updated = run(restream.async_enforce(hass, None, record))
     assert outcome == "reapplied" and updated["status"] == "detached" and "front" not in backend.streams
 
 
 def test_enforce_removes_a_returned_stream_after_go2rtc_restart():
     backend = _Go2rtc()
     hass = _hass_with(backend)
-    record = run(restream.async_detach(hass, _instance()))
-    assert run(restream.async_enforce(hass, record))[0] == "verified"
+    record = run(restream.async_detach(hass, None, _instance()))
+    assert run(restream.async_enforce(hass, None, record))[0] == "verified"
     backend.streams["front"] = {"producers": [], "consumers": []}  # go2rtc restarted
-    outcome, updated = run(restream.async_enforce(hass, record))
+    outcome, updated = run(restream.async_enforce(hass, None, record))
     assert outcome == "reapplied" and updated["reapplied"] == 1 and "front" not in backend.streams
     backend.down = True
-    assert run(restream.async_enforce(hass, updated))[0] == "unavailable"
+    assert run(restream.async_enforce(hass, None, updated))[0] == "unavailable"
 
 
 def test_restore_uses_raw_source_once_and_logs_nothing_secret(caplog):
     caplog.set_level(logging.DEBUG)
     backend = _Go2rtc()
     hass = _hass_with(backend)
-    record = run(restream.async_detach(hass, _instance()))
+    record = run(restream.async_detach(hass, None, _instance()))
     restored = run(restream.async_restore(hass, record))
     assert restored["status"] == "restored" and "front" in backend.streams
     puts = [call for call in backend.calls if call[0] == "PUT"]
@@ -252,7 +252,7 @@ def test_restore_uses_raw_source_once_and_logs_nothing_secret(caplog):
 def test_restore_failure_keeps_ownership():
     backend = _Go2rtc()
     hass = _hass_with(backend)
-    record = run(restream.async_detach(hass, _instance()))
+    record = run(restream.async_detach(hass, None, _instance()))
     backend.put_effective = False
     failed = run(restream.async_restore(hass, record))
     assert failed["status"] == "restore_failed" and restream.owns_streams(failed)
@@ -263,13 +263,13 @@ def test_restore_failure_keeps_ownership():
 def test_unrestored_roots_of_an_earlier_pause_stay_owned():
     backend = _Go2rtc()
     hass = _hass_with(backend)
-    first = run(restream.async_detach(hass, _instance()))
-    second = run(restream.async_detach(hass, _instance(), {**first, "status": "restore_failed"}))
+    first = run(restream.async_detach(hass, None, _instance()))
+    second = run(restream.async_detach(hass, None, _instance(), {**first, "status": "restore_failed"}))
     assert second["roots"] == ["front"] and second["status"] == "detached"
     # A root that was already absent for another reason is not claimed.
     backend = _Go2rtc()
     backend.streams.pop("front")
-    record = run(restream.async_detach(_hass_with(backend), _instance()))
+    record = run(restream.async_detach(_hass_with(backend), None, _instance()))
     assert record["roots"] == []
 
 
@@ -438,7 +438,7 @@ def _allow(hass, value=True):
 def test_literal_password_is_not_cut_by_default_and_nothing_is_sent(caplog):
     caplog.set_level(logging.DEBUG)
     backend = _literal_backend()
-    record = run(restream.async_detach(_hass_with(backend), _instance()))
+    record = run(restream.async_detach(_hass_with(backend), None, _instance()))
     assert record["status"] == "unsupported" and record["reason"] == "literal_credentials"
     assert record["roots"] == [] and not restream.owns_streams(record)
     assert "front" in backend.streams
@@ -450,19 +450,19 @@ def test_literal_password_is_not_cut_by_default_and_nothing_is_sent(caplog):
 def test_administrator_opt_in_cuts_a_literal_password_stream():
     backend = _literal_backend()
     hass = _allow(_hass_with(backend))
-    record = run(restream.async_detach(hass, _instance()))
+    record = run(restream.async_detach(hass, None, _instance()))
     assert record["status"] == "detached" and "front" not in backend.streams
     assert run(restream.async_restore(hass, record))["status"] == "restored"
     assert ("PUT", "api/go2rtc/streams/front", {"src": LITERAL}) in backend.calls
     backend = _literal_backend()
-    record = run(restream.async_detach(_allow(_hass_with(backend), "yes"), _instance()))
+    record = run(restream.async_detach(_allow(_hass_with(backend), "yes"), None, _instance()))
     assert record["reason"] == "literal_credentials", "only a real True opts in"
 
 
 def test_raw_sources_unreadable_removes_nothing():
     backend = _Go2rtc()
     backend.raw_status = 403
-    record = run(restream.async_detach(_hass_with(backend), _instance()))
+    record = run(restream.async_detach(_hass_with(backend), None, _instance()))
     assert record["status"] == "unsupported" and record["reason"] == "frigate_admin_required"
     assert "front" in backend.streams and not any(call[0] == "DELETE" for call in backend.calls)
 
@@ -472,11 +472,11 @@ def test_guard_vets_an_unvetted_intent_before_cutting():
     hass = _hass_with(backend)
     intent = restream.pending(_instance())
     assert intent["vetted"] is False and restream.owns_streams(intent)
-    outcome, updated = run(restream.async_enforce(hass, intent))
+    outcome, updated = run(restream.async_enforce(hass, None, intent))
     assert outcome == "none" and updated["status"] == "unsupported" and updated["reason"] == "literal_credentials"
     assert "front" in backend.streams and not restream.owns_streams(updated)
     backend = _Go2rtc()
-    outcome, updated = run(restream.async_enforce(_hass_with(backend), restream.pending(_instance())))
+    outcome, updated = run(restream.async_enforce(_hass_with(backend), None, restream.pending(_instance())))
     assert outcome == "reapplied" and updated["vetted"] is True and "front" not in backend.streams
 
 
@@ -496,7 +496,7 @@ def test_direct_go2rtc_carries_a_literal_password_without_nginx():
     backend = _literal_backend()
     backend.direct = True
     hass = _hass_with(backend)
-    record = run(restream.async_detach(hass, _instance()))
+    record = run(restream.async_detach(hass, None, _instance()))
     assert record["status"] == "detached" and record["via"] == "go2rtc" and "front" not in backend.streams
     assert ("DELETE", "api/streams", {"src": "front"}) in backend.direct_calls
     restored = run(restream.async_restore(hass, record))
@@ -509,7 +509,7 @@ def test_placeholder_source_is_restored_through_frigate_even_with_direct_go2rtc(
     backend = _Go2rtc()
     backend.direct = True
     hass = _hass_with(backend)
-    record = run(restream.async_detach(hass, _instance()))
+    record = run(restream.async_detach(hass, None, _instance()))
     run(restream.async_restore(hass, record))
     assert ("PUT", "api/go2rtc/streams/front", {"src": SECRET}) in backend.calls, "go2rtc cannot resolve {FRIGATE_*}"
     assert not any(call[0] == "PUT" for call in backend.direct_calls)
@@ -519,7 +519,7 @@ def test_literal_cut_is_never_restored_through_frigate_when_go2rtc_is_gone():
     backend = _literal_backend()
     backend.direct = True
     hass = _hass_with(backend)
-    record = run(restream.async_detach(hass, _instance()))
+    record = run(restream.async_detach(hass, None, _instance()))
     backend.direct = False
     held = run(restream.async_restore(hass, record))
     assert held["status"] == "restore_failed" and held["reason"] == "go2rtc_unreachable"
@@ -647,7 +647,7 @@ def test_s52_only_one_request_at_a_time_reaches_the_stream_list(direct):
     hass = _slow_hass(backend, CAMERAS)
 
     async def all_at_once():
-        records = await asyncio.gather(*(restream.async_detach(hass, item) for item in _many(CAMERAS)))
+        records = await asyncio.gather(*(restream.async_detach(hass, None, item) for item in _many(CAMERAS)))
         assert [record["status"] for record in records] == ["detached"] * 6 and not backend.streams
         back = await asyncio.gather(*(restream.async_restore(hass, record, 5) for record in records))
         assert [record["status"] for record in back] == ["restored"] * 6 and len(backend.streams) == 6
@@ -662,12 +662,12 @@ def test_s52_waiting_for_a_stream_to_come_back_holds_nobody_up():
 
     async def go():
         first, second, *_ = _many(CAMERAS)
-        record = await restream.async_detach(hass, first)
+        record = await restream.async_detach(hass, None, first)
         backend.put_effective = False
         waiting = asyncio.ensure_future(restream.async_restore(hass, record, 3))
         await asyncio.sleep(0.2)
         started = asyncio.get_running_loop().time()
-        assert (await restream.async_detach(hass, second))["status"] == "detached"
+        assert (await restream.async_detach(hass, None, second))["status"] == "detached"
         assert asyncio.get_running_loop().time() - started < 0.5 and not waiting.done()
         assert (await waiting)["status"] == "restore_failed"
 
@@ -683,13 +683,13 @@ def test_s52_a_request_without_an_answer_holds_the_others_for_one_time_limit(mon
 
     async def go():
         started = asyncio.get_running_loop().time()
-        records = await asyncio.gather(*(restream.async_detach(hass, item) for item in _many(CAMERAS)))
+        records = await asyncio.gather(*(restream.async_detach(hass, None, item) for item in _many(CAMERAS)))
         # A camera sends four such requests; each waits at most once for its turn and once for its answer.
         assert asyncio.get_running_loop().time() - started < 4 * 2 * 0.3
         assert {record["status"] for record in records} <= {"unavailable", "failed", "detached"}, "tried again later"
         backend.hangs.clear()
         for record in records:
-            assert (await restream.async_enforce(hass, record))[1]["status"] == "detached"
+            assert (await restream.async_enforce(hass, None, record))[1]["status"] == "detached"
 
     run(go())
     assert backend.together == 1 and not backend.streams
@@ -703,7 +703,7 @@ def test_s52_a_closed_port_is_tried_once_for_cameras_that_ask_together(monkeypat
 
     async def go():
         started = asyncio.get_running_loop().time()
-        records = await asyncio.gather(*(restream.async_detach(hass, item) for item in _many(CAMERAS)))
+        records = await asyncio.gather(*(restream.async_detach(hass, None, item) for item in _many(CAMERAS)))
         assert asyncio.get_running_loop().time() - started < 0.6
         assert {(record["status"], record["via"]) for record in records} == {("detached", "frigate")}
 

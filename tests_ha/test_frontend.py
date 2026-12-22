@@ -42,15 +42,17 @@ async def test_fresh_setup_registers_one_resource_and_admin_panel(hass: HomeAssi
     assert panel.config["_panel_custom"]["name"] == "ha-frigate-privacy"
 
 
-async def test_existing_hacs_resource_is_not_duplicated(hass: HomeAssistant) -> None:
+async def test_existing_hacs_resource_is_switched_in_place_not_duplicated(hass: HomeAssistant) -> None:
     assert await async_setup_component(hass, "lovelace", {})
     resources = hass.data["lovelace"].resources
     await resources.async_load()
     resources.loaded = True
     hacs_url = "/hacsfiles/ha-frigate-privacy/ha-frigate-privacy.js?hacstag=1"
-    await resources.async_create_item({"res_type": "module", "url": hacs_url})
+    created = await resources.async_create_item({"res_type": "module", "url": hacs_url})
     await _setup(hass)
-    assert [item["url"] for item in resources.async_items()] == [hacs_url]
+    assert [(item["id"], item["url"]) for item in resources.async_items()] == [
+        (created["id"], f"{CARD_URL}?v={VERSION}")
+    ]
 
 
 async def test_upgrade_refreshes_versioned_resource(hass: HomeAssistant) -> None:

@@ -54,6 +54,7 @@ def hub(monkeypatch):
     control.DISCOVERY_SUFFIXES = ('_detect',)
     control.UNAVAILABLE_STATES = {'unknown', 'unavailable'}
     control.discover_frigate_cameras = lambda hass: [{'camera_id': cid, 'switches': []} for cid in cameras]
+    control._is_frigate_entity = lambda hass, entity_id: False
     control._switches_for_base = lambda hass, base, suffixes: [{'entity_id': f'switch.{base}{s}', 'suffix': s} for s in suffixes]
     hard_stop = types.ModuleType('hub_contract.hard_stop')
     hard_stop.get_manager = lambda hass: (getattr(hass, 'data', {}) or {}).get('ha_frigate_privacy', {}).get('hard_stop')
@@ -270,6 +271,7 @@ def test_hub_entities_are_added_once_per_platform_setup(hub):
         hub.cameras[:] = ['front']
         storage = Storage()
         hass, _ = make_hass(storage=storage)
+        hass.loop = asyncio.get_running_loop()
         hass.states = types.SimpleNamespace(async_entity_ids=lambda domain=None: [])
         entry = types.SimpleNamespace(async_on_unload=lambda fn: None)
         found = {}

@@ -330,6 +330,12 @@
     "household_schedule_active": {
       "message": "Dla tej kamery działa harmonogram prywatności. Wcześniej może go zakończyć tylko administrator."
     },
+    "integration_closing": {
+      "message": "Frigate Privacy właśnie się przeładowuje albo Home Assistant się zatrzymuje. Spróbuj ponownie za chwilę."
+    },
+    "not_stored": {
+      "message": "Home Assistant nie zapisał zmiany, więc nic nie zostało wykonane. Sprawdź wolne miejsce na dysku i spróbuj ponownie."
+    },
     "household_pause_incomplete": {
       "message": "Prywatność nie jest pełna. Kamera może nadal nagrywać. Spróbuj ponownie albo poproś administratora."
     },

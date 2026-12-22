@@ -150,6 +150,7 @@ class LateCameraDiscoveryTest(unittest.TestCase):
             hass.entity_registry = _Registry()
             hass.bus = _Bus()
             hass.data = {CONST.DOMAIN: {}}
+            hass.loop = asyncio.get_running_loop()
             # one camera exists at setup
             hass.states.add("switch.front_door_detect")
             hass.states.add("switch.front_door_recordings")
@@ -180,6 +181,7 @@ class LateCameraDiscoveryTest(unittest.TestCase):
                 "entity_id": "switch.kitchen_light",
                 "new_state": object(),
             })
+            await asyncio.sleep(0)  # changes are handled in the next loop pass
             return first, [e._camera_id for e in added if e._attr_translation_key == "privacy_active"]
 
         first, all_ids = asyncio.run(scenario())

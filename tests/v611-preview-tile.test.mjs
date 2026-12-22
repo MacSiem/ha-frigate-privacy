@@ -158,6 +158,15 @@ for (const path of ['ha-frigate-privacy.js', 'custom_components/ha_frigate_priva
     } finally { f.close(); }
   });
 
+  test(path + ': three buttons in a row fit at every width', () => {
+    // Widths measured in Chrome with Roboto: icon, gap, padding and the longest Polish label.
+    const css = readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+    const until = rule => Number(css.match(new RegExp(`@container \\(max-width:(\\d+)px\\)\\{\\.hat-l\\[data-variant=compact\\] \\.hat-l-actions:has\\(button:nth-child\\(3\\)\\) ${rule}`))?.[1]);
+    const each = width => (width - 16 - 2 * 4) / 3, short = until('button\\[data-fp-short\\] \\.hat-l-action-label\\{display:none'), tight = until('button\\{gap:3px;padding:0 2px');
+    assert.ok(each(short + 1) >= 206, `full labels from ${short + 1} px`);
+    assert.ok(each(tight + 1) >= 90, `short labels from ${tight + 1} px`);
+  });
+
   test(path + ': shortened names on small cards have the full name as a tooltip; the phone buttons have a gap', async () => {
     const name = 'Prywatność kamer na parterze & piętrze';
     for (const variant of ['button', 'tile', 'compact']) {

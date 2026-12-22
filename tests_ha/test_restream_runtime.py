@@ -105,13 +105,13 @@ def _instance(camera="bedroom"):
 
 async def test_cut_enforce_and_restore_through_frigate_api(hass: HomeAssistant, frigate, caplog):
     caplog.set_level(logging.DEBUG)
-    record = await restream.async_detach(hass, _instance())
+    record = await restream.async_detach(hass, None, _instance())
     assert record["status"] == "detached" and record["roots"] == ["bedroom"]
     assert "bedroom" not in frigate.streams and "bedroom_opus" in frigate.streams and "hall" in frigate.streams
     assert all(auth == "Bearer frigate-token" for _m, _p, auth in frigate.requests)
 
     frigate.streams["bedroom"] = {"producers": [], "consumers": []}  # go2rtc restarted
-    outcome, record = await restream.async_enforce(hass, record)
+    outcome, record = await restream.async_enforce(hass, None, record)
     assert outcome == "reapplied" and "bedroom" not in frigate.streams
 
     restored = await restream.async_restore(hass, record)
@@ -130,7 +130,7 @@ async def test_cut_enforce_and_restore_through_frigate_api(hass: HomeAssistant, 
 async def test_literal_password_is_never_sent_to_frigates_log(hass: HomeAssistant, frigate, caplog):
     caplog.set_level(logging.DEBUG)
     frigate.sources["bedroom"] = LITERAL
-    record = await restream.async_detach(hass, _instance())
+    record = await restream.async_detach(hass, None, _instance())
     assert record["status"] == "unsupported" and record["reason"] == "literal_credentials"
     assert "bedroom" in frigate.streams
     assert [method for method, _path, _auth in frigate.requests] == ["GET", "GET"]
@@ -139,7 +139,7 @@ async def test_literal_password_is_never_sent_to_frigates_log(hass: HomeAssistan
 
 async def test_non_admin_frigate_role_removes_nothing(hass: HomeAssistant, frigate):
     frigate.admin = False
-    record = await restream.async_detach(hass, _instance())
+    record = await restream.async_detach(hass, None, _instance())
     assert record["status"] == "unsupported" and record["reason"] == "frigate_admin_required"
     assert record["roots"] == [] and "bedroom" in frigate.streams
 
@@ -244,7 +244,7 @@ async def test_literal_password_goes_only_to_go2rtc_directly(hass: HomeAssistant
     await server.start_server()
     try:
         monkeypatch.setattr(restream, "_go2rtc_base", lambda client: str(server.make_url("")).rstrip("/"))
-        record = await restream.async_detach(hass, _instance())
+        record = await restream.async_detach(hass, None, _instance())
         assert record["status"] == "detached" and record["via"] == "go2rtc"
         restored = await restream.async_restore(hass, record)
         assert restored["status"] == "restored" and "bedroom" in frigate.streams
@@ -298,7 +298,7 @@ async def test_restream_guard_runs_every_30_s_in_the_event_loop(hass: HomeAssist
     from custom_components.ha_frigate_privacy.resilience import RESTREAM_CHECK_SECONDS, FrigateRestartGuard
 
     caplog.set_level(logging.INFO)
-    cut = await restream.async_detach(hass, _instance())
+    cut = await restream.async_detach(hass, None, _instance())
     assert cut["status"] == "detached" and "bedroom" not in frigate.streams
     storage = _GuardStorage({"bedroom": {"camera_id": "bedroom", "phase": "paused", "active": True, "restream": cut}})
     guard = FrigateRestartGuard(hass, storage, _NoMqtt())

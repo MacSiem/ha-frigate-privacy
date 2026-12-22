@@ -185,6 +185,39 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
     } finally { f.close(); }
   });
 
+  test(sourcePath + ': S59 privacy asked for on another device meanwhile is not a failed end', async () => {
+    for (const admin of [true, false]) for (const failed of [false, true]) {
+      const f = await fixture(admin);
+      try {
+        const ending = admin ? f.card._runMutation('resume_camera', {cameras:['front','back'], operation_id:'end'}) : f.button('[data-household-resume-all]').click();
+        await settle();
+        f.paused.front = {...record, phase:'pausing'};
+        if (failed) f.paused.back = {...record, phase:'error', resume_blocked:true}; else delete f.paused.back;
+        const states = [{...cam('front', true), status:'incomplete', phase:'partial'}, failed ? {...cam('back', true), status:'incomplete', phase:'partial'} : cam('back', false), cam('yard', false)];
+        const fresh = [{...cam('front', true), status:'starting', phase:'pausing'}, ...states.slice(1)];
+        f.answer.household_state = () => ({allowed:true, recovery_ready:true, frigate_stopped:false, cameras:fresh});
+        const back = failed ? {camera_id:'back', resumed:false, phase:'error', decision:{reason:'readback_failed'}} : row('back', true);
+        f.waiting[0].resolve(admin ? {ok:false, phase:'error', results:[row('front', false), back]}
+          : {ok:false, phase:'error', overruled:['front'], allowed:true, recovery_ready:true, frigate_stopped:false, cameras:states});
+        await ending; await settle();
+        // The administrator's full card says so in the card, a household member's in a message.
+        assert.equal(admin ? f.card._mutationOutcome.code === 'error' : f.r.querySelector('.toast').classList.contains('error'), failed, `${admin} ${failed} ${toast(f)}`);
+        if (admin) assert.equal(f.card._paused.front.phase, 'pausing');
+        else assert.equal(f.r.querySelector('[data-household-camera="front"]').dataset.householdStatus, 'starting');
+      } finally { f.close(); }
+      const one = await fixture(admin);
+      try {
+        const ending = admin ? one.card._runMutation('resume_camera', {cameras:['front'], operation_id:'end'}) : one.r.querySelector('[data-household-camera="front"] [data-household-resume]').click();
+        await settle();
+        one.waiting[0].resolve(admin ? {ok:false, phase:'error', results:[row('front', false)]} : {ok:false, phase:'error', overruled:['front'], ...one.answer.household_state()});
+        await ending; await settle();
+        assert.equal(toast(one), '');
+        assert.equal(one.r.querySelector('[data-action-result]'), null);
+        assert.equal(one.r.querySelectorAll('[data-camera-pending]').length, 0);
+      } finally { one.close(); }
+    }
+  });
+
   test(sourcePath + ': S38 a household member turns privacy on again while it ends', async () => {
     const button = (f, id, action) => f.r.querySelector(`[data-household-camera="${id}"] [data-household-${action}]`);
     const status = (f, id) => f.r.querySelector(`[data-household-camera="${id}"]`).dataset.householdStatus;

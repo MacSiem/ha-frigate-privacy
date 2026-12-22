@@ -22,6 +22,7 @@ from homeassistant.core import callback
 
 from .commands import async_command
 from .const import DATA_CHANNELS, DOMAIN
+from .scope import require_open, severity
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -116,7 +117,7 @@ def channel_capability(
     # read in this run exists, and the pause turns it off once MQTT is back.
     known = bridge is not None and bridge.current(
         f"{instance.get('prefix')}/{instance.get('camera')}/{channel}/state") is not None
-    if bridge is None or not (bridge.available() or known):
+    if bridge is None or not (bridge.available() or known or bridge.configured()):
         return {**result, "status": "unsupported", "reason": "mqtt_unavailable"}
     camera_config = instance.get("camera_config")
     if instance.get("config") is None:
@@ -144,6 +145,10 @@ def channel_capability(
     # value proves OFF. Any other config value may be stale runtime state.
     if state is None and section.get("enabled_in_config") is False:
         state = "off"
+    # Frigate never announces some channels (notifications, live transcription)
+    # until somebody changes them; then the config still says what they are.
+    if state is None and getattr(bridge, "told_all", lambda _prefix: False)(instance["prefix"]):
+        state = normalize(section.get("live_enabled" if channel == "audio_transcription" else "enabled"))
     return {**result, "status": "supported", "reason": None, "via": "mqtt",
             "topic": topic, "prefix": instance["prefix"], "state": state}
 
@@ -181,13 +186,19 @@ async def async_set_channel(
     bridge: "ChannelBridge | None",
     context: Any | None = None,
     timeout: float | None = None,
+    storage: Any = None,
 ) -> str:
-    """Set one channel and read it back: confirmed, readback_failed, service_failed or unavailable."""
+    """Set one channel and read it back: confirmed, readback_failed, service_failed or unavailable.
+
+    ``storage``: needed to turn one off, which is refused once the integration closes.
+    """
+    if value == "off":
+        require_open(hass, storage)
     if item.get("via") == "switch" and item.get("entity_id"):
         try:
             await async_command(hass, item["entity_id"], value == "on", context)
         except Exception as err:  # noqa: BLE001 - reported per channel
-            _LOGGER.warning("Failed to set a Frigate channel (%s)", type(err).__name__)
+            _LOGGER.log(severity(err), "Failed to set a Frigate channel (%s)", type(err).__name__)
             return "service_failed"
         return "confirmed" if await _confirm_switch(hass, item["entity_id"], value) else "readback_failed"
     if item.get("via") == "mqtt" and item.get("topic") and bridge is not None and bridge.available():
@@ -197,7 +208,7 @@ async def async_set_channel(
                 READBACK_TIMEOUT if timeout is None else timeout,
             )
         except Exception as err:  # noqa: BLE001 - reported per channel
-            _LOGGER.warning("Failed to publish a Frigate channel (%s)", type(err).__name__)
+            _LOGGER.log(severity(err), "Failed to publish a Frigate channel (%s)", type(err).__name__)
             return "service_failed"
         return "confirmed" if confirmed else "readback_failed"
     return "unavailable"
@@ -233,6 +244,7 @@ class ChannelBridge:
         self._waiters: dict[str, list[tuple[str, asyncio.Future]]] = {}
         self._subscriptions: dict[str, list[Callable[[], None]]] = {}
         self._subscribed_at: dict[str, float] = {}
+        self._announced_at: dict[str, float] = {}
         self._listeners: list[Callable[..., None]] = []
         self._disturbed: dict[str, float] = {}
         self._seq: dict[str, int] = {}
@@ -246,6 +258,13 @@ class ChannelBridge:
         except Exception:  # noqa: BLE001 - MQTT is an optional after-dependency
             return None
         return mqtt
+
+    def configured(self) -> bool:
+        """Whether Home Assistant has the MQTT integration, also while that is not connected."""
+        try:
+            return bool(self.hass.config_entries.async_entries("mqtt", include_ignore=False, include_disabled=False))
+        except Exception:  # noqa: BLE001
+            return False
 
     def available(self) -> bool:
         """Return whether HA's MQTT client is loaded and connected."""
@@ -380,6 +399,8 @@ class ChannelBridge:
             )
             if kind is None:
                 return
+            if kind == "available":
+                self._announced_at.setdefault(prefix, time.monotonic())
             first = topic not in seen
             seen.add(topic)
             if not first and payload != previous:
@@ -391,6 +412,12 @@ class ChannelBridge:
                     _LOGGER.warning("Frigate state listener failed (%s)", type(err).__name__)
 
         return handle
+
+    def told_all(self, prefix: str) -> bool:
+        """Whether every value that the broker keeps for this Frigate has come by now."""
+        now = time.monotonic()
+        return (prefix in self._announced_at and now - self._announced_at[prefix] >= 1
+                and now - self._subscribed_at.get(prefix, now) >= RETAINED_WAIT)
 
     def current(self, topic: str) -> str | None:
         return self._cache.get(topic)

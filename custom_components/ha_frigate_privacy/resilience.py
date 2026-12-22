@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .channels import async_set_channel, current_value, get_bridge
-from .commands import async_command
+from .commands import async_turn_off
 from .const import EVENT_STATE_CHANGED, NON_PERSISTENT_CHANNELS
 from . import restream as restream_control
 from .control import (
@@ -31,7 +31,7 @@ from .control import (
     frigate_instance,
     something_runs,
 )
-from .scope import after_reapply, cut_missing, enforced_targets, incomplete, never_off
+from .scope import adopt_unknown_targets, after_reapply, cut_missing, enforced_targets, incomplete, never_off, severity
 from .status import fire_public_event
 
 _LOGGER = logging.getLogger(__name__)
@@ -283,6 +283,14 @@ class FrigateRestartGuard:
             **({"restream": current["restream"]} if current.get("restream") is not None else {}),
         }
 
+    async def _note_was_on(self, record: dict[str, Any], target: str) -> None:
+        """Nobody knew yet whether ``target`` was on before the pause: it was, and that is stored
+        before it goes off. Later, also after a stop in the middle, it just reads as off."""
+        camera_id = str(record.get("camera_id") or "")
+        stored = await self.storage.async_get_paused(camera_id) or record
+        if updates := adopt_unknown_targets(stored, {target: "pending"}):
+            await self.storage.async_update_record(camera_id, **updates)
+
     async def _reapply_record(
         self, record: dict[str, Any], prefix: str | None = None, only: set[str] | None = None
     ) -> tuple[dict[str, str], dict[str, str], bool]:
@@ -313,10 +321,11 @@ class FrigateRestartGuard:
                 outcomes[camera] = "turned_on"
             elif _camera_is_enabled(hass, camera):
                 try:
-                    await async_command(hass, camera, False)
+                    await self._note_was_on(record, camera)
+                    await async_turn_off(hass, self.storage, camera)
                     outcomes[camera] = "reapplied" if await _confirm_camera_disabled(hass, camera) else "readback_failed"
                 except Exception as err:  # noqa: BLE001 - reported as partial
-                    _LOGGER.warning("Re-apply of a managed camera failed (%s)", type(err).__name__)
+                    _LOGGER.log(severity(err), "Re-apply of a managed camera failed (%s)", type(err).__name__)
                     outcomes[camera] = "service_failed"
             else:
                 outcomes[camera] = "verified"
@@ -332,10 +341,11 @@ class FrigateRestartGuard:
                 outcomes[entity_id] = "turned_on"
             else:
                 try:
-                    await async_command(hass, entity_id, False)
+                    await self._note_was_on(record, entity_id)
+                    await async_turn_off(hass, self.storage, entity_id)
                     outcomes[entity_id] = "reapplied" if await _confirm_state(hass, entity_id, "off") else "readback_failed"
                 except Exception as err:  # noqa: BLE001
-                    _LOGGER.warning("Re-apply of a managed target failed (%s)", type(err).__name__)
+                    _LOGGER.log(severity(err), "Re-apply of a managed target failed (%s)", type(err).__name__)
                     outcomes[entity_id] = "service_failed"
         bridge = get_bridge(hass)
         for name, item in (record.get("channel_set") or {}).items():
@@ -350,7 +360,7 @@ class FrigateRestartGuard:
             if name not in NON_PERSISTENT_CHANNELS and current_value(hass, item, bridge) == item.get("set"):
                 channel_outcomes[name] = "paused"
                 continue
-            result = await async_set_channel(hass, item, str(item.get("set")), bridge=bridge)
+            result = await async_set_channel(hass, item, str(item.get("set")), bridge=bridge, storage=self.storage)
             channel_outcomes[name] = "paused" if result == "confirmed" else result
         if record.get("camera_id"):
             outcome = await async_reclaim_restream(hass, self.storage, str(record["camera_id"]))
@@ -399,7 +409,7 @@ class FrigateRestartGuard:
         except asyncio.CancelledError:
             raise
         except Exception as err:  # noqa: BLE001 - the next tick retries
-            _LOGGER.warning("Frigate Privacy restream check failed (%s)", type(err).__name__)
+            _LOGGER.log(severity(err), "Frigate Privacy restream check failed (%s)", type(err).__name__)
 
     async def async_check_restream(self) -> dict[str, str]:
         """Keep cuts of active pauses; restore cuts left behind by ended pauses."""

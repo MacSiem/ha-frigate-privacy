@@ -44,6 +44,7 @@ from urllib.parse import quote, urlsplit
 from weakref import WeakKeyDictionary
 
 from .const import DOMAIN, OPTION_RESTREAM_LITERAL_CREDENTIALS
+from .scope import require_open
 from .stream_coverage import local_reference, owned_aliases
 
 _LOGGER = logging.getLogger(__name__)
@@ -417,7 +418,7 @@ def pending(instance: Mapping[str, Any] | None, previous: Mapping[str, Any] | No
 
 
 async def async_detach(
-    hass: Any, instance: Mapping[str, Any] | None, previous: Mapping[str, Any] | None = None
+    hass: Any, storage: Any, instance: Mapping[str, Any] | None, previous: Mapping[str, Any] | None = None
 ) -> dict[str, Any]:
     """Remove the camera's restream roots and read the stream list back.
 
@@ -464,6 +465,7 @@ async def async_detach(
     for alias in roots:
         if alias not in listed:
             continue
+        require_open(hass, storage)
         status = await _delete(client, direct, alias)
         if direct is None and status in {401, 403, 404, 405} and alias == roots[0]:
             reason = "frigate_admin_required" if status in {401, 403} else "frigate_api_unsupported"
@@ -481,7 +483,7 @@ async def async_detach(
     return record
 
 
-async def async_enforce(hass: Any, record: Mapping[str, Any] | None) -> tuple[str, dict[str, Any] | None]:
+async def async_enforce(hass: Any, storage: Any, record: Mapping[str, Any] | None) -> tuple[str, dict[str, Any] | None]:
     """Keep the owned roots removed while the pause is active.
 
     Returns ``verified``, ``reapplied``, ``unavailable``, ``failed`` or
@@ -511,6 +513,7 @@ async def async_enforce(hass: Any, record: Mapping[str, Any] | None) -> tuple[st
         updated["vetted"] = True
     if back:
         for alias in back:
+            require_open(hass, storage)
             await _delete(client, direct, alias)
         listed = await _streams(client, direct)
         if listed is None or any(alias in listed for alias in back):

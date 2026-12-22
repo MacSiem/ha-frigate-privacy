@@ -31,6 +31,7 @@ from .control import (
 )
 from .hard_stop import MAX_DURATION_MINUTES, HardStopError, refuses_camera_requests
 from .replay import ReplayFilterSaturatedError
+from .scope import severity
 from .storage import (
     FrigatePrivacyStorage,
     ReplayIntegrityError,
@@ -186,7 +187,7 @@ async def _ws_set_schedule(
         )
         return
     except Exception as err:  # noqa: BLE001
-        _LOGGER.error("set_schedule failed (%s)", type(err).__name__)
+        _LOGGER.log(severity(err, logging.ERROR), "set_schedule failed (%s)", type(err).__name__)
         connection.send_error(
             msg["id"], "set_schedule_failed", "Could not update the schedule"
         )
@@ -261,7 +262,7 @@ async def _ws_pause_camera(
         )
         return
     except Exception as err:  # noqa: BLE001
-        _LOGGER.error("pause_camera failed (%s)", type(err).__name__)
+        _LOGGER.log(severity(err, logging.ERROR), "pause_camera failed (%s)", type(err).__name__)
         connection.send_error(
             msg["id"], "pause_failed", "Could not complete the privacy pause"
         )
@@ -326,7 +327,7 @@ async def _ws_extend_privacy(
         )
         return
     except Exception as err:  # noqa: BLE001
-        _LOGGER.error("extend_privacy failed (%s)", type(err).__name__)
+        _LOGGER.log(severity(err, logging.ERROR), "extend_privacy failed (%s)", type(err).__name__)
         connection.send_error(
             msg["id"], "extend_failed", "Could not extend the privacy deadline"
         )
@@ -387,7 +388,7 @@ async def _ws_resume_camera(
         )
         return
     except Exception as err:  # noqa: BLE001
-        _LOGGER.error("resume_camera failed (%s)", type(err).__name__)
+        _LOGGER.log(severity(err, logging.ERROR), "resume_camera failed (%s)", type(err).__name__)
         connection.send_error(
             msg["id"], "resume_failed", "Could not complete the privacy resume"
         )
@@ -548,7 +549,7 @@ async def _ws_household_pause(hass, connection, msg) -> None:
         from .household import async_all_on  # noqa: PLC0415 - avoid import cycle
         ok = await async_all_on(hass, _storage(hass), result)
     except Exception as err:  # noqa: BLE001
-        _LOGGER.error("household pause failed (%s)", type(err).__name__)
+        _LOGGER.log(severity(err, logging.ERROR), "household pause failed (%s)", type(err).__name__)
         connection.send_error(msg["id"], "pause_failed", "Could not complete the privacy pause")
         return
     _kick_scheduler_watch(hass)
@@ -581,11 +582,16 @@ async def _ws_household_resume(hass, connection, msg) -> None:
             hass, _storage(hass), msg.get("cameras"), context=connection.context(msg),
         )
     except Exception as err:  # noqa: BLE001
-        _LOGGER.error("household resume failed (%s)", type(err).__name__)
+        _LOGGER.log(severity(err, logging.ERROR), "household resume failed (%s)", type(err).__name__)
         connection.send_error(msg["id"], "resume_failed", "Could not complete the privacy resume")
         return
     _kick_scheduler_watch(hass)
-    await _send_household_state(hass, connection, msg, {"ok": bool(result.get("ok")), "phase": result.get("phase")})
+    await _send_household_state(hass, connection, msg, {
+        "ok": bool(result.get("ok")), "phase": result.get("phase"),
+        # Someone asked for privacy again meanwhile: a newer command, not an end that failed.
+        "overruled": [item["camera_id"] for item in result.get("results") or []
+                      if (item.get("decision") or {}).get("reason") == "overruled"],
+    })
 
 
 @websocket_api.websocket_command({

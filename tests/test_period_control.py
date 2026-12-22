@@ -231,6 +231,39 @@ def test_qualified_raw_name_stays_valid_after_second_instance_disappears(storage
     asyncio.run(scenario())
 
 
+def test_discovery_groups_the_entities_once_and_finds_the_same(monkeypatch):
+    """Two Frigate instances with a camera of the same name each, and renamed entities."""
+    hass = _Hass()
+    identities = {}
+    for entry, camera, detect in (
+            ("one", "camera.yard_a", "switch.yard_a_detect"), ("two", "camera.garden_view", "switch.finds_people"),
+            ("two", "camera.hall", "switch.hall_detect")):
+        logical = "hall" if camera == "camera.hall" else "yard"
+        for domain, entity, suffix in (("camera", camera, ""), ("switch", detect, "_detect")):
+            hass.states.values[entity] = _State("streaming" if domain == "camera" else "on")
+            hass.entity_registry.platforms[entity] = "frigate"
+            identities[entity] = (entry, f"{entry}:{domain}:{logical}{suffix}", f"device-{entry}-{logical}")
+    original, groups = hass.entity_registry.async_get, control._identity_groups
+
+    def registry(entity):
+        found = original(entity)
+        if found and entity in identities:
+            found.config_entry_id, found.unique_id, found.device_id = identities[entity]
+        return found
+
+    hass.entity_registry.async_get = registry
+    calls = []
+    monkeypatch.setattr(control, "_identity_groups", lambda hass: calls.append(1) or groups(hass))
+    found = {camera["camera_id"]: camera for camera in control.discover_frigate_cameras(hass)}
+    assert len(calls) == 1
+    assert set(found) == {"one:yard", "two:yard", "hall", "front"}
+    assert found["two:yard"]["entity_id"] == "camera.garden_view"
+    assert found["two:yard"]["available_switches"] == ["switch.finds_people"]
+    for base, camera in found.items():  # the same as when each camera is looked up by itself
+        assert camera["entity_id"] == control.camera_entity_id(hass, base)
+        assert camera["switches"] == control._switches_for_base(hass, base, control.ALL_SUFFIXES)
+
+
 def test_resume_leaves_preexisting_off_switch_that_someone_turned_on(storage_module):
     """Only values the integration changed are restored, and only if nobody changed them."""
     async def scenario():
