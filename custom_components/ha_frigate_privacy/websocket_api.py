@@ -436,6 +436,9 @@ async def _ws_get_state(
         connection.send_error(msg["id"], "integration_unavailable", "Integration unavailable")
         return
     state = project_camera_records(hass, state)
+    # A pause that could not be turned off is shown as that, whatever it is doing now.
+    state["paused"] = {camera_id: {**record, "phase": "error"} if record.get("resume_blocked") else record
+                       for camera_id, record in (state.get("paused") or {}).items()}
     state["recovery_ready"] = bucket.get(DATA_RECOVERY_READY, False)
     scheduler = bucket.get(DATA_SCHEDULER)
     reapplying = getattr(scheduler, "reapplying", None)

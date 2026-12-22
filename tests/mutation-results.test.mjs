@@ -5,7 +5,7 @@ import {JSDOM} from 'jsdom';
 const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
 const initial=()=>({cameras:[{camera_id:'front',name:'Front'}],paused:{},schedules:[],last_operations:{}});
 // A rejected readback in a previous step may let the background poll mark the integration unavailable (6.10 validates polled state); each step starts connected.
-const await_settled=c=>{c._integrationAvailable=true;c._integrationChecked=true;c._busy=false;};
+const await_settled=c=>{c._integrationAvailable=true;c._integrationChecked=true;c._calls?.clear();};
 const pauseResult=()=>({ok:true,phase:'paused',results:[{camera_id:'front',paused:true,phase:'paused'}],state:{paused:{front:{phase:'paused'}}}});
 const pausedState=()=>({...initial(),paused:{front:{phase:'paused',active:true}}});
 for(const path of ['ha-frigate-privacy.js','custom_components/ha_frigate_privacy/www/ha-frigate-privacy-card.js']){
@@ -63,7 +63,7 @@ for(const path of ['ha-frigate-privacy.js','custom_components/ha_frigate_privacy
    const pending=f.c._pause();assert.equal(f.c._mutationOutcome.code,'not_checked');
    f.c.hass={...owner,user:{id:'admin',is_admin:false}};assert.equal(f.c._mutationOutcome,null);
    f.c.hass=owner;await tick();assert.equal(await f.c._pause(),false);assert.equal(writes,1);assert.equal(f.c.shadowRoot.querySelector('[data-action="pause-custom"]').disabled,true);
-   finish(pauseResult());assert.equal(await pending,false);assert.equal(f.c._mutationOutcome,null);assert.equal(f.c._mutationWire,null);assert.equal(f.c.shadowRoot.querySelector('[data-action="pause-custom"]').disabled,false);
+   finish(pauseResult());assert.equal(await pending,false);assert.equal(f.c._mutationOutcome,null);assert.equal(f.c._calls.size,0);assert.equal(f.c.shadowRoot.querySelector('[data-action="pause-custom"]').disabled,false);
   }finally{f.close();}
  });
 }

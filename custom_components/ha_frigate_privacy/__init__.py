@@ -434,11 +434,12 @@ async def _refuse_household_schedule_resume(hass: HomeAssistant, refs: list[str]
     storage = hass.data[DOMAIN][DATA_STORAGE]
     records = await storage.async_get_paused(None) or {}
     from .control import _resolve_camera_ref  # noqa: PLC0415
+    from .scope import schedule_holds  # noqa: PLC0415
 
     wanted = {_resolve_camera_ref(hass, ref) for ref in refs} if refs else set(records)
     for camera_id, record in records.items():
         if (camera_id in wanted or (refs and camera_id in refs)) and (
-            record.get("source") == "schedule" or record.get("active_schedule_ids")
+            schedule_holds(record)
         ):
             raise ServiceValidationError(
                 translation_domain=DOMAIN,

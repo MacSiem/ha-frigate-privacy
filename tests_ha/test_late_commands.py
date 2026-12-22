@@ -130,7 +130,10 @@ async def test_what_a_user_turned_off_after_the_end_is_left_alone(home, slow, me
     assert not await _member_pause(home)
     await _end(home, "member")
     await slow.land()
-    home.hass.states.async_set(RECORDINGS, "off", context=Context(user_id=home.admin.id))
+    slow.targets = set()
+    await home.hass.services.async_call(
+        "switch", "turn_off", {"entity_id": RECORDINGS}, blocking=True, context=Context(user_id=home.admin.id))
+    await home.hass.async_block_till_done()
     messages.clear()
     before = list(slow.sent)
     await _check_is_due(home)
@@ -165,7 +168,7 @@ async def test_a_resume_that_failed_halfway_loses_nothing(home, slow):  # noqa: 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(control, "_confirm_state", refuse)
         result = await async_resume_cameras(home.hass, home.storage, ["garden"])
-    assert not result["ok"] and (await _record(home))["phase"] == "error" and slow.queue
+    assert not result["ok"] and (await _record(home))["resume_blocked"] and slow.queue
     assert {CAMERA, DETECT} & set(home.running())
     result = await async_resume_cameras(home.hass, home.storage, ["garden"])
     assert result["ok"]

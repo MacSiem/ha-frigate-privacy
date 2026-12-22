@@ -41,6 +41,8 @@ created.
    `active`. Missing/unavailable
    targets, service failures, or readback mismatches never become a false success.
    Uncertain state stays visible for an administrator to review and retry safely.
+   For every part of a camera the last command wins, whether a person or Frigate Privacy
+   sent it. What Frigate carries out later than that is only late and is corrected.
    If a managed target is re-enabled outside the integration, that change is treated
    as a manual override: that target stays on, every other target of the pause returns
    to its state before the pause (what the pause turned off is turned on again, what was
@@ -174,7 +176,9 @@ Full or Camera Off privacy that was turned on in a version without this cut (for
 6.9.1) and is still on after the update removes the stream once, as soon as Frigate's configuration is loaded.
 
 If a resume cannot restore the stream for another reason, the camera stays private and
-the card says so. If privacy ends outside a resume (for example a manual override), the
+the card says so. While Frigate's configuration is not loaded, nobody can tell whether the
+stream still works: privacy is then shown as not complete, and Frigate Privacy finishes it
+once the configuration is there. If privacy ends outside a resume (for example a manual override), the
 stream is restored by the 30-second check.
 
 **Po polsku:** przy zakresie **Przetwarzanie we Frigate** lub **Kamera wyłączona we
@@ -356,7 +360,8 @@ it off takes the controls away.
   administrator's pause as well.
 - **Trying again never moves the end.** Once full privacy was requested, a repeated
   request, also from a trusted automation that runs regularly, only finishes what is
-  missing. To make it longer, an administrator can use `extend_privacy`.
+  missing. To make it longer, an administrator can use `extend_privacy`. Only after an
+  end that failed does the new request decide when privacy ends.
 - **"Privacy on" means confirmed.** The card says it only when everything was
   confirmed as stopped. Otherwise it says that privacy is not complete and offers
   another try; Frigate Privacy also keeps trying by itself, including the camera's stream,
@@ -369,14 +374,24 @@ it off takes the controls away.
   seconds for a command. Everything the pause told to go off is then told to go on
   again, also when it still reads as on, so a late "off" does not stay. About a minute
   later Frigate Privacy looks once more. It switches nothing then; a notification names
-  what is still off, unless a Home Assistant user turned it off.
+  what is still off, unless a person or an automation turned it off in Home Assistant.
 - **Frigate answers late when privacy ends.** Frigate Privacy waits up to 30 seconds for
   each step (the stream, the camera, then all switches together). Until then the card shows
-  that privacy is ending. Without an answer the camera stays private, and a notification says so.
+  that privacy is ending; other cameras can be changed meanwhile. Someone who turns privacy
+  on again does not have to wait: everything is told to go off at once.
+- **Privacy could not be turned off.** The camera then stays private: Frigate Privacy keeps
+  checking it and turns off again whatever comes on late. The card, the problem entity and a
+  notification say that ending privacy failed. It does not try to end it again by itself,
+  also when a time or a schedule was over: a person has to. Turning privacy on again also
+  settles it. The notification disappears when privacy ends or is turned on again.
+- **Home Assistant restarts while privacy is ending.** Frigate Privacy finishes the end after
+  the start, as soon as Frigate's entities are there.
 - **Privacy turned on again right after it ended.** Late commands from the pause before
   can still turn something on. For two minutes that does not end the new pause: what
-  stays on for about 10 seconds is turned off again. Someone who turns it on in Home
-  Assistant still ends privacy at once. A change made in Frigate or over MQTT cannot be
+  stays on for about 10 seconds is turned off again. The same applies when someone turned a
+  part on and then turned it off again, or asked for privacy after that. Someone who turns it
+  on in Home Assistant after the last request for privacy still ends privacy at once, also
+  through an area, a device, a label, a floor or a group. A change made in Frigate or over MQTT cannot be
   told apart from a late command in these two minutes. When privacy ends, everything
   returns to its state before the first pause.
 - **Not allowed:** ending privacy that a schedule holds, and changing schedules,
@@ -686,7 +701,7 @@ and `compact: true` keeps its one-camera compact view.
 
 | `variant` | What it shows | Sections grid |
 |---|---|---|
-| `button` | One row: shield icon, name, paused count and the nearest end time; quick actions when wide enough | 6 columns × 1 row |
+| `button` | One row: shield icon, name, paused count and the nearest end time if it fits; quick actions when wide enough | 6 columns × 1 row |
 | `tile` | The same summary with one quick action | 6 columns × 1–2 rows |
 | `compact` | Summary, the nearest end time or next schedule, and up to three quick actions | 12 columns, 2 rows or more |
 | `full` | All tabs and controls (the default) | 12 columns × 4 rows |
@@ -753,7 +768,8 @@ Other appearance keys: `appearance: card | flat | pill`, `accent: state | theme`
 `--ha-tools-card-border`, `--ha-tools-card-radius`, `--ha-tools-accent` and
 `--ha-tools-pill-height` on the card. A half-width button on a phone shows only
 the icon, name and state; quick actions appear from about 240 px wide, and as
-small labelled pills from 300 px.
+small labelled pills from 300 px. Below 480 px there are at most two of them (15 minutes
+and "Resume"), so that the name and the state stay whole.
 
 ### Pause or resume from an automation
 
@@ -949,14 +965,16 @@ also recognizes current and legacy recording, snapshot, motion, audio, and revie
 switch suffixes when those entities exist.
 
 **What happens if something fails during resume?**
-The integration keeps the persisted record in `partial` or `error`, attempts to
-restore any target that was re-enabled during a failed resume, and creates a
-best-effort persistent notification. It does not claim the camera is active until
+The camera stays private. Every target that was told to go on during the failed resume is
+told to go off again, the pause is kept complete like any other, and a persistent
+notification says that privacy could not be turned off. Only a person tries to end it
+again. If Home Assistant no longer has exactly the targets that the pause stored, the
+record stays in `error` and nothing is guessed. It does not claim the camera is active until
 the changed targets pass readback. Task cancellation follows the same privacy-first
 path: compensation and evidence persistence finish before cancellation propagates.
 
 **What happens if I manually re-enable a Frigate target during privacy mode?**
-The integration marks the pause as a terminal manual override: within seconds for a change made by a Home Assistant user, after about 10 seconds for a change without one (Frigate UI, MQTT), once the target is still on; a target that goes back off by itself (a delayed MQTT echo) does not end the pause, and neither does a late command from a pause that ended less than about two minutes before this one, or a change in the first seconds after the pause's own command that Home Assistant attributes to that command: both are turned off again. The target you turned
+The integration marks the pause as a terminal manual override: within seconds for a change made by a Home Assistant user, after about 10 seconds for a change without one (Frigate UI, MQTT), once the target is still on; a target that goes back off by itself (a delayed MQTT echo) does not end the pause, and neither does a late command from a pause that ended less than about two minutes before this one, or a change in the first 10 seconds after the integration's own command that Home Assistant attributes to that command: both are turned off again. An automation that turns privacy on and minutes later, in the same run, turns a target on does end the pause. The target you turned
 on stays on; the other targets of the pause return to their state before it (the
 ones the pause turned off are turned on again, the ones that were already off stay
 off), so a manual override never leaves functions off for good. A Home Assistant

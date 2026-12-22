@@ -99,6 +99,7 @@ def test_after_a_manual_override_the_other_targets_return_to_their_state_before_
         # Someone turns detection on: a manual override.
         hass.states.values["switch.front_detect"].state = "on"
         hass.services.calls.clear()
+        storage.paused["front"].update(active=False, overridden=True)
         results = await control.async_restore_after_override(
             hass, storage, "front", keep_on=["switch.front_detect"], keep_channels=[])
         return hass, storage, results

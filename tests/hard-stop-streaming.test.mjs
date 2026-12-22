@@ -10,7 +10,7 @@ const controlSource = readFileSync(
 
 assert.match(
   controlSource,
-  /"camera",\s*"turn_off",\s*\{"entity_id": cam_entity\}/s,
+  /async_command\(hass, cam_entity, False, context\)/,
   'the integration backend must turn off the selected Frigate camera entity in all scope',
 );
 assert.match(

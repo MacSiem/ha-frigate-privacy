@@ -31,6 +31,8 @@ def privacy_state(record: dict[str, Any] | None) -> str:
         return "overridden"
     if not record.get("active", True):
         return "active"
+    if record.get("resume_blocked"):
+        return "error"  # it could not be turned off, although it is kept like any other
     phase = record.get("phase") or "paused"
     return phase if phase in {"pausing", "paused", "partial", "resuming", "error"} else "error"
 

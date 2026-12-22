@@ -37,7 +37,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -481,11 +481,11 @@ async def async_enforce(hass: Any, record: Mapping[str, Any] | None) -> tuple[st
 
 
 async def async_restore(
-    hass: Any, record: Mapping[str, Any] | None, wait: float = 0
+    hass: Any, record: Mapping[str, Any] | None, wait: float = 0, give_up: Callable[[], bool] = bool
 ) -> dict[str, Any] | None:
     """Recreate the owned roots from Frigate's own config and read them back.
 
-    ``wait``: seconds a root may take to appear after the request.
+    ``wait``: seconds a root may take to appear after the request, unless ``give_up()``.
 
     Returns the updated record with ``status`` ``restored`` or
     ``restore_failed``; a record without owned roots is returned unchanged.
@@ -525,7 +525,7 @@ async def async_restore(
         streams = raw = go2rtc = None
         listed = await _streams(client, direct)
         for _ in range(0 if held else int(wait)):
-            if listed is not None and all(alias in listed for alias in aliases):
+            if give_up() or listed is not None and all(alias in listed for alias in aliases):
                 break
             await asyncio.sleep(1)
             listed = await _streams(client, direct)

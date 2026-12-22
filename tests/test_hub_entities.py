@@ -319,7 +319,7 @@ def test_diagnostics_are_counts_and_flags_without_identifiers(hub, monkeypatch):
         monkeypatch.setitem(sys.modules, spec.name, module)
         spec.loader.exec_module(module)
         result = await module.async_get_config_entry_diagnostics(hass, entry)
-        assert result['cameras'] == {'discovered': 2, 'active_records': 1, 'by_state': {'partial': 1}, 'by_scope': {'main': 1},
+        assert result['cameras'] == {'discovered': 2, 'active_records': 1, 'by_state': {'error': 1}, 'by_scope': {'main': 1},
                                      'by_source': {'manual': 1}, 'enforced': 0, 'resume_blocked': 1, 'timed': 1}
         assert result['schedules'] == {'total': 2, 'enabled': 1}
         assert result['options']['notify_errors'] is True and result['options']['trusted_actions'] == 1

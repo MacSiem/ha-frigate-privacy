@@ -162,7 +162,7 @@ async def test_an_on_with_the_context_of_the_pause_itself_is_never_a_manual_chan
     home.refusing.add(DETECT)
     own = await _pause(home)
     if command == "try_again":
-        own = await _pause(home)
+        await _pause(home)  # sends nothing to what is off already
     home.refusing.clear()
     await _tick(home, 2)
     _write(home, RECORDINGS, True, own)
@@ -369,7 +369,8 @@ async def test_what_a_user_turned_off_in_between_stays_off(home, slow):  # noqa:
     await slow.land()
     slow.targets = set()
     await home.admin_pause({"stream_type": "detect"})
-    _write(home, RECORDINGS, False, Context(user_id=home.admin.id))
+    await home.hass.services.async_call(
+        "switch", "turn_off", {"entity_id": RECORDINGS}, blocking=True, context=Context(user_id=home.admin.id))
     await home.hass.async_block_till_done()
     await _pause(home)
     await _end(home, "member")

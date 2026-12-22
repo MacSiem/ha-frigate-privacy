@@ -20,6 +20,7 @@ from typing import Any
 
 from homeassistant.core import callback
 
+from .commands import async_command
 from .const import DATA_CHANNELS, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -178,10 +179,7 @@ async def async_set_channel(
     """Set one channel and read it back: confirmed, readback_failed, service_failed or unavailable."""
     if item.get("via") == "switch" and item.get("entity_id"):
         try:
-            await hass.services.async_call(
-                "switch", "turn_on" if value == "on" else "turn_off",
-                {"entity_id": item["entity_id"]}, blocking=True, context=context,
-            )
+            await async_command(hass, item["entity_id"], value == "on", context)
         except Exception as err:  # noqa: BLE001 - reported per channel
             _LOGGER.warning("Failed to set a Frigate channel (%s)", type(err).__name__)
             return "service_failed"

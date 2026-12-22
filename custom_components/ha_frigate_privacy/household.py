@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from .const import DATA_SCHEDULER, DOMAIN
-from .scope import can_complete, full_scope
+from .scope import can_complete, full_scope, schedule_holds
 
 
 def _recording_stopped(hass: Any, camera_id: str, record: dict[str, Any]) -> bool:
@@ -71,7 +71,7 @@ def household_camera(hass: Any, camera: dict[str, Any], record: dict[str, Any] |
         "live_view_may_work": status == "on" and _live_view_may_work(record),
         "phase": phase,
         "ends_at": record.get("ends_at") if record else None,
-        "schedule": bool(record) and (record.get("source") == "schedule" or bool(record.get("active_schedule_ids"))),
+        "schedule": bool(record) and schedule_holds(record),
     }
 
 

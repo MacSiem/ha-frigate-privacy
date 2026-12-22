@@ -390,7 +390,7 @@ def test_resume_retains_pause_when_coupled_switch_cannot_return_to_off():
     hass, storage, resumed = asyncio.run(scenario())
     assert resumed["phase"] == "error"
     assert resumed["decision"]["clear_paused"] is False
-    assert storage.paused["front"]["phase"] == "error"
+    assert (storage.paused["front"]["phase"], storage.paused["front"]["resume_blocked"]) == ("partial", True)
     assert hass.states.get("switch.front_detect").state == "off"
 
 
@@ -509,7 +509,7 @@ def test_terminal_state_save_failure_repauses_every_reenabled_target():
     assert result["resumed"] is False
     assert result["phase"] == "error"
     assert result["decision"]["reason"] == "state_persistence_failed"
-    assert storage.paused["front"]["phase"] == "error"
+    assert (storage.paused["front"]["phase"], storage.paused["front"]["resume_blocked"]) == ("partial", True)
     assert hass.states.values["camera.front"].state == "off"
     assert hass.states.values["switch.front_detect"].state == "off"
     assert hass.states.values["switch.front_recordings"].state == "off"
@@ -548,10 +548,10 @@ def test_resume_cancellation_repauses_every_observed_target_before_propagating()
         assert hass.states.values["camera.front"].state == "off"
         assert hass.states.values["switch.front_detect"].state == "off"
         assert hass.states.values["switch.front_recordings"].state == "off"
-        assert storage.paused["front"]["phase"] == "error"
+        assert storage.paused["front"]["phase"] == "partial"
         assert storage.paused["front"]["active"] is True
         assert storage.paused["front"]["resume_blocked"] is True
-        assert storage.paused["front"]["reason"] == "resume_cancelled"
+        assert storage.paused["front"]["reason"] == "pause_incomplete"
 
 
 def test_resume_failure_stays_error_and_never_claims_active():
@@ -568,7 +568,7 @@ def test_resume_failure_stays_error_and_never_claims_active():
 
     assert result["resumed"] is False
     assert result["phase"] == "error"
-    assert storage.paused["front"]["phase"] == "error"
+    assert (storage.paused["front"]["phase"], storage.paused["front"]["resume_blocked"]) == ("partial", True)
     assert storage.paused["front"]["active"] is True
 
 
@@ -606,7 +606,7 @@ def test_poisoned_persisted_targets_fail_closed_before_side_effects():
     assert result["phase"] == "error"
     assert result["decision"]["reason"] == "invalid_persisted_targets"
     assert hass.services.calls == []
-    assert storage.paused["front"]["phase"] == "error"
+    assert storage.paused["front"]["phase"] == "error"  # nobody knows its targets: left alone
 
 
 def test_initial_storage_failure_performs_zero_control_calls():
@@ -746,7 +746,7 @@ def test_failed_restart_resume_repauses_targets_restored_before_restart():
     hass, storage, result = asyncio.run(scenario())
 
     assert result["held"] == ["front"]
-    assert storage.paused["front"]["phase"] == "error"
+    assert (storage.paused["front"]["phase"], storage.paused["front"]["resume_blocked"]) == ("partial", True)
     assert ("camera", "turn_off", "camera.front") in hass.services.calls
     assert ("switch", "turn_off", "switch.front_detect") in hass.services.calls
     assert hass.states.values["camera.front"].state == "off"

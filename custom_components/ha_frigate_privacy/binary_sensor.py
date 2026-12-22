@@ -60,7 +60,7 @@ class FrigatePrivacyActiveSensor(FrigatePrivacyEntity, BinarySensorEntity):
         if not self._record or not self._record.get("active"):
             return {"phase": "active"}
         return {
-            "phase": self._record.get("phase", "paused"),
+            "phase": privacy_state(self._record),
             "resume_blocked": bool(self._record.get("resume_blocked")),
         }
 

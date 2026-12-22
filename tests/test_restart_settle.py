@@ -281,7 +281,7 @@ def test_restart_rearms_future_deadline_and_keeps_pause():
             storage = sched._Storage({"front": _record(now)})
             resumed = []
 
-            async def recover(_hass, _storage):
+            async def recover(_hass, _storage, *_args):
                 return {"recovered": [], "held": []}
 
             async def resume(_hass, _storage, camera_id, **kwargs):

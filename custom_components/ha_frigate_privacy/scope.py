@@ -118,6 +118,14 @@ def never_off(record: dict[str, Any]) -> set[str]:
     }
 
 
+def asked_at(record: dict[str, Any]) -> datetime | None:
+    """When privacy was asked for last: this overrules every command before it."""
+    try:
+        return datetime.fromisoformat(record.get("asked_at") or record["started_at"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def returning_targets(record: dict[str, Any], at: datetime | None = None) -> list[str]:
     """Targets of this pause that the end of the last one told to go on, moments ago.
 
@@ -156,11 +164,29 @@ def wants_cut(record: dict[str, Any]) -> bool:
     return full_scope(record) or record.get("stream_type") == "camera" or "camera" in (record.get("features") or ())
 
 
+_NO_CONFIG = "frigate_config_unavailable"
+
+
 def cut_untried(record: dict[str, Any]) -> bool:
     """Whether the stream should be cut and Frigate's configuration was never there to try it."""
     cut = record.get("restream")
     return wants_cut(record) and (
-        cut is None or (cut.get("status"), cut.get("reason")) == ("unknown", "frigate_config_unavailable"))
+        cut is None or (cut.get("status"), cut.get("reason")) == ("unknown", _NO_CONFIG))
+
+
+def channels_untried(record: dict[str, Any]) -> list[str]:
+    """Channels of the pause that nobody could look at without Frigate's configuration."""
+    return [name for name, item in (record.get("channel_capabilities") or {}).items()
+            if isinstance(item, dict) and item.get("reason") == _NO_CONFIG]
+
+
+def config_missing(record: dict[str, Any]) -> bool:
+    """Whether the stream or a channel may still work because Frigate's configuration was not there yet.
+
+    Not for a camera without a Frigate entry: nothing will ever be known about it.
+    """
+    cut = record.get("restream") or {}
+    return bool(channels_untried(record) or cut.get("entry_id") and cut_untried(record))
 
 
 def cut_missing(record: dict[str, Any]) -> bool:
@@ -169,7 +195,7 @@ def cut_missing(record: dict[str, Any]) -> bool:
         None, "pending", "failed", "unavailable"}
 
 
-def _not_supported(record: dict[str, Any]) -> bool:
+def not_supported(record: dict[str, Any]) -> bool:
     """Whether an administrator chose a part that this Frigate does not have."""
     explicit = not record.get("extension") and bool(
         record.get("features") or record.get("stream_type") in FEATURE_SCOPES)
@@ -183,9 +209,9 @@ def can_finish(record: dict[str, Any]) -> bool:
     The stream still has to be cut, or everything is done and only the record
     does not say so yet. What Frigate does not support stays incomplete.
     """
-    return record.get("phase") == "partial" and bool(
+    return record.get("phase") == "partial" and not config_missing(record) and bool(
         cut_missing(record) or RESTREAM in (record.get("failed") or ())
-        or not (never_off(record) or _not_supported(record))
+        or not (never_off(record) or not_supported(record))
     )
 
 
@@ -196,8 +222,8 @@ def incomplete(record: dict[str, Any]) -> bool:
         record.get("failed") or record.get("unavailable") or record.get("camera_failed")
         or set((record.get("target_outcomes") or {}).values()) - {*CONFIRMED_OFF, "missing"}
         or channels & {*UNFINISHED, "unavailable"}
-        or _not_supported(record)
-        or cut_missing(record)
+        or not_supported(record)
+        or cut_missing(record) or config_missing(record)
     )
 
 
@@ -284,6 +310,38 @@ def can_complete(record: dict[str, Any]) -> bool:
     Not while Frigate itself is interrupted: the restart guard owns the pause
     then. A target that did not obey the guard's own attempt may be tried again.
     """
-    return (record.get("phase") or "paused") in {"paused", "partial"} and not (
-        record.get("resume_blocked") or record.get("interruption")
-    )
+    return (record.get("phase") or "paused") in {"paused", "partial"} and not record.get("interruption")
+
+
+def schedule_holds(record: dict[str, Any]) -> bool:
+    """Whether a schedule keeps this pause on now.
+
+    Not one whose window is over and whose end failed: only a person ends that.
+    """
+    return bool(record.get("active_schedule_ids")
+                or record.get("source") == "schedule" and not record.get("resume_blocked"))
+
+
+def kept_after_failed_end(
+    record: dict[str, Any], outcomes: dict[str, str], channels: list[str]
+) -> dict[str, Any]:
+    """Record updates that make a pause whose end failed an incomplete pause like any other.
+
+    ``outcomes``: how turning things off again went. What did not go off is not
+    off yet; what the end told to go on (also ``channels``) may still obey late.
+    """
+    owned = {*(record.get("switches") or []), *([record.get("camera_entity_id")] if record.get("camera_toggled") else [])}
+    told = [*(target for target in outcomes if target in owned), *(f"channel:{name}" for name in channels)]
+    returning = list(dict.fromkeys([*returning_targets(record), *told]))
+    channel_set = record.get("channel_set") or {}
+    return {
+        "target_outcomes": {**(record.get("target_outcomes") or {}), **{
+            target: "readback_failed" for target, outcome in outcomes.items() if outcome != "repaused"}},
+        "channel_outcomes": {**(record.get("channel_outcomes") or {}), **dict.fromkeys(channels, "readback_failed")},
+        "channel_set": {**channel_set, **{name: {**channel_set[name], "confirmed": False} for name in channels}},
+        "returning": {
+            "targets": returning, "until": (datetime.now(timezone.utc) + RETURNING_FOR).isoformat(),
+        } if returning else None,
+        "reason": "pause_incomplete", "last_verified_state": "partial",
+        "verifying_targets": None, "verify_from": None, "reason_before_verify": None,
+    }

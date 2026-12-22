@@ -545,6 +545,7 @@ class FrigatePrivacyStorage:
             )
             paused["phase"] = "active"
             paused["active"] = False
+            paused["resume_blocked"] = False
             paused["desired_state"] = "active"
             paused["reason"] = "manual_override"
             observed = datetime.now(timezone.utc).isoformat()
@@ -617,8 +618,8 @@ class FrigatePrivacyStorage:
                 phase = record.get("phase")
                 if record != old and phase in {"paused", "active", "partial", "error"}:
                     data["last_outcome"] = (
-                        "confirmed" if phase in {"paused", "active"}
-                        else "partial" if phase == "partial" else "error"
+                        "error" if phase == "error" or record.get("active", True) and record.get("resume_blocked")
+                        else "partial" if phase == "partial" else "confirmed"
                     )
             capture_succeeded = False
             if data.get("paused") != previous.get("paused"):

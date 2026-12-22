@@ -281,7 +281,7 @@ const initial = {
 {
   const { dom, card } = createCard(initial);
   await new Promise((resolve) => setTimeout(resolve, 30));
-  card._busy = true;
+  card._calls.add({epoch:card._requestEpoch, cameras:null});
   card.disconnectedCallback();
   assert.equal(card._busy, false);
   dom.window.close();

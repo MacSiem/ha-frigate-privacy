@@ -1,4 +1,4 @@
-"""One table of privacy states: what must be true after each order of events (S1 to S25).
+"""One table of privacy states: what must be true after each order of events (S1 to S37).
 
 A simulated Frigate obeys in order, after ``lag`` seconds, on a virtual clock.
 The real waiting times of the integration pass on that clock too, so a late
@@ -11,13 +11,17 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from homeassistant.core import Context
+from homeassistant.core import Context, CoreState
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import (
+    area_registry as ar, device_registry as dr, entity_registry as er, floor_registry as fr, label_registry as lr,
+)
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.ha_frigate_privacy import channels, control, resilience, restream
 from custom_components.ha_frigate_privacy.const import DATA_CHANNELS, DOMAIN
 from custom_components.ha_frigate_privacy.household import household_status
+from custom_components.ha_frigate_privacy.status import privacy_state
 from tests_ha.test_household_full_privacy import home  # noqa: F401 - fixture
 
 SWITCH, CAMERA, CHANNEL, STREAM = "switch.garden_recordings", "camera.garden", "channel:birdseye", "restream"
@@ -35,7 +39,9 @@ class World:
     def __init__(self, home, freezer, monkeypatch):  # noqa: F811
         self.home, self.hass, self.freezer = home, home.hass, freezer
         self.lag, self.dead, self.loses_on = {}, set(), set()
-        self.queue, self.sent, self.messages, self.claims = [], [], [], []
+        self.queue, self.sent, self.messages = [], [], []
+        self.claimed, self.wrong, self.cannot_stop = None, [], set()
+        self.picked = None
         self.commands, self.missing = {}, set()
         self.channel, self.streams, self.config = "ON", {"garden"}, True
         self.mqtt_up = self.go2rtc_up = True
@@ -45,14 +51,27 @@ class World:
         for domain in ("switch", "camera"):
             for service in ("turn_on", "turn_off"):
                 self.hass.services.async_register(domain, service, self._service(service == "turn_on"))
-        self.hass.bus.async_listen("call_service", lambda event: self.messages.append(
-            event.data["service_data"]["message"]) if event.data["domain"] == "persistent_notification"
-            and event.data["service"] == "create" else None)
+        self.notes = {}
+        self.hass.bus.async_listen("call_service", self._note)
         self._connect(monkeypatch)
         monkeypatch.setattr(asyncio, "sleep", self._sleep)
         monkeypatch.setattr(channels, "READBACK_TIMEOUT", 0)
         monkeypatch.setattr(channels, "RETAINED_WAIT", 0)
         self.write(OFF_BEFORE, False)
+
+    def _note(self, event):
+        """What Home Assistant shows under notifications now, and everything it ever showed."""
+        if event.data["domain"] != "persistent_notification":
+            return
+        data = event.data["service_data"]
+        if event.data["service"] == "create":
+            self.messages.append(data["message"])
+            self.notes[data["notification_id"]] = data["message"]
+        elif event.data["service"] == "dismiss":
+            self.notes.pop(data["notification_id"], None)
+
+    def told(self, text):
+        return any(text in message for message in self.notes.values())
 
     # --- the clock ---
     @property
@@ -65,6 +84,7 @@ class World:
             self._land_due()
         for _ in range(3):
             await real_sleep(0)
+        self.look(grace=3)  # also while the integration itself is waiting for Frigate
         return result
 
     async def settle(self):
@@ -78,14 +98,27 @@ class World:
             self._land_due()
             async_fire_time_changed(self.hass, datetime.now(timezone.utc))
             await self.settle()
-            status = await self.status()
-            self.claims = [*self.claims, self.now] if status == "on" and self.running() else []
-            # A channel is read once a minute, the stream every 30 seconds.
-            limit = 0 if {SWITCH, CAMERA} & self.running() else 60
-            cut = ((await self.record()).get("restream") or {}).get("status")
-            if self.running() == {STREAM} and cut != "detached":
-                continue  # the card says that the live view may still work
-            assert len(self.claims) * step <= limit, f"called on while {self.running()} runs"
+            self.look()
+        self.nothing_wrong()
+
+    def look(self, grace=0):
+        """Nobody is told that privacy is on while something still runs."""
+        storage = (self.hass.data.get(DOMAIN) or {}).get("storage")
+        if storage is None or not storage._data:
+            return
+        record = (storage._data.get("paused") or {}).get("garden")
+        runs = self.running() - self.cannot_stop
+        if not runs or not record or household_status(self.hass, "garden", record) != "on":
+            self.claimed = None
+            return
+        self.claimed = self.claimed or self.now
+        # A channel is read once a minute, the stream every 30 seconds.
+        limit = grace if {SWITCH, CAMERA} & runs else 60
+        if self.now - self.claimed > limit or not limit:
+            self.wrong.append((self.now, sorted(runs)))
+
+    def nothing_wrong(self):
+        assert not self.wrong, f"called on while this runs: {self.wrong[:3]}"
 
     async def until(self, moment):
         if moment > self.now:
@@ -130,7 +163,7 @@ class World:
 
     def _service(self, on):
         async def handle(call):
-            ids = call.data["entity_id"]
+            ids = self.picked or call.data["entity_id"]
             for entity_id in ids if isinstance(ids, list) else [ids]:
                 if self.gate and self.gate[0] == entity_id:
                     await self.gate[1].wait()
@@ -190,10 +223,10 @@ class World:
             monkeypatch.setattr(restream, name, value)
         self.load_config()
 
-    def load_config(self, loaded=True):
+    def load_config(self, loaded=True, version="0.18.0"):
         entry = next(item for item in self.hass.config_entries.async_entries("frigate"))
         self.hass.data["frigate"] = {entry.entry_id: {"config": {
-            "version": "0.18.0", "mqtt": {"topic_prefix": "frigate"},
+            "version": version, "mqtt": {"topic_prefix": "frigate"},
             "go2rtc": {"streams": {"garden": [SOURCE]}},
             "cameras": {"garden": {"birdseye": {}, "live": {"streams": {"garden": "garden"}}}, "hall": {}},
         }}} if loaded else {}
@@ -228,19 +261,28 @@ class World:
             pass
         await self.settle()
 
-    async def user_turns_on(self, target):
-        """A person turns something on in Home Assistant."""
+    async def user_turns_on(self, target, service="turn_on"):
+        """A person turns something on (or off) in Home Assistant."""
         domain = target.split(".")[0]
-        await self.hass.services.async_call(domain, "turn_on", {"entity_id": target}, blocking=True,
+        await self.hass.services.async_call(domain, service, {"entity_id": target}, blocking=True,
                                             context=Context(user_id=self.home.admin.id))
         await self.settle()
+
+    def new_camera_token(self):
+        """Every five minutes Home Assistant writes the camera's state again, for nobody."""
+        state = self.hass.states.get(CAMERA)
+        self.hass.states.async_set(CAMERA, state.state, {**state.attributes, "access_token": str(self.now)},
+                                   context=Context())
 
     async def restart_home_assistant(self, frigate_says_on=False, gone=()):
         targets = self.home.targets()
         before = {target: target in self.running() for target in targets}
+        entry = self.home.entry.entry_id
+        assert await self.hass.config_entries.async_unload(entry)
+        self.hass.data[DOMAIN].pop("commands", None)  # what is kept only while Home Assistant runs
         for target in targets:
             self.hass.states.async_set(target, "unavailable")
-        assert await self.hass.config_entries.async_reload(self.home.entry.entry_id)
+        assert await self.hass.config_entries.async_setup(entry)
         await self.settle()
         await self.connect_mqtt()
         for target in targets:
@@ -250,15 +292,41 @@ class World:
 
     async def cut_short(self, target, action, who):
         """Home Assistant stops in the middle of ``action``, at ``target``."""
+        await self._cut(target, action, who, CoreState.stopping)
+
+    async def _cut(self, target, action, who, state):
         self.gate = (target, asyncio.Event())
         task = self.hass.async_create_task(getattr(self, action)(who))
         for _ in range(400):
             await real_sleep(0)
         assert not task.done(), "nothing was cut short"
+        self.hass.set_state(state)
         task.cancel()
         gate, self.gate = self.gate, None
         gate[1].set()  # Frigate itself goes on
         await asyncio.gather(task, return_exceptions=True)
+        self.hass.set_state(CoreState.running)
+
+    async def during(self, seconds, task=None):
+        """Let what is going on run for ``seconds``, or until ``task`` is done."""
+        end = self.now + seconds
+        for _ in range(60000):
+            if self.now >= end or task is not None and task.done():
+                return
+            await real_sleep(0)
+        raise AssertionError(f"stuck at {self.now}, waited for {end}")
+
+    async def ends_by_itself(self, how, *cameras):
+        """The time of a pause, or the window of its schedule, is over."""
+        for camera in cameras or ("garden",):
+            await self.home.storage.async_update_record(camera, **(
+                {"ends_at": (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()} if how == "deadline"
+                else {"source": "schedule", "active_schedule_ids": ["gone"]}))
+        self.scheduler.async_request_tick()
+
+    @property
+    def scheduler(self):
+        return self.hass.data[DOMAIN]["scheduler"]
 
     # --- what can be seen ---
     def running(self):
@@ -277,16 +345,25 @@ class World:
         return household_status(self.hass, "garden", await self.home.storage.async_get_paused("garden"))
 
     async def is_private(self):
+        self.nothing_wrong()
         record = await self.record()
         shown = {key: record.get(key) for key in (
             "phase", "reason", "overridden", "target_outcomes", "channel_outcomes", "restream", "failed", "unavailable")}
         assert await self.status() == "on" and record["phase"] == "paused" and not self.running(), (
             self.running(), shown)
 
+    async def end_failed(self, shown=True):
+        """Whether the card, the problem entity and the notification say so."""
+        record = await self.record()
+        said = (bool(record.get("active") and record.get("resume_blocked")),
+                privacy_state(record) == "error", self.told("could not be turned off"))
+        assert said == (shown, shown, shown), (said, record.get("phase"), self.notes)
+
     async def is_not_confirmed(self):
         assert await self.status() == "incomplete", (await self.record()).get("phase")
 
     async def is_as_before(self, without=()):
+        self.nothing_wrong()
         record = await self.record()
         assert await self.status() == "off", (record.get("phase"), record.get("reason"), record.get("failed"))
         assert self.running() == self.before - set(without)
@@ -523,8 +600,21 @@ async def test_s14_a_restart_while_ending(world, who, target):
     await world.cut_short(target, "end", who)
     await world.restart_home_assistant()
     await world.wait(180)
-    if await world.status() != "off":
-        assert await world.status() in {"on", "incomplete"}
+    await world.is_as_before()  # finished without anyone
+    await world.end_failed(False)
+    assert not world.messages, world.messages
+
+
+@who
+@every_kind
+async def test_s14_an_end_that_was_broken_off(world, who, target):
+    """Not by a restart: only the request that asked for it was given up."""
+    await world.pause(who)
+    await world._cut(target, "end", who, CoreState.running)
+    await world.wait(120)
+    if target != CHANNEL:  # the last one: everything else is on by then, so it had ended
+        await world.is_private()
+        await world.end_failed()
         await world.end(who)
         await world.wait(90)
     await world.is_as_before()
@@ -763,8 +853,8 @@ async def test_s25_the_stream_cannot_be_restored(world, who):
     world.go2rtc_up = False
     await world.end(who)
     await world.wait(60)
-    assert (await world.record())["phase"] == "error" and not world.running()
-    assert any("could not be turned off" in message for message in world.messages)
+    assert not world.running()
+    await world.end_failed()
     world.go2rtc_up = True
     await world.end(who)
     await world.wait(90)
@@ -782,3 +872,574 @@ async def test_s25_a_stream_left_cut_by_a_manual_change_comes_back(world, who):
     world.go2rtc_up = True
     await world.wait(60)
     await world.is_as_before()
+
+
+every_failure = pytest.mark.parametrize("target", [SWITCH, CAMERA, WHOLE], ids=["switch", "camera", "all"])
+
+
+async def _failed_end(world, who, target, lands_after=15, lost=True):
+    """Privacy was on; its end gave up waiting and the "on" arrives ``lands_after`` seconds later."""
+    await world.pause("member" if who == "deadline" else who)
+    await world.wait(30)
+    await world.is_private()
+    world.lag[target] = 30 + lands_after
+    if who == "deadline":
+        await world.home.storage.async_update_record(
+            "garden", ends_at=(datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat())
+    if who in {"deadline", "schedule"}:
+        await world.hass.data[DOMAIN]["scheduler"].async_tick()
+        await world.settle()
+    else:
+        await world.end(who)
+    assert await world.status() != "off" and any(on for _due, _item, on in world.queue), world.queue
+    if lost:  # the "off" that followed never arrives: only another try can turn it off
+        world.queue = [item for item in world.queue if item[2]]
+    world.lag.clear()
+    world.sent.clear()
+    await world.end_failed()
+
+
+@who
+@every_failure
+@pytest.mark.parametrize("lost", [True, False])
+@pytest.mark.parametrize("lands_after", [6, 15, 80])
+async def test_s26_a_late_on_after_an_end_that_failed(world, who, target, lost, lands_after):
+    await _failed_end(world, who, target, lands_after, lost)
+    lands = world.queue[0][0]
+    await world.until(lands + 1)
+    assert world.running(), "the late command arrived"
+    await world.is_not_confirmed()
+    await world.wait(120)
+    await world.is_private()
+    await world.end_failed()  # still true: nobody turned privacy off
+    await world.wait(300)
+    await world.is_private()
+    assert not any(on for _target, on in world.sent), "only a person ends it"
+    await world.end(who)
+    await world.wait(90)
+    await world.is_as_before()
+    await world.end_failed(False)
+
+
+@every_failure
+@pytest.mark.parametrize("how", ["deadline", "schedule"])
+async def test_s26_an_end_by_itself_that_failed(world, how, target):
+    await _failed_end(world, how, target)
+    await world.wait(300)
+    await world.is_private()
+    await world.end_failed()
+    assert not any(on for _target, on in world.sent), "only a person ends it"
+    await world.end("member")
+    await world.wait(90)
+    await world.is_as_before()
+    await world.end_failed(False)
+
+
+@who
+@entity_kinds
+async def test_s26_a_person_turns_something_on_after_an_end_that_failed(world, who, target):
+    await _failed_end(world, who, target)
+    await world.wait(180)
+    await world.is_private()
+    await world.user_turns_on(target)
+    await world.wait(60)
+    assert (await world.record()).get("overridden") is True
+    await world.is_as_before()
+    await world.end_failed(False)
+
+
+@pytest.mark.parametrize("channel_too", [False, True])
+async def test_s26_the_end_could_not_be_saved(world, monkeypatch, channel_too):
+    """Everything was on again, then the end was not stored: all of it goes off again."""
+    await world.pause("member")
+    await world.wait(30)
+
+    async def fails(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(world.home.storage, "async_mark_active", fails)
+        if channel_too:
+            world.lag[CHANNEL] = 3
+        await world.end("member")
+    world.lag.clear()
+    await world.wait(120)
+    await world.is_private()
+    await world.end("member")
+    await world.wait(90)
+    await world.is_as_before()
+
+
+@pytest.mark.parametrize("how", ["admin", "deadline", "schedule"])
+@pytest.mark.parametrize("asks", ["admin", "member"])
+@every_failure
+@pytest.mark.parametrize("arrived", [False, True])
+async def test_s27_privacy_again_after_an_end_that_failed(world, how, asks, target, arrived):
+    await _failed_end(world, how, target)
+    if arrived:
+        await world.until(world.queue[0][0])
+        world.sent.clear()
+        on = world.running()
+        assert on
+    await world.pause(asks)
+    if arrived:
+        assert {(item, False) for item in on} <= set(world.sent), world.sent
+        await world.is_private()
+    await world.end_failed(False)
+    await world.wait(150)
+    await world.is_private()
+    await world.end("member")
+    await world.wait(90)
+    await world.is_as_before()
+
+
+async def test_s27_the_new_request_decides_when_it_ends(world):
+    await _failed_end(world, "deadline", CAMERA)
+    await world.pause("member", duration_minutes=5)
+    await world.wait(240)
+    await world.is_private()
+    await world.wait(120)
+    await world.is_as_before()
+
+
+async def test_s27_a_part_asked_for_again_stays_a_part(world):
+    await world.pause("admin", stream_type="detect")
+    world.lag[OTHER] = 45
+    await world.end("admin")
+    await world.end_failed()
+    world.queue = [item for item in world.queue if item[2]]
+    world.lag.clear()
+    await world.until(world.queue[0][0])
+    assert OTHER in world.running()
+    await world.pause("admin", stream_type="detect")
+    assert world.running() == world.before - {OTHER} and await world.status() == "limited"
+    await world.end_failed(False)
+    await world.end("admin")
+    await world.wait(90)
+    await world.is_as_before()
+
+
+@who
+@every_failure
+@pytest.mark.parametrize("restarts", ["ha", "ha_says_on", "frigate"])
+async def test_s28_a_restart_after_an_end_that_failed(world, who, target, restarts):
+    await _failed_end(world, who, target, 90)
+    if restarts == "frigate":
+        world.queue.clear()
+        world._publish_state("frigate/available", "offline")
+        for item in world.home.targets():
+            world.hass.states.async_set(item, "unavailable")
+        await world.wait(20)
+        world._publish_state("frigate/available", "online")
+        for item in [*world.home.targets(), CHANNEL, STREAM]:
+            world.write(item, True)
+    else:
+        await world.restart_home_assistant(frigate_says_on=restarts == "ha_says_on")
+    await world.wait(300)
+    await world.is_private()
+    assert not any(on for _target, on in world.sent), "only a person ends it"
+    await world.end(who)
+    await world.wait(90)
+    await world.is_as_before()
+
+
+async def test_s28_a_failed_end_of_an_earlier_version_is_looked_after(world):
+    """Before 6.11.0 every failed end left the pause alone, in ``error``."""
+    await _failed_end(world, "member", CAMERA)
+    record = await world.record()
+    for key in ("returning", "asked_at"):
+        record.pop(key, None)
+    await world.home.storage.async_set_paused("garden", {
+        **record, "phase": "error", "reason": None, "target_outcomes": dict.fromkeys(record["target_outcomes"], "paused")})
+    await world.restart_home_assistant()
+    await world.wait(200)
+    await world.is_private()
+    await world.end("member")
+    await world.wait(90)
+    await world.is_as_before()
+
+
+async def test_s28_targets_that_cannot_be_found_are_not_guessed(world):
+    await _failed_end(world, "member", CAMERA)
+    world.queue.clear()
+    record = await world.record()
+    await world.home.storage.async_set_paused("garden", {
+        **record, "phase": "error", "resume_blocked_reason": "invalid_persisted_targets",
+        "switches": [*record["switches"], "switch.someone_elses"]})
+    world.write(CAMERA, True)
+    await world.wait(200)
+    assert not world.sent and (await world.record())["phase"] == "error"
+    await world.is_not_confirmed()
+
+
+@entity_kinds
+@pytest.mark.parametrize("lag", [0, 12])
+@pytest.mark.parametrize("service", ["turn_off", "toggle"])
+@pytest.mark.parametrize("restart", [False, True])
+async def test_s29_a_person_turns_it_off_after_the_end(world, target, lag, service, restart):
+    world.lag[target] = 12  # so that it is looked at after the end
+    await world.pause("member")
+    await world.end("member")
+    if restart:
+        await world.restart_home_assistant()
+    await world.wait(30)
+    assert target in world.running()
+    world.lag[target] = lag
+    if service == "toggle":
+        if target == CAMERA:
+            pytest.skip("Home Assistant's cameras have no toggle")
+        world.hass.services.async_register("switch", "toggle", world._service(False))
+    await world.user_turns_on(target, service)
+    await world.wait(lag + 5)
+    world.new_camera_token()
+    await world.wait(120)
+    await world.is_as_before(without=[target])
+    assert not world.notes, world.notes
+    # It is theirs in the next pause as well: off before, off after.
+    world.lag.clear()
+    await world.pause("member")
+    await world.wait(60)
+    await world.end("member")
+    await world.wait(90)
+    await world.is_as_before(without=[target])
+
+
+@entity_kinds
+@pytest.mark.parametrize("asks", ["admin", "member"])
+@pytest.mark.parametrize("lost", [False, True])
+async def test_s30_privacy_asked_for_after_a_person_turned_something_on(world, target, asks, lost):
+    await world.pause("member")
+    await world.wait(30)
+    world.lag[WHOLE] = 8
+    await world.user_turns_on(target)
+    await world.wait(3)
+    world.sent.clear()
+    await world.pause(asks)
+    assert (target, False) in world.sent, "told to go off although it reads as off"
+    if lost:
+        world.queue = [item for item in world.queue if item[2]]
+    world.lag.clear()
+    await world.wait(120)
+    assert not (await world.record()).get("overridden")
+    await world.is_private()
+    await world.end("member")
+    await world.wait(90)
+    await world.is_as_before()
+
+
+@pytest.mark.parametrize("lost", [False, True])
+async def test_s30_a_part_was_paused_then_full_privacy(world, lost):
+    await world.pause("admin", stream_type="detect")
+    await world.wait(30)
+    world.lag[WHOLE] = 8
+    await world.user_turns_on(OTHER)
+    await world.wait(3)
+    await world.pause("member")
+    if lost:
+        world.queue = [item for item in world.queue if item[2] or item[1] != OTHER]
+    world.lag.clear()
+    await world.wait(150)
+    await world.is_private()
+    await world.end("member")
+    await world.wait(90)
+    await world.is_as_before()
+
+
+@entity_kinds
+@pytest.mark.parametrize("lost", [False, True])
+async def test_s30_turned_on_before_any_privacy(world, target, lost):
+    world.write(target, False)
+    await world.wait(30)
+    world.lag[target] = 8
+    await world.user_turns_on(target)
+    await world.wait(3)
+    await world.pause("member")
+    if lost:
+        world.queue = [item for item in world.queue if item[2]]
+    world.lag.clear()
+    await world.wait(120)
+    await world.is_private()
+    await world.end("member")
+    await world.wait(90)
+    await world.is_as_before()  # the person wanted it on
+
+
+@who
+@entity_kinds
+@pytest.mark.parametrize("lag", [4, 8])
+@pytest.mark.parametrize("lost", [False, True])
+async def test_s31_on_and_off_again(world, who, target, lag, lost):
+    await world.pause(who)
+    await world.wait(30)
+    world.lag[target] = lag
+    await world.user_turns_on(target)
+    await world.wait(2)
+    await world.user_turns_on(target, "turn_off")
+    if lost:
+        world.queue = [item for item in world.queue if item[2]]
+    world.lag.clear()
+    await world.wait(120)
+    assert not (await world.record()).get("overridden")
+    await world.is_private()
+    await world.end(who)
+    await world.wait(90)
+    await world.is_as_before()
+
+
+@pytest.mark.parametrize("how", ["admin", "deadline", "schedule"])
+@pytest.mark.parametrize("asks", ["admin", "member"])
+@every_kind
+@pytest.mark.parametrize("lands", [None, 25])
+async def test_s32_privacy_while_an_end_waits(world, how, asks, target, lands):
+    await world.pause("member")
+    await world.wait(30)
+    if lands:
+        world.lag[target] = lands
+    else:
+        world.dead.add(target)
+    if how == "admin":
+        end = asyncio.ensure_future(world.end("admin"))
+    else:
+        await world.ends_by_itself(how)
+        end = None
+    await world.during(3)
+    world.dead.clear()
+    world.sent.clear()
+    asked = world.now
+    request = asyncio.ensure_future(world.pause(asks))
+    await world.during(4, request)
+    if target in {SWITCH, CAMERA} and lands:
+        assert any(not on for _target, on in world.sent), "told to go off at once"
+    await world.during(60, request)
+    assert request.done() and world.now - asked < 20, world.now - asked
+    if end:
+        await end
+    await world.end_failed(False)
+    assert not any("could not be turned off" in message for message in world.messages), world.messages
+    world.lag.clear()
+    await world.wait(150)
+    await world.is_private()
+    await world.end("member")
+    await world.wait(90)
+    await world.is_as_before()
+
+
+@who
+async def test_s32_privacy_while_the_rest_comes_back_after_a_manual_end(world, who):
+    await world.pause("member")
+    await world.wait(30)
+    world.dead.update({*world.home.targets()} - {SWITCH})
+    await world.hass.services.async_call(
+        "switch", "turn_on", {"entity_id": SWITCH}, blocking=True, context=Context(user_id=world.home.admin.id))
+    await world.during(1)
+    assert (await world.record()).get("overridden") is True
+    world.dead.clear()
+    asked = world.now
+    request = asyncio.ensure_future(world.pause(who))
+    await world.during(60, request)
+    assert request.done() and world.now - asked < 20, world.now - asked
+    await world.wait(150)
+    await world.is_private()
+    await world.end(who)
+    await world.wait(90)
+    await world.is_as_before()
+
+
+@pytest.mark.parametrize("how", ["deadline", "schedule"])
+async def test_s33_an_end_that_waits_holds_nothing_else_up(world, how):
+    hall = "switch.hall_recordings"
+    await control.async_pause_cameras(world.hass, world.home.storage, ["garden", "hall"], stream_type="all")
+    await world.wait(30)
+    world.dead.update(world.home.targets())
+    world.sent.clear()
+    await world.ends_by_itself(how)
+    await world.during(2)
+    ending = (await world.record())["phase"]
+    began = world.now
+    await world.hass.services.async_call(
+        "switch", "turn_on", {"entity_id": hall}, blocking=True, context=Context(user_id=world.home.admin.id))
+    for _ in range(2000):
+        await real_sleep(0)
+        if (await world.home.storage.async_get_record("hall")).get("overridden"):
+            break
+    assert world.now - began < 5, world.now - began
+    assert ending == "resuming" == (await world.record())["phase"], "the other end still waits"
+    for _ in range(3):
+        await world.scheduler.async_tick()
+    assert world.sent.count((CAMERA, True)) == 1, "ended once"
+    await world.settle()
+    assert world.sent.count((CAMERA, True)) == 1
+
+
+async def test_s33_many_ends_at_once_and_a_schedule(world):
+    storage = world.home.storage
+    await control.async_pause_cameras(world.hass, storage, ["garden", "hall"], stream_type="all")
+    await world.wait(30)
+    world.dead.update({*world.home.targets(), *world.home.targets("hall")})
+    world.sent.clear()
+    began = world.now
+    await world.ends_by_itself("deadline", "garden", "hall")
+    await world.during(4)
+    assert {("camera.garden", True), ("camera.hall", True)} <= set(world.sent), (world.now - began, world.sent)
+    # Nothing is left behind when Home Assistant stops now.
+    scheduler = world.scheduler
+    await scheduler.async_stop()
+    assert not scheduler._owned_tasks
+
+
+async def test_s23_two_cameras_end_and_someone_wants_one_private(world):
+    storage = world.home.storage
+    await control.async_pause_cameras(world.hass, storage, ["garden", "hall"], stream_type="all")
+    await world.wait(30)
+    world.lag[WHOLE] = 12
+    await world.ends_by_itself("deadline", "garden", "hall")
+    await world.during(3)
+    await world.pause("member")
+    world.lag.clear()
+    await world.wait(200)
+    await world.is_private()
+    assert not (await storage.async_get_record("hall")).get("active", True)
+    assert sorted(world.home.running("hall")) == sorted(world.home.targets("hall"))
+    await world.end("member")
+    await world.wait(90)
+    await world.is_as_before()
+
+
+@entity_kinds
+@pytest.mark.parametrize("lag", [0, 8])
+@pytest.mark.parametrize("person", [False, True])
+async def test_s34_the_same_run_turns_something_on_later(world, target, lag, person):
+    context = Context(user_id=world.home.admin.id if person else None)
+    await control.async_pause_cameras(world.hass, world.home.storage, ["garden"], stream_type="all", context=context)
+    await world.wait(400)
+    await world.is_private()
+    world.lag[target] = lag
+    await world.hass.services.async_call(
+        target.split(".")[0], "turn_on", {"entity_id": target}, blocking=True, context=context)
+    await world.wait(lag + 15)
+    assert (await world.record()).get("overridden") is True
+    await world.wait(90)
+    await world.is_as_before()
+
+
+def _reach(world, way, target):
+    """Service data that reaches ``target`` without naming it."""
+    hass, entities = world.hass, er.async_get(world.hass)
+    floor = fr.async_get(hass).async_create("Ground")
+    area = ar.async_get(hass).async_create("Garden", floor_id=floor.floor_id)
+    label = lr.async_get(hass).async_create("Outside")
+    source = next(item for item in hass.config_entries.async_entries("frigate"))
+    device = dr.async_get(hass).async_get_or_create(config_entry_id=source.entry_id, identifiers={("frigate", "garden")})
+    entities.async_update_entity(target, name="Outside", area_id=area.id, labels={label.label_id}, device_id=device.id)
+    hass.states.async_set("group.outside", "off", {"entity_id": [target]})
+    return {"area": {"area_id": [area.id]}, "device": {"device_id": device.id}, "label": {"label_id": [label.label_id]},
+            "floor": {"floor_id": floor.floor_id}, "group": {"entity_id": "group.outside"}}[way]
+
+
+@entity_kinds
+@pytest.mark.parametrize("way", ["area", "device", "label", "floor", "group"])
+@pytest.mark.parametrize("when", ["complete", "incomplete", "quick"])
+async def test_s35_a_person_turns_it_on_by_its_place(world, target, way, when):
+    data = _reach(world, way, target)
+    if when == "quick":
+        await _late_on_in_the_next_pause(world, "member", target, 14)
+    else:
+        if when == "incomplete":
+            world.dead.add(OTHER)
+        await world.pause("member")
+    await world.wait(25)
+    assert target not in world.running()
+    world.lag[target], world.picked = 8, target
+    asked = world.now
+    call = world.hass.services.async_call(target.split(".")[0], "turn_on", data, blocking=True,
+                                          context=Context(user_id=world.home.admin.id))
+    await call
+    world.picked = None
+    await world.until(asked + 9)
+    assert (await world.record()).get("overridden") is True, "at once, like any change a person makes"
+    world.dead.clear()
+    await world.wait(60)
+    assert target in world.running() and await world.status() == "off"
+
+
+@pytest.mark.parametrize("how", ["deadline", "schedule"])
+@every_kind_and_all
+@pytest.mark.parametrize("slow_start", [False, True])
+async def test_s36_a_restart_while_a_pause_ends_by_itself(world, how, target, slow_start):
+    await world.pause("member")
+    await world.wait(30)
+    world.lag[target] = 12
+    await world.ends_by_itself(how)
+    await world.during(2)
+    assert (await world.record())["phase"] == "resuming"
+    await world.restart_home_assistant(gone=world.home.targets() if slow_start else ())
+    world.lag.clear()
+    if slow_start:
+        await world.wait(20)
+        for item in world.home.targets():
+            world.write(item, item == CAMERA)
+    await world.wait(200)
+    await world.is_as_before()
+    await world.end_failed(False)
+    assert not world.messages, world.messages
+
+
+async def test_s36_the_end_after_the_restart_fails(world):
+    """That is an end that failed: only a person tries again."""
+    await world.pause("member")
+    await world.wait(30)
+    world.dead.update(world.home.targets())
+    await world.ends_by_itself("deadline")
+    await world.during(2)
+    await world.restart_home_assistant()
+    await world.wait(200)
+    await world.end_failed()
+    sent = world.sent.count((CAMERA, True))
+    await world.wait(300)
+    assert world.sent.count((CAMERA, True)) == sent
+    await world.is_private()
+
+
+@who
+async def test_s37_frigates_configuration_is_not_there(world, who):
+    world.load_config(False)
+    await world.pause(who)
+    for _ in range(4):
+        await world.wait(30)
+        await world.is_not_confirmed()
+    storage, writes = world.home.storage, []
+    save = storage._save_locked
+
+    async def counted(*args, **kwargs):
+        writes.append(world.now)
+        return await save(*args, **kwargs)
+
+    storage._save_locked = counted
+    await world.wait(600)
+    assert len(writes) <= 10, "nothing new to store"
+    world.load_config()
+    await world.wait(130)
+    await world.is_private()
+    await world.end(who)
+    await world.wait(90)
+    await world.is_as_before()
+
+
+async def test_s37_a_stream_that_can_never_be_cut(world):
+    """README: privacy is on and the card says that the live view may still work."""
+    world.load_config(version="0.16.0")
+    world.cannot_stop = {STREAM}
+    await world.pause("member")
+    await world.wait(120)
+    assert await world.status() == "on" and world.running() == {STREAM}
+
+
+async def test_what_did_not_turn_on_again_is_taken_back_with_the_next_pause(world):
+    world.lag[SWITCH] = 12
+    world.loses_on.add(SWITCH)
+    await world.pause("member")
+    await world.end("member")
+    await world.wait(120)
+    assert world.told("did not turn on again")
+    await world.pause("member")
+    assert not world.notes, world.notes

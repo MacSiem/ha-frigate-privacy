@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .channels import async_set_channel, current_value, get_bridge
+from .commands import async_command
 from .const import EVENT_STATE_CHANGED, NON_PERSISTENT_CHANNELS
 from . import restream as restream_control
 from .control import (
@@ -108,7 +109,7 @@ class FrigateRestartGuard:
         records = await self.storage.async_get_paused(None) or {}
         matches = []
         for camera_id, record in records.items():
-            if (record.get("phase") or "paused") not in INTERRUPTIBLE_PHASES or record.get("resume_blocked"):
+            if (record.get("phase") or "paused") not in INTERRUPTIBLE_PHASES:
                 continue
             record_prefix = record.get("frigate_prefix") or frigate_instance(self.hass, camera_id).get("prefix")
             if record_prefix == prefix:
@@ -208,7 +209,6 @@ class FrigateRestartGuard:
             if (
                 not record
                 or phase_before not in INTERRUPTIBLE_PHASES
-                or record.get("resume_blocked")
                 or record.get("overridden")
                 or (interrupted and not allow_interrupted)
             ):
@@ -310,7 +310,7 @@ class FrigateRestartGuard:
                 outcomes[camera] = "turned_on"
             elif _camera_is_enabled(hass, camera):
                 try:
-                    await hass.services.async_call("camera", "turn_off", {"entity_id": camera}, blocking=True)
+                    await async_command(hass, camera, False)
                     outcomes[camera] = "reapplied" if await _confirm_camera_disabled(hass, camera) else "readback_failed"
                 except Exception as err:  # noqa: BLE001 - reported as partial
                     _LOGGER.warning("Re-apply of a managed camera failed (%s)", type(err).__name__)
@@ -329,7 +329,7 @@ class FrigateRestartGuard:
                 outcomes[entity_id] = "turned_on"
             else:
                 try:
-                    await hass.services.async_call("switch", "turn_off", {"entity_id": entity_id}, blocking=True)
+                    await async_command(hass, entity_id, False)
                     outcomes[entity_id] = "reapplied" if await _confirm_state(hass, entity_id, "off") else "readback_failed"
                 except Exception as err:  # noqa: BLE001
                     _LOGGER.warning("Re-apply of a managed target failed (%s)", type(err).__name__)
@@ -413,6 +413,8 @@ class FrigateRestartGuard:
             if not active and not restream_control.owns_streams(state):
                 continue
             changed = False
+            if _camera_lock(self.storage, camera_id).locked():
+                continue  # being changed right now; it must not hold up the other cameras
             async with _camera_lock(self.storage, camera_id):
                 if active:
                     outcome = await async_reclaim_restream(self.hass, self.storage, camera_id)

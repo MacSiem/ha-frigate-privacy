@@ -351,7 +351,7 @@ async def test_what_was_confirmed_off_and_is_unavailable_still_blocks_the_end(ho
     await home.hass.async_block_till_done()
     result = await async_resume_cameras(home.hass, home.storage, ["garden"])
     record = await _record(home)
-    assert not result["ok"] and record["phase"] == "error" and record["resume_blocked"]
+    assert not result["ok"] and record["phase"] == "partial" and record["resume_blocked"]
     assert home.running() == []
 
 

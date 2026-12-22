@@ -179,6 +179,7 @@ def _frigate_garden(hass):
 
     source = MockConfigEntry(domain="frigate", data={}, unique_id="synthetic-frigate-d7")
     source.add_to_hass(hass)
+    hass.data["frigate"] = {source.entry_id: {"config": {"version": "0.18.0", "cameras": {"garden": {}}}}}
     registry = er.async_get(hass)
     for entity_id in [*SCOPE_SWITCHES, "camera.garden"]:
         domain, object_id = entity_id.split(".", 1)

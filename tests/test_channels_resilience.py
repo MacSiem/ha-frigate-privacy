@@ -631,6 +631,7 @@ def test_a_channel_that_went_off_late_returns_after_a_manual_override():
         paused = await control.async_pause_camera(hass, storage, "front")
         broker.ignore_set.clear()
         broker.emit(f"{PREFIX}/front/birdseye/state", "OFF")  # Frigate obeys late
+        storage.paused["front"].update(active=False, overridden=True)
         results = await control.async_restore_after_override(
             hass, storage, "front", keep_on=["switch.front_detect"], keep_channels=[])
         return paused, results, broker.retained.get(f"{PREFIX}/front/birdseye/state")

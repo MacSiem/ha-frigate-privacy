@@ -66,6 +66,22 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
     }
   });
 
+  test(sourcePath + ': a button without room for three actions keeps "15 min" and "Resume", and the whole state', async () => {
+    const paused = {front:{active:true, phase:'paused', stream_type:'all', started_at:new Date().toISOString(), ends_at:inMinutes(20)}};
+    for (const [quick_actions, extra] of [[undefined, 'extend_15'], [['pause_all_15','pause_all_30','resume_all'], 'pause_all_30'], [['extend_15','pause_all_30','resume_all'], 'extend_15'], [['resume_all','extend_15'], null]]) {
+      const f = await fixture({variant:'button', ...(quick_actions ? {quick_actions} : {})}, {paused});
+      try {
+        const buttons = [...f.r.querySelectorAll('.hat-l-actions button')];
+        assert.equal(buttons.length, extra ? 3 : 2);
+        assert.deepEqual(buttons.filter(button => button.hasAttribute('data-fp-extra')).map(button => button.dataset.hatAction), extra ? [extra] : []);
+        const css = f.r.querySelector('style').textContent;
+        assert.match(css, /@container \(max-width:479px\)\{\.hat-l\[data-variant=button\] \.hat-l-actions button\[data-fp-extra\][^}]*\{display:none\}/);
+        // An end time without room leaves as a whole; the paused count is never cut for it.
+        assert.match(css, /@container \(min-width:240px\)\{\.hat-l\[data-variant=button\] \.hat-l-line\{display:flex;flex-wrap:wrap;/);
+      } finally { f.close(); }
+    }
+  });
+
   test(sourcePath + ': no variant keeps the full card grid; variant full drops legacy compact', async () => {
     const f = await fixture({});
     try {

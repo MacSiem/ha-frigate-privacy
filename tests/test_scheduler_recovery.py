@@ -58,11 +58,18 @@ def _load_scheduler():
     control.complete_scope = lambda *_args: {}
     control.seen_off = lambda *_args: {}
     control.async_check_after_end = None
+    control.async_dismiss = None
+    control.async_note_user_off = None
+
+    async def supervise_again(_hass, _storage, _camera_id, state):
+        return state
+
+    control.async_supervise_again = supervise_again
 
     async def nothing(*_args):
         return "none"
 
-    control.async_reclaim_restream = nothing
+    control.async_finish_without_config = nothing
     control.override_notices = []
 
     async def notify_override(_hass, camera_id, record, turned_on):
@@ -418,7 +425,7 @@ def test_expired_pause_is_reconciled_without_discovered_cameras():
         )
         calls = []
 
-        async def recover(_hass, _storage):
+        async def recover(_hass, _storage, *_args):
             return {"recovered": [], "held": []}
 
         async def resume(_hass, _storage, camera_id, *, authority, reason):
@@ -444,7 +451,7 @@ def test_overlapping_ticks_are_serialized():
         active = 0
         maximum = 0
 
-        async def recover(_hass, _storage):
+        async def recover(_hass, _storage, *_args):
             nonlocal active, maximum
             active += 1
             maximum = max(maximum, active)
@@ -493,7 +500,7 @@ def test_overlapping_schedule_keeps_privacy_until_last_window_exits():
         )
         calls = []
 
-        async def recover(_hass, _storage):
+        async def recover(_hass, _storage, *_args):
             return {"recovered": [], "held": []}
 
         async def pause(_hass, _storage, refs, **kwargs):
@@ -554,7 +561,7 @@ def test_schedule_override_suppresses_reapply_for_unchanged_active_coverage():
         )
         calls = []
 
-        async def recover(_hass, _storage):
+        async def recover(_hass, _storage, *_args):
             return {"recovered": [], "held": [], "pending": []}
 
         async def pause(_hass, _storage, refs, **_kwargs):
@@ -596,7 +603,7 @@ def test_schedule_override_is_released_after_coverage_ends():
             }
         )
 
-        async def recover(_hass, _storage):
+        async def recover(_hass, _storage, *_args):
             return {"recovered": [], "held": [], "pending": []}
 
         scheduler_module.async_recover_transitions = recover
@@ -641,7 +648,7 @@ def test_manual_deadline_inside_schedule_does_not_resume_camera():
         )
         calls = []
 
-        async def recover(_hass, _storage):
+        async def recover(_hass, _storage, *_args):
             return {"recovered": [], "held": []}
 
         async def pause(_hass, _storage, refs, **kwargs):
@@ -815,7 +822,7 @@ def test_recovery_ready_change_refreshes_entities_once():
     async def scenario():
         storage = _Storage({})
 
-        async def recover(_hass, _storage):
+        async def recover(_hass, _storage, *_args):
             return {"recovered": [], "held": [], "pending": []}
 
         scheduler_module.async_recover_transitions = recover
@@ -894,7 +901,7 @@ def test_expired_deadline_waits_while_frigate_is_hard_stopped():
         }})
         calls = []
 
-        async def recover(_hass, _storage):
+        async def recover(_hass, _storage, *_args):
             return {"recovered": [], "held": []}
 
         async def resume(_hass, _storage, camera_id, *, authority, reason):
@@ -918,7 +925,7 @@ def test_expired_deadline_waits_while_frigate_is_hard_stopped():
         return calls
 
     assert asyncio.run(scenario(True)) == []
-    assert asyncio.run(scenario(False)) == ["front", "overrides"]
+    assert sorted(asyncio.run(scenario(False))) == ["front", "overrides"]
 
 
 def test_schedule_targets_only_its_cameras_and_frigate_groups():
@@ -932,7 +939,7 @@ def test_schedule_targets_only_its_cameras_and_frigate_groups():
         )
         calls = []
 
-        async def recover(_hass, _storage):
+        async def recover(_hass, _storage, *_args):
             return {"recovered": [], "held": []}
 
         async def pause(_hass, _storage, refs, **kwargs):

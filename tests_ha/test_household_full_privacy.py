@@ -71,6 +71,8 @@ async def home(hass: HomeAssistant, hass_admin_user, hass_read_only_user):
     hass.config_entries.async_update_entry(entry, options={**entry.options, OPTION_HOUSEHOLD_CAN_PAUSE: True})
     source = MockConfigEntry(domain="frigate", data={}, unique_id="synthetic-frigate")
     source.add_to_hass(hass)
+    # Loaded, without any stream or channel of its own: the entities are everything there is to turn off.
+    hass.data["frigate"] = {source.entry_id: {"config": {"version": "0.18.0", "cameras": {"garden": {}, "hall": {}}}}}
     built = Home(hass, entry, hass_admin_user, hass_read_only_user)
     registry = er.async_get(hass)
     for camera in ("garden", "hall"):
@@ -353,7 +355,7 @@ async def test_a_failed_turn_off_is_not_silent(home):
     ({"phase": "paused", "camera_preexisting_off": True}, "on"),
     ({"phase": "paused", "switches": ["switch.garden_recordings"]}, "on"),
     ({"phase": "paused", "switches": ["switch.garden_detect"]}, "incomplete"),
-    ({"phase": "paused", "camera_toggled": True, "resume_blocked": True}, "incomplete"),
+    ({"phase": "paused", "camera_toggled": True, "resume_blocked": True}, "on"),
     ({"phase": "partial", "camera_toggled": True}, "incomplete"),
     ({"phase": "partial", "stream_type": "detect"}, "incomplete"),
     ({"phase": "error", "camera_toggled": True}, "incomplete"),
