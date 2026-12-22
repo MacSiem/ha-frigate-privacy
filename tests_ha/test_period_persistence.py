@@ -1,8 +1,6 @@
-"""Native HA Store fixture: macOS owner provides SSD --basetemp; Linux CI uses runner temp."""
+"""Native HA Store fixture: this component writes a real file under tmp_path."""
 from datetime import datetime, timezone
-from pathlib import Path
 import json
-import sys
 import pytest
 from unittest.mock import patch
 from custom_components.ha_frigate_privacy.storage import FrigatePrivacyStorage, StorageWriteError
@@ -32,9 +30,7 @@ def hass_storage():
         with patch.object(HAStore, '_async_write_data', new=selected_write), patch.object(HAStore, '_async_load', new=selected_load):
             yield data
 
-async def test_ssd_native_atomic_period_store_reloads_from_file(hass, tmp_path):
-    if sys.platform == 'darwin' and not tmp_path.resolve().is_relative_to(Path('/Volumes/Samsung_SSD')):
-        pytest.fail('macOS native storage fixture requires explicit SSD --basetemp')
+async def test_native_atomic_period_store_reloads_from_file(hass, tmp_path):
     hass.config.config_dir = str(tmp_path)
     storage = FrigatePrivacyStorage(hass)
     await storage.async_load()
@@ -62,8 +58,6 @@ async def test_ssd_native_atomic_period_store_reloads_from_file(hass, tmp_path):
 
 
 async def test_native_failed_io_rolls_back_periods_and_control(hass, tmp_path):
-    if sys.platform == 'darwin' and not tmp_path.resolve().is_relative_to(Path('/Volumes/Samsung_SSD')):
-        pytest.fail('macOS native storage fixture requires explicit SSD --basetemp')
     from homeassistant.util.file import WriteError
     hass.config.config_dir = str(tmp_path)
     storage = FrigatePrivacyStorage(hass)

@@ -14,14 +14,14 @@ for(const source of ['ha-frigate-privacy.js','custom_components/ha_frigate_priva
   const calls=[],state={cameras:[{camera_id:'front',entity_id:'camera.front',name:'Front',switches:[]}],paused:{},last_operations:{},schedules:[],recovery_ready:true};
   const hass={language:'en',user:{id:'owner',is_admin:true},connection:{connected:true},config:{time_zone:'UTC'},states:{},callWS:async msg=>{calls.push(msg);if(!msg.type.endsWith('/get_state'))throw Error('Unexpected mutation');return state;}};
   c.hass=hass;await tick();await tick();
-  return{w,c,r:c.shadowRoot,hass,calls,state,async resize(n){width=n;observers.filter(o=>!o.closed).forEach(o=>o.fn());await tick();},async preview(){c.shadowRoot.querySelector('[data-preview-camera]').click();await tick();return c.shadowRoot.querySelector('hui-picture-entity-card');},close(){c.remove();w.close();}};
+  return{w,c,r:c.shadowRoot,hass,calls,state,async resize(n){width=n;observers.filter(o=>!o.closed).forEach(o=>o.fn());await tick();},async preview(){c.shadowRoot.querySelector('[data-preview-camera]').click();await tick();return c.querySelector('hui-picture-entity-card');},close(){c.remove();w.close();}};
  }
  test(source+': default help reacts to wide/narrow card resize without replacing focused draft or media',async()=>{
   const f=await fixture();try{
    const media=await f.preview(),help=f.r.querySelector('[data-intro]'),input=f.r.querySelector('.input-minutes');assert.ok(help.open);assert.ok(media?.isConnected);input.focus();input.value='73';input.dispatchEvent(new f.w.Event('change'));
    await f.resize(390);assert.equal(help.open,false,'default wide help must collapse when the actual card becomes narrow');
-   assert.equal(f.r.querySelector('.input-minutes'),input);assert.equal(f.r.activeElement,input);assert.equal(input.value,'73');assert.equal(f.r.querySelector('hui-picture-entity-card'),media);assert.equal(media.detached||0,0);
-   f.c.hass=f.hass;await tick();assert.equal(f.r.querySelector('.input-minutes'),input);assert.equal(f.r.querySelector('hui-picture-entity-card'),media);
+   assert.equal(f.r.querySelector('.input-minutes'),input);assert.equal(f.r.activeElement,input);assert.equal(input.value,'73');assert.equal(f.c.querySelector('hui-picture-entity-card'),media);assert.equal(media.detached||0,0);
+   f.c.hass=f.hass;await tick();assert.equal(f.r.querySelector('.input-minutes'),input);assert.equal(f.c.querySelector('hui-picture-entity-card'),media);
    await f.resize(900);assert.equal(f.r.querySelector('[data-intro]').open,true,'automatic collapse must not be stored as a user dismissal');
    assert.equal(f.calls.filter(m=>!m.type.endsWith('/get_state')).length,0);
   }finally{f.close();}

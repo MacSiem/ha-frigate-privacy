@@ -131,8 +131,9 @@ const initial = {
   assert.equal(card.shadowRoot.querySelector('[data-action="retry"]'), null, 'routine refresh must not show a loading gate');
   card.hass = { ...hass, user: { id: 'owner', is_admin: false } };
   assert.equal(card._cameras.length, 0, 'revoking admin access must clear cached camera data');
-  assert.match(card.shadowRoot.textContent, /Administrator permission required/);
-  assert.equal(card.shadowRoot.querySelector('.status-pill').textContent.trim(), 'Administrator permission required', 'a denied household read must not claim integration readiness');
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.match(card.shadowRoot.querySelector('[data-household]').textContent, /An administrator looks after camera privacy/);
+  assert.equal(card.shadowRoot.querySelector('.status-pill'), null, 'a denied household read must not claim integration readiness');
   card.hass = hass;
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(card._cameras.length, 1, 'restored admin access must reload integration state');

@@ -32,7 +32,7 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
   }
   const view = (cameras, extra = {}) => ({allowed:true, recovery_ready:true, cameras, ...extra});
 
-  test(sourcePath + ': with the option off a household member keeps the instructions', async () => {
+  test(sourcePath + ': with the option off a household member sees one calm sentence', async () => {
     const f = await fixture();
     try {
       assert.ok(f.r.querySelector('[data-household]'));
@@ -100,7 +100,7 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
     } finally { f.close(); }
   });
 
-  test(sourcePath + ': option switched off meanwhile falls back to the instructions (PL)', async () => {
+  test(sourcePath + ': option switched off meanwhile falls back to the calm sentence (PL)', async () => {
     const f = await fixture({language:'pl', household:view([{camera_id:'hall', name:'Hol', private:false, phase:'active', ends_at:null, schedule:false}]),
       reply:async (message, action) => action === 'household_pause' ? Promise.reject(Object.assign(new Error('no'), {code:'unauthorized'})) : undefined});
     try {

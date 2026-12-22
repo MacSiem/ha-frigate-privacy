@@ -970,7 +970,7 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
     }
     :host .ht-result-state { background:transparent; }
     :host(:not(.bento-dark)) .ht-result-state--partial { color:#795100; }
-    * { box-sizing: border-box; } button, input, select, textarea { font: inherit; } .channel-badge{display:inline-flex;align-items:center;gap:5px;padding:4px 7px;border:1px solid var(--fp-border);border-radius:8px;background:var(--fp-soft)} .channel-badge ha-icon{--mdc-icon-size:17px} .channel-hint{margin-top:12px} .action-example{width:100%;min-height:240px;resize:vertical;padding:12px;background:var(--fp-bg);color:var(--fp-text);border:1px solid var(--fp-border);border-radius:12px;font:13px/1.6 ui-monospace,monospace;white-space:pre} .card .quick-all{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px} .card .quick-all .btn{padding:8px 12px;min-height:44px} .card .quick-all-label{font-weight:600;font-size:14px} .card .quick-all .helper{flex-basis:100%;margin:0} .card .hard-stop{display:grid;gap:8px;margin-bottom:12px;padding:12px;min-height:132px;border:1px solid var(--fp-border);border-left:4px solid var(--fp-danger);border-radius:12px;background:var(--fp-card);color:var(--fp-text)} .card .hard-stop.stopped,.card .hard-stop.stopping,.card .hard-stop.starting{border-left-color:var(--fp-warning);background:var(--fp-soft)} .card .hard-stop.problem{border-left-color:var(--fp-danger);background:var(--fp-soft)} .card .hard-stop-head{display:flex;align-items:center;gap:8px;min-width:0;font-weight:600;font-size:14px} .card .hard-stop-head ha-icon{flex:0 0 auto;--mdc-icon-size:20px;color:var(--fp-danger)} .card .hard-stop.stopped .hard-stop-head ha-icon{color:var(--fp-warning)} .card .hard-stop-title{min-width:0;overflow-wrap:break-word} .card .hard-stop-text{margin:0;min-height:2.6em;overflow-wrap:break-word;color:var(--fp-muted)} .card .hard-stop-countdown{display:block;color:var(--fp-text);font-weight:600} .card .hard-stop-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px} .card .hard-stop-actions .btn{padding:8px 12px;min-height:44px} .card dialog[data-hard-stop-confirm] li{overflow-wrap:break-word;margin-block:4px} .card .household{margin-top:16px}.card .household ol{padding-left:20px} .card .household-yaml{display:block;width:100%;min-height:140px;margin-block:8px;resize:vertical;padding:12px;background:var(--fp-bg);color:var(--fp-text);border:1px solid var(--fp-border);border-radius:12px;font:13px/1.6 ui-monospace,monospace;white-space:pre} .action-kind{max-width:100%;min-height:44px;margin-bottom:12px;background:var(--fp-card);color:var(--fp-text);border:1px solid var(--fp-border);border-radius:10px;padding:8px} .action-links{display:flex;flex-wrap:wrap;gap:12px;margin-top:14px} .check-row{display:flex;align-items:center;gap:10px;min-height:44px;margin-bottom:8px} .card .check-row input[type="checkbox"]{flex:0 0 auto;width:22px;height:22px;min-height:22px;min-width:22px;padding:0;margin:11px;accent-color:var(--fp-primary)}
+    * { box-sizing: border-box; } button, input, select, textarea { font: inherit; } .channel-badge{display:inline-flex;align-items:center;gap:5px;padding:4px 7px;border:1px solid var(--fp-border);border-radius:8px;background:var(--fp-soft)} .channel-badge ha-icon{--mdc-icon-size:17px} .channel-hint{margin-top:12px} .action-example{width:100%;min-height:240px;resize:vertical;padding:12px;background:var(--fp-bg);color:var(--fp-text);border:1px solid var(--fp-border);border-radius:12px;font:13px/1.6 ui-monospace,monospace;white-space:pre} .card .quick-all{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px} .card .quick-all .btn{padding:8px 12px;min-height:44px} .card .quick-all-label{font-weight:600;font-size:14px} .card .quick-all .helper{flex-basis:100%;margin:0} .card .hard-stop{display:grid;gap:8px;margin-bottom:12px;padding:12px;min-height:132px;border:1px solid var(--fp-border);border-left:4px solid var(--fp-danger);border-radius:12px;background:var(--fp-card);color:var(--fp-text)} .card .hard-stop.stopped,.card .hard-stop.stopping,.card .hard-stop.starting{border-left-color:var(--fp-warning);background:var(--fp-soft)} .card .hard-stop.problem{border-left-color:var(--fp-danger);background:var(--fp-soft)} .card .hard-stop-head{display:flex;align-items:center;gap:8px;min-width:0;font-weight:600;font-size:14px} .card .hard-stop-head ha-icon{flex:0 0 auto;--mdc-icon-size:20px;color:var(--fp-danger)} .card .hard-stop.stopped .hard-stop-head ha-icon{color:var(--fp-warning)} .card .hard-stop-title{min-width:0;overflow-wrap:break-word} .card .hard-stop-text{margin:0;min-height:2.6em;overflow-wrap:break-word;color:var(--fp-muted)} .card .hard-stop-countdown{display:block;color:var(--fp-text);font-weight:600} .card .hard-stop-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px} .card .hard-stop-actions .btn{padding:8px 12px;min-height:44px} .card dialog[data-hard-stop-confirm] li{overflow-wrap:break-word;margin-block:4px} .card .household{margin-top:16px} .action-kind{max-width:100%;min-height:44px;margin-bottom:12px;background:var(--fp-card);color:var(--fp-text);border:1px solid var(--fp-border);border-radius:10px;padding:8px} .action-links{display:flex;flex-wrap:wrap;gap:12px;margin-top:14px} .check-row{display:flex;align-items:center;gap:10px;min-height:44px;margin-bottom:8px} .card .check-row input[type="checkbox"]{flex:0 0 auto;width:22px;height:22px;min-height:22px;min-width:22px;padding:0;margin:11px;accent-color:var(--fp-primary)}
     button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 3px solid color-mix(in srgb, var(--fp-primary) 35%, transparent); outline-offset: 2px; }
     .card { overflow: hidden; background: var(--fp-card); border: 1px solid var(--fp-border); border-radius: 24px; box-shadow: 0 18px 50px rgba(16, 24, 40, .10); }
     .header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 24px 24px 18px; border-bottom: 1px solid var(--fp-border); background: linear-gradient(135deg, var(--fp-soft), transparent 62%); }
@@ -1016,7 +1016,8 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
     .camera-feedback .phase { justify-self:start; } .phase.pausing { color:var(--fp-warning); }
     .camera-deadline-row {display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}.camera-progress{width:100%;height:5px;accent-color:var(--fp-primary);display:block;margin:7px 0}.notification-steps{padding-inline-start:24px;line-height:1.6}.notification-steps li+li{margin-top:8px}.notification-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.notification-actions .btn{min-height:44px;text-align:center;text-decoration:none}.status-pill[data-camera-summary]{cursor:pointer;font:inherit;min-height:44px}.status-pill[data-camera-summary]:focus-visible{outline:2px solid var(--fp-primary);outline-offset:3px}
     .camera-countdown { font-weight:750;font-variant-numeric:tabular-nums;overflow-wrap:anywhere; }
-    .camera-preview { margin-top:12px;display:grid;gap:8px;min-width:0; } [data-preview-host] { min-width:0;overflow:hidden;border-radius:12px; }
+    .camera-preview { margin-top:12px;display:grid;gap:8px;min-width:0; } [data-fp-surface] { overflow-anchor:none; } [data-preview-host] { min-width:0;overflow:hidden;border-radius:12px; } .camera-preview > .preview-btn { justify-self:start; } ::slotted([slot="fp-preview"]) { display:block;width:100%; }
+    .duration-row + [data-action="resume"] { margin-top: 12px; }
     .seg { display: flex; gap: 5px; padding: 4px; border-radius: 13px; background: var(--fp-bg); }
     .seg-item { flex: 1; min-height: 42px; padding: 8px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--fp-muted); cursor: pointer; font-size: 13.5px; line-height: 1.35; font-weight: 700; }
     .seg-item.selected { background: var(--fp-card); color: var(--fp-primary); box-shadow: 0 2px 8px rgba(16,24,40,.08); }
@@ -1106,6 +1107,8 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
   // Short text for the pill sub-buttons of a wide button; the full label stays the accessible name.
   const FP_SHORT_LABELS = {pause_all_15:{en:'15 min',pl:'15 min'}, pause_all_30:{en:'30 min',pl:'30 min'}, resume_all:{en:'Resume',pl:'Wznów'}, extend_15:{en:'+15 min',pl:'+15 min'}};
   const fpShortLabels = (html, pl) => html.replace(/ data-hat-action="([a-z0-9_]+)"/g, (match, id) => FP_SHORT_LABELS[id] ? `${match} data-fp-short="${_esc(FP_SHORT_LABELS[id][pl ? 'pl' : 'en'])}"` : match);
+  // A name cut with an ellipsis on a narrow card keeps its full text as a tooltip.
+  const fpNameTitles = html => html.replace(/<span class="hat-l-name">([^<]*)<\/span>/g, (match, name) => `<span class="hat-l-name" title="${name}">${name}</span>`);
   const FP_RECORD_PHASES = ['pausing','paused','partial','resuming','error'];
   const fpIsoTime = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value) && Number.isFinite(Date.parse(value)) ? value : null;
   const fpCameraFilter = config => Array.isArray(config?.cameras) && config.cameras.length ? config.cameras : null;
@@ -1254,11 +1257,12 @@ dialog[data-resume-confirm] .btn:focus-visible{outline:2px solid var(--primary-c
   // or the full-card window on a phone) they wrap into even rows instead of
   // being cut off at the edge: six as 3 + 3, five as 3 + 2, four as 2 + 2. A
   // label wider than its cell wraps inside it. Below 280 px the tab picker
-  // takes over; from 700 px the tabs stay on one line. The collapsed help
+  // takes over; from 840 px the tabs stay on one line (six Polish labels need
+  // about 780 px). The collapsed help
   // banner is one 44 px row with its summary centred in it.
   const FP_TAB_ROWS_CSS = `
 /* 6.9.1 tab rows */
-@container (280px <= width < 700px){
+@container (280px <= width < 840px){
 .card .tabs:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;overflow-x:visible}
 .card .tabs:has(> .tab-btn:nth-child(4):last-child),.card .tabs:has(> .tab-btn:nth-child(2):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
 .card .tabs:has(> .tab-btn:only-child){grid-template-columns:minmax(0,1fr)}
@@ -1436,7 +1440,7 @@ const createPanelToolbar = () => {
       }
       const host = root.querySelector('[data-fp-small]');
       const summary = fpSummary(this._hass, this._config, this._smallSnapshot());
-      const html = fpShortLabels(LAYOUT.renderSummary(this._layout, summary, _esc), this._lang === 'pl') + this._resumeDialog();
+      const html = fpNameTitles(fpShortLabels(LAYOUT.renderSummary(this._layout, summary, _esc), this._lang === 'pl')) + this._resumeDialog();
       if (html === this._lastSmallHtml) { this._showResumeDialog(); return; }
       const active = root.activeElement, focusAction = active?.dataset?.hatAction, focusOpen = active?.hasAttribute?.('data-hat-open');
       this._unbindSmall?.();
@@ -1609,6 +1613,8 @@ const createPanelToolbar = () => {
         not_checked:['The operation is in progress. Its result has not been checked yet.','Operacja trwa. Jej wynik nie został jeszcze sprawdzony.'],
         success:['The operation and current state were confirmed.','Potwierdzono wykonanie operacji i bieżący stan.'],
         success_pause:['The requested Frigate pause for the selected cameras and the integration state were confirmed. Only the functions listed per camera are confirmed stopped. '+FP_LIMIT.en,'Potwierdzono żądaną pauzę we Frigate dla wybranych kamer i stan integracji. Potwierdzone jest zatrzymanie tylko funkcji wymienionych przy kamerze. '+FP_LIMIT.pl],
+        success_pause_with_preview:['Live view of the selected cameras in the Frigate Privacy panel is paused. The requested Frigate pause for the selected cameras and the integration state were confirmed. Only the functions listed per camera are confirmed stopped. '+FP_LIMIT.en,'Wstrzymano podgląd wybranych kamer w panelu Frigate Privacy. Potwierdzono żądaną pauzę we Frigate dla wybranych kamer i stan integracji. Potwierdzone jest zatrzymanie tylko funkcji wymienionych przy kamerze. '+FP_LIMIT.pl],
+        success_pause_preview:['Only the live view of the selected cameras in the Frigate Privacy panel is paused. Recording and detection in Frigate were not changed, and the picture may still be visible elsewhere.','Wstrzymano tylko podgląd wybranych kamer w panelu Frigate Privacy. Nagrywania i detekcji we Frigate nie zmieniono, a obraz może być nadal widoczny w innych miejscach.'],
         success_extend:['The new deadline was saved and confirmed. The applied scope is unchanged.','Nowy termin zapisano i potwierdzono. Zastosowany zakres pozostaje bez zmian.'],
         success_resume:['The requested safe resume for the selected cameras and the integration state were confirmed.','Potwierdzono żądane bezpieczne wznowienie wybranych kamer i stan integracji.'],
         success_schedule_upsert:['The schedule was saved and confirmed in the current integration state.','Harmonogram zapisano i potwierdzono w bieżącym stanie integracji.'],
@@ -1698,7 +1704,7 @@ const createPanelToolbar = () => {
         if (command === 'set_schedule') outcome = verified ? 'success' : 'unconfirmed';
         else if (outcome === 'success' && !verified) outcome = 'unconfirmed';
         if (nextState && typeof nextState === 'object' && !Array.isArray(nextState) && Array.isArray(nextState.cameras) && Array.isArray(nextState.schedules) && nextState.paused && typeof nextState.paused === 'object' && !Array.isArray(nextState.paused)) { if (seq===this._privacyEventSeq) for (const id of expectedIds) this._previewPending.delete(id); this._applyState(nextState, seq===this._privacyEventSeq); }
-        const successReason = command === 'extend_privacy' ? 'success_extend' : command === 'pause_camera' ? 'success_pause' : command === 'resume_camera' ? 'success_resume' : payload.action === 'delete' ? 'success_schedule_delete' : 'success_schedule_upsert';
+        const successReason = command === 'extend_privacy' ? 'success_extend' : command === 'pause_camera' ? this._pauseSuccessReason(payload) : command === 'resume_camera' ? 'success_resume' : payload.action === 'delete' ? 'success_schedule_delete' : 'success_schedule_upsert';
         this._mutationOutcome = {code:outcome,reason:outcome === 'success' ? successReason : outcome === 'error' ? 'operation_failed' : outcome};
         this._error = outcome === 'success' ? '' : this._safeError({code:this._mutationOutcome.reason});
         this._showToast(outcome === 'success' ? this._t.saved : this._error, outcome);
@@ -1719,6 +1725,10 @@ const createPanelToolbar = () => {
         }
         this._updateUI();
       }
+    }
+    _pauseSuccessReason(payload) {
+      const scopes=Array.isArray(payload.features)?payload.features:[payload.stream_type];
+      return !scopes.includes('live_view')?'success_pause':scopes.every(scope=>scope==='live_view')?'success_pause_preview':'success_pause_with_preview';
     }
     _scopeLabels() {
       const pl=this._lang==='pl', t=this._t;
@@ -1979,16 +1989,11 @@ const createPanelToolbar = () => {
       return `<details class="intro-banner" data-intro="ha-frigate-privacy" ${open?'open':''}><summary>${this._lang==='pl'?'Jak to działa?':'How does it work?'}</summary><ol class="intro-steps"><li>${_esc(t.intro1)}</li><li>${_esc(t.intro2)}</li><li>${_esc(t.intro3)}</li></ol></details>`;
     }
     _dismissIntro() { haToolsPersistence.save('ha-intro-dismissed-ha-frigate-privacy', '1'); this._lastHtml = ''; this._updateUI(); }
-    _householdStrings() {
-      return this._lang==='pl'?{
-        title:'Dla domowników',text:'Sterowanie z tej karty oraz przełączniki i przyciski prywatności kamer wymagają konta administratora. Domownik może włączać prywatność pomocnikiem, który administrator połączy z zaufaną automatyzacją.',
-        steps:['Administrator tworzy pomocnik Przełącznik o ID input_boolean.frigate_privacy.','Administrator dodaje poniższą automatyzację, a następnie wybiera ją w Ustawienia → Urządzenia i usługi → Frigate Privacy → Konfiguruj → Zaufane automatyzacje i skrypty.','Dodaj poniższą kartę do swojego pulpitu. Przełącznik włącza i wyłącza prywatność wszystkich kamer (przetwarzanie we Frigate, bez terminu); czujniki pokazują stan.'],
-        card:'YAML karty dla domowników',automation:'YAML automatyzacji dla administratora',copyCard:'Kopiuj YAML karty',copyAutomation:'Kopiuj YAML automatyzacji',helper:'Prywatność kamer (wszystkie)'
-      }:{
-        title:'For household members',text:'Controls in this card and the camera privacy switches and buttons require an administrator account. A household member can enable privacy with a helper that an administrator connects to a trusted automation.',
-        steps:['An administrator creates a Toggle helper with the ID input_boolean.frigate_privacy.','An administrator adds the automation below, then selects it under Settings → Devices & services → Frigate Privacy → Configure → Trusted automations and scripts.','Add the card below to your dashboard. The toggle turns privacy for all cameras on and off (Frigate processing, no deadline); the sensors show the state.'],
-        card:'Card YAML for household members',automation:'Automation YAML for the administrator',copyCard:'Copy card YAML',copyAutomation:'Copy automation YAML',helper:'Camera privacy (all)'
-      };
+    // A non-administrator without the household option (or before it is known).
+    _householdDenied() { return this._permissionDenied&&this._declaredAdmin===false&&!this._household?.allowed; }
+    _buildHouseholdDenied() {
+      if(!this._household&&this._householdWire)return `<div class="notice" data-household-loading><ha-icon icon="mdi:progress-clock"></ha-icon><div><p>${_esc(this._lang==='pl'?'Wczytywanie…':'Loading…')}</p></div></div>`;
+      return `<div class="notice" data-household><ha-icon icon="mdi:shield-lock-outline"></ha-icon><div><p>${_esc(this._lang==='pl'?'Prywatnością kamer zajmuje się administrator. Jeśli chcesz włączać ją samodzielnie, poproś o dostęp.':'An administrator looks after camera privacy. If you would like to turn it on yourself, ask for access.')}</p></div></div>`;
     }
     // A household member cannot subscribe to the integration's events. Its own
     // per-camera privacy_state sensors change with every pause and resume
@@ -2035,24 +2040,13 @@ const createPanelToolbar = () => {
       const anyVisible=h.cameras.some(cam=>!cam.private),anyManual=h.cameras.some(cam=>cam.private&&!cam.schedule);
       return `<section class="section household" data-household-controls><div class="section-head"><h3>${pl?'Prywatność kamer':'Camera privacy'}</h3></div><p class="helper" style="margin:0 0 12px">${_esc(pl?'Kamera przestaje nagrywać i wykrywać ruch, a jej podgląd we Frigate i Home Assistant się wyłącza. Obraz może jeszcze widzieć ktoś, kto już go ogląda, oraz aplikacja połączona wprost z kamerą. Po restarcie Frigate obraz może wrócić najwyżej na około 30 sekund.':'The camera stops recording and detecting, and its live view in Frigate and Home Assistant is turned off. Someone who is already watching, or an app connected directly to the camera, may still see the picture. After Frigate restarts, the picture may return for up to about 30 seconds.')}</p><div class="state-grid">${rows||`<div class="empty">${pl?'Brak kamer':'No cameras'}</div>`}</div><div class="form-actions">${anyVisible?`<button class="btn btn-primary" data-household-pause-all ${busy}>${pl?'Prywatność wszystkich kamer':'Privacy for all cameras'}</button>`:''}${anyManual?`<button class="btn btn-secondary" data-household-resume-all ${busy}>${pl?'Wyłącz prywatność wszystkich':'Turn privacy off for all'}</button>`:''}</div></section>`;
     }
-    _householdCardYaml() {
-      const sensors=Object.values(this._hass?.entities||{}).filter(entry=>entry&&entry.platform==='ha_frigate_privacy'&&typeof entry.entity_id==='string'&&/^binary_sensor\.[a-z0-9_]+$/.test(entry.entity_id)&&!entry.hidden).map(entry=>entry.entity_id).sort().slice(0,32);
-      return `type: entities\ntitle: Frigate Privacy\nentities:\n  - entity: input_boolean.frigate_privacy\n    name: ${JSON.stringify(this._householdStrings().helper)}${sensors.length?sensors.map(id=>`\n  - ${id}`).join(''):`\n  # ${this._lang==='pl'?'Opcjonalnie: binary_sensor.<kamera>_privacy_active':'Optional: binary_sensor.<camera>_privacy_active'}`}`;
-    }
-    _householdAutomationYaml() {
-      return `alias: Frigate Privacy household toggle\ntriggers:\n  - trigger: state\n    entity_id: input_boolean.frigate_privacy\n    to: ["on", "off"]\nactions:\n  - choose:\n      - conditions: "{{ trigger.to_state.state == 'on' }}"\n        sequence:\n          - action: ha_frigate_privacy.pause_camera\n            data:\n              stream_type: all\n    default:\n      - action: ha_frigate_privacy.resume_camera\nmode: single`;
-    }
-    _buildHousehold() {
-      const s=this._householdStrings();
-      return `<section class="section household" data-household><div class="section-head"><h3>${_esc(s.title)}</h3></div><p>${_esc(s.text)}</p><ol>${s.steps.map(step=>`<li>${_esc(step)}</li>`).join('')}</ol><label>${_esc(s.card)}<textarea class="household-yaml" data-household-yaml="card" aria-label="${_esc(s.card)}" readonly>${_esc(this._householdCardYaml())}</textarea></label><button type="button" class="btn btn-secondary" data-household-copy="card">${_esc(s.copyCard)}</button><label>${_esc(s.automation)}<textarea class="household-yaml" data-household-yaml="automation" aria-label="${_esc(s.automation)}" readonly>${_esc(this._householdAutomationYaml())}</textarea></label><button type="button" class="btn btn-secondary" data-household-copy="automation">${_esc(s.copyAutomation)}</button></section>`;
-    }
     _buildDonateFooter() { if (!this._hass?.user?.is_admin || this._config.show_support === false || haToolsPersistence.loadSync("ha-frigate-privacy-support-dismissed") === "1") return ""; const t=this._t; return `<div class="donate-section" data-source="ha-frigate-privacy"><a class="donate-btn" href="https://buymeacoffee.com/macsiem" target="_blank" rel="noopener noreferrer">${_esc(t.support)}</a><button type="button" data-action="dismiss-support" aria-label="${_esc(this._lang === 'pl' ? 'Ukryj link wsparcia' : 'Dismiss support link')}">×</button></div>`; }
     _dismissSupport() { haToolsPersistence.save("ha-frigate-privacy-support-dismissed", "1"); this._lastHtml = ""; this._updateUI(); }
-    _buildGate() { const t=this._t; if(!this._integrationChecked)return `<div class="notice"><ha-icon icon="mdi:progress-clock"></ha-icon><div><h3>${_esc(t.connecting)}</h3><p>${_esc(t.subtitle)}</p></div></div>`; if(this._permissionDenied&&this._household?.allowed)return this._buildHouseholdControls(); if(this._permissionDenied)return `<div class="notice error"><ha-icon icon="mdi:account-lock-outline"></ha-icon><div><h3>${_esc(t.adminRequired)}</h3><p>${_esc(t.adminHint)}</p><button class="btn btn-secondary" data-action="retry">${_esc(t.retry)}</button></div></div>${this._buildHousehold()}`; if(!this._integrationAvailable)return `<div class="notice error"><ha-icon icon="mdi:lan-disconnect"></ha-icon><div><h3>${_esc(t.unavailable)}</h3><p>${_esc(t.unavailableHint)}</p><button class="btn btn-secondary" data-action="retry" style="margin-top:12px">${_esc(t.retry)}</button></div></div>`; if(!this._recoveryReady)return `<div class="notice"><ha-icon icon="mdi:shield-sync-outline"></ha-icon><div><h3>${_esc(t.recovering)}</h3><p>${_esc(t.recoveringHint)}</p></div></div>`; return ''; }
+    _buildGate() { const t=this._t; if(!this._integrationChecked)return `<div class="notice"><ha-icon icon="mdi:progress-clock"></ha-icon><div><h3>${_esc(t.connecting)}</h3><p>${_esc(t.subtitle)}</p></div></div>`; if(this._permissionDenied&&this._household?.allowed)return this._buildHouseholdControls(); if(this._householdDenied())return this._buildHouseholdDenied(); if(this._permissionDenied)return `<div class="notice error"><ha-icon icon="mdi:account-lock-outline"></ha-icon><div><h3>${_esc(t.adminRequired)}</h3><p>${_esc(t.adminHint)}</p><button class="btn btn-secondary" data-action="retry">${_esc(t.retry)}</button></div></div>`; if(!this._integrationAvailable)return `<div class="notice error"><ha-icon icon="mdi:lan-disconnect"></ha-icon><div><h3>${_esc(t.unavailable)}</h3><p>${_esc(t.unavailableHint)}</p><button class="btn btn-secondary" data-action="retry" style="margin-top:12px">${_esc(t.retry)}</button></div></div>`; if(!this._recoveryReady)return `<div class="notice"><ha-icon icon="mdi:shield-sync-outline"></ha-icon><div><h3>${_esc(t.recovering)}</h3><p>${_esc(t.recoveringHint)}</p></div></div>`; return ''; }
     _cameraStrings() {
       return this._lang === 'pl'
-        ? {remaining:'Pozostało',awaiting:'Termin minął — czekamy na integrację',untimed:'Bez terminu automatycznego wznowienia',invalid:'Termin niepotwierdzony',duration:'Zastosowany czas',scope:'Zastosowany zakres',pending:'Trwa stosowanie — wynik niepotwierdzony',preview:'Podgląd',hide:'Zwiń podgląd',loading:'Ładowanie podglądu HA…',failed:'Podgląd HA jest niedostępny. Zwiń i spróbuj ponownie.',hint:'Podgląd HA na żądanie. Sam obraz nie potwierdza stanu prywatności.'}
-        : {remaining:'Remaining',awaiting:'Time is up — waiting for the integration',untimed:'No automatic resume deadline',invalid:'Deadline unconfirmed',duration:'Applied duration',scope:'Applied scope',pending:'Applying — result unconfirmed',preview:'Preview',hide:'Close preview',loading:'Loading HA preview…',failed:'HA preview is unavailable. Close and try again.',hint:'HA preview on demand. An image alone does not confirm privacy.'};
+        ? {remaining:'Pozostało',awaiting:'Termin minął — czekamy na integrację',untimed:'Bez terminu automatycznego wznowienia',invalid:'Termin niepotwierdzony',duration:'Zastosowany czas',scope:'Zastosowany zakres',pending:'Trwa stosowanie — wynik niepotwierdzony',preview:'Podgląd',hide:'Zwiń podgląd',loading:'Ładowanie podglądu HA…',failed:'Podgląd HA jest niedostępny. Zwiń i spróbuj ponownie.',hint:'Podgląd HA na żądanie. Sam obraz nie potwierdza stanu prywatności.',soundOn:'Włącz dźwięk podglądu',soundOff:'Wycisz dźwięk podglądu'}
+        : {remaining:'Remaining',awaiting:'Time is up — waiting for the integration',untimed:'No automatic resume deadline',invalid:'Deadline unconfirmed',duration:'Applied duration',scope:'Applied scope',pending:'Applying — result unconfirmed',preview:'Preview',hide:'Close preview',loading:'Loading HA preview…',failed:'HA preview is unavailable. Close and try again.',hint:'HA preview on demand. An image alone does not confirm privacy.',soundOn:'Enable preview sound',soundOff:'Mute preview sound'};
     }
     _countdownText(record) {
       const t=this._cameraStrings();
@@ -2163,7 +2157,9 @@ const createPanelToolbar = () => {
         const all=unique([...stopped,...open]);
         return `<div class="helper not-confirmed" data-not-confirmed data-reapply-unconfirmed>${_esc(pl?'Nie potwierdzono po restarcie Home Assistant':'Not confirmed since the Home Assistant restart')}: ${_esc(all.length?all.join(', '):(pl?'żadna funkcja':'no function'))}</div>${live?`<div class="helper live-view-blocked" data-live-view-blocked>${_esc(pl?'Podgląd zablokowany w panelu Frigate Privacy':'Live view blocked in the Frigate Privacy panel')}</div>`:''}`;
       }
-      return `<div class="helper confirmed-stopped" data-confirmed-stopped>${_esc(pl?'Potwierdzono zatrzymanie':'Confirmed stopped')}: ${_esc(confirmed.length?confirmed.join(', '):(pl?'brak potwierdzonych funkcji':'no function confirmed yet'))}</div>${unconfirmed.length?`<div class="helper not-confirmed" data-not-confirmed>${_esc(pl?'Nie potwierdzono':'Not confirmed')}: ${_esc(unconfirmed.join(', '))}</div>`:''}${live?`<div class="helper live-view-blocked" data-live-view-blocked>${_esc(pl?'Podgląd zablokowany w panelu Frigate Privacy':'Live view blocked in the Frigate Privacy panel')}</div>`:''}`;
+      // A pause of this panel's live view alone stops no Frigate function to list.
+      const previewOnly=live&&!confirmed.length&&!unconfirmed.length&&(record.stream_type==='live_view'||Array.isArray(record.features)&&record.features.length>0&&record.features.every(item=>item==='live_view'));
+      return `${previewOnly?'':`<div class="helper confirmed-stopped" data-confirmed-stopped>${_esc(pl?'Potwierdzono zatrzymanie':'Confirmed stopped')}: ${_esc(confirmed.length?confirmed.join(', '):(pl?'brak potwierdzonych funkcji':'no function confirmed yet'))}</div>`}${unconfirmed.length?`<div class="helper not-confirmed" data-not-confirmed>${_esc(pl?'Nie potwierdzono':'Not confirmed')}: ${_esc(unconfirmed.join(', '))}</div>`:''}${live?`<div class="helper live-view-blocked" data-live-view-blocked>${_esc(pl?'Podgląd zablokowany w panelu Frigate Privacy':'Live view blocked in the Frigate Privacy panel')}</div>`:''}`;
     }
     _extraChannelBadges(cam) {
       const pl=this._lang==='pl', record=this._ownCameraRecord(this._paused, cam.camera_id), outcomes=record?.channel_outcomes||{};
@@ -2251,8 +2247,21 @@ const createPanelToolbar = () => {
       const values = suffixes => (cam.switches || []).filter(item=>suffixes.includes(item.suffix)).map(item=>item.state);
       const expanded = this._previewCamera === cam.entity_id;
       const validEntity = typeof cam.entity_id === 'string' && /^camera\.[a-z0-9_]+$/.test(cam.entity_id);
-      return `<div class="camera-tile"><div class="camera-card ${selected?'selected':''}" data-camera="${_esc(cam.camera_id)}" role="button" tabindex="0" aria-pressed="${selected}" aria-label="Camera: ${_esc(this._repairMojibake(cam.name))}"><ha-icon icon="mdi:cctv"></ha-icon><span class="camera-name">${_esc(this._repairMojibake(cam.name))}</span>${selected?'<ha-icon class="camera-check" icon="mdi:check-circle"></ha-icon>':''}</div><div class="channel-status">${this._channelBadge('video',this._lang==='pl'?'Encja kamery HA':'HA camera entity',[cam.camera_state],'mdi:video-outline')}${this._channelBadge('recording',t.recording,values(['_recordings']),'mdi:record-rec')}${this._channelBadge('snapshots',t.snapshots,values(['_snapshots']),'mdi:camera-outline')}${this._channelBadge('detection',t.detection,values(['_detect']),'mdi:motion-sensor')}${this._channelBadge('motion',this._lang==='pl'?'Ruch':'Motion',values(['_motion']),'mdi:motion-sensor')}${this._channelBadge('review-alerts',this._lang==='pl'?'Alerty przeglądu':'Review alerts',values(['_review_alerts']),'mdi:bell-outline')}${this._channelBadge('review-detections',this._lang==='pl'?'Detekcje przeglądu':'Review detections',values(['_review_detections']),'mdi:eye-outline')}${this._channelBadge('sound',t.soundDetection,values(['_audio_detection','_audio']),'mdi:microphone-outline')}${this._channelBadge('listening',this._lang==='pl'?'Odsłuch przez go2rtc':'Listening via go2rtc',[],'mdi:headphones')}${this._channelBadge('recording-audio',this._lang==='pl'?'Dźwięk nagrań':'Recording audio',[],'mdi:volume-high')}${this._extraChannelBadges(cam)}</div>${this._cameraFeedback(cam)}${this._ownCameraRecord(this._paused,cam.camera_id)||this._ownCameraRecord(this._lastOperations,cam.camera_id)?'':this._streamBoundary(cam)}${this._quickControls(cam)}${validEntity?`<button class="preview-btn" data-preview-camera="${_esc(cam.entity_id)}" aria-expanded="${expanded}" aria-controls="preview-${_esc(cam.camera_id)}" ${this._previewAllowed(cam.entity_id)?'':'disabled'}>${_esc(expanded?p.hide:p.preview)}</button>`:''}</div>`;
+      return `<div class="camera-tile"><div class="camera-card ${selected?'selected':''}" data-camera="${_esc(cam.camera_id)}" role="button" tabindex="0" aria-pressed="${selected}" aria-label="Camera: ${_esc(this._repairMojibake(cam.name))}"><ha-icon icon="mdi:cctv"></ha-icon><span class="camera-name">${_esc(this._repairMojibake(cam.name))}</span>${selected?'<ha-icon class="camera-check" icon="mdi:check-circle"></ha-icon>':''}</div><div class="channel-status">${this._channelBadge('video',this._lang==='pl'?'Encja kamery HA':'HA camera entity',[cam.camera_state],'mdi:video-outline')}${this._channelBadge('recording',t.recording,values(['_recordings']),'mdi:record-rec')}${this._channelBadge('snapshots',t.snapshots,values(['_snapshots']),'mdi:camera-outline')}${this._channelBadge('detection',t.detection,values(['_detect']),'mdi:motion-sensor')}${this._channelBadge('motion',this._lang==='pl'?'Ruch':'Motion',values(['_motion']),'mdi:motion-sensor')}${this._channelBadge('review-alerts',this._lang==='pl'?'Alerty przeglądu':'Review alerts',values(['_review_alerts']),'mdi:bell-outline')}${this._channelBadge('review-detections',this._lang==='pl'?'Detekcje przeglądu':'Review detections',values(['_review_detections']),'mdi:eye-outline')}${this._channelBadge('sound',t.soundDetection,values(['_audio_detection','_audio']),'mdi:microphone-outline')}${this._channelBadge('listening',this._lang==='pl'?'Odsłuch przez go2rtc':'Listening via go2rtc',[],'mdi:headphones')}${this._channelBadge('recording-audio',this._lang==='pl'?'Dźwięk nagrań':'Recording audio',[],'mdi:volume-high')}${this._extraChannelBadges(cam)}</div>${this._cameraFeedback(cam)}${this._ownCameraRecord(this._paused,cam.camera_id)||this._ownCameraRecord(this._lastOperations,cam.camera_id)?'':this._streamBoundary(cam)}${this._quickControls(cam)}${validEntity?`<button class="preview-btn" data-preview-camera="${_esc(cam.entity_id)}" aria-expanded="${expanded}"${expanded?` aria-controls="preview-${_esc(cam.camera_id)}"`:''} ${this._previewAllowed(cam.entity_id)?'':'disabled'}>${_esc(expanded?p.hide:p.preview)}</button>${expanded?this._previewRegion(cam):''}`:''}</div>`;
     }
+    // The player itself is a light DOM child of the card, shown through this
+    // slot. A refresh replaces the tile and its slot, never the player, so the
+    // stream is not disconnected and restarted.
+    _previewRegion(cam) {
+      const p=this._cameraStrings(),status=this._previewFailed?p.failed:this._previewNode?'':p.loading;
+      return `<div id="preview-${_esc(cam.camera_id)}" class="camera-preview"><div data-preview-host="${_esc(cam.entity_id)}" role="region" aria-label="${_esc(p.preview+' · '+this._repairMojibake(cam.name))}">${status?`<p class="helper">${_esc(status)}</p>`:''}<slot name="fp-preview"></slot></div>${this._previewHasSound()?`<button type="button" class="preview-btn" data-preview-audio aria-pressed="${!this._previewNode.muted}">${_esc(this._previewNode.muted?p.soundOn:p.soundOff)}</button>`:''}<p class="helper">${_esc(p.hint)}</p></div>`;
+    }
+    _previewHasSound() { return this._previewNode?.localName==='ha-camera-stream'; }
+    _togglePreviewSound() {
+      if (!this._previewHasSound() || !this._previewAllowed(this._previewCamera)) return;
+      this._previewNode.muted = !this._previewNode.muted; this._updateUI();
+    }
+    _mountPreview(node) { node.slot = 'fp-preview'; this._previewNode = node; this.append(node); this._updateUI(); }
     _previewAllowed(entity) {
       const cam = this._cameras.find(camera => camera.entity_id === entity);
       const blocked = cam && (this._previewPending.has(cam.camera_id) || this._liveViewBlocked(cam));
@@ -2270,8 +2279,8 @@ const createPanelToolbar = () => {
     _closePreview() {
       this._previewEpoch += 1; this._previewCamera = null; this._previewLoad = null;
       this._previewFailed = false;
-      if(this._previewNode?.localName==='ha-camera-stream')this._previewNode.muted=true;
-      this._previewNode?.remove(); this._previewNode = null; this.shadowRoot.querySelector('[data-preview-host]')?.remove();
+      if(this._previewHasSound())this._previewNode.muted=true;
+      this._previewNode?.remove(); this._previewNode = null; this.shadowRoot.querySelector('.camera-preview')?.remove();
     }
     _togglePreview(entity) {
       const same = this._previewCamera === entity;
@@ -2312,13 +2321,13 @@ const createPanelToolbar = () => {
     async _syncPreview() {
       const entity = this._previewCamera;
       if (!entity || !this._previewAllowed(entity)) return;
-      let host = this.shadowRoot.querySelector('[data-preview-host]');
-      if (!host) { const cam=this._cameras.find(item=>item.entity_id===entity); host=document.createElement('div'); host.dataset.previewHost=entity; host.id=`preview-${cam.camera_id}`; host.setAttribute('role','region'); host.setAttribute('aria-label',`${this._cameraStrings().preview} · ${cam.name}`); host.textContent=this._cameraStrings().loading; this.shadowRoot.append(host); }
-      if (this._previewFailed) { host.textContent = this._cameraStrings().failed; return; }
-      if (this._previewNode) { if (this._previewNode.parentNode !== host) host.replaceChildren(this._previewNode); this._previewNode.hass = this._hass; if(this._previewNode.localName==='ha-camera-stream')this._previewNode.stateObj=this._hass?.states?.[entity]; return; }
+      // The tile is not on screen (another camera, tab or filter): no hidden stream.
+      if (!this.shadowRoot.querySelector('slot[name="fp-preview"]')) { this._closePreview(); return; }
+      if (this._previewFailed) return;
+      if (this._previewNode) { this._previewNode.hass = this._hass; if (this._previewHasSound()) this._previewNode.stateObj = this._hass?.states?.[entity]; return; }
       if (this._previewLoad) return;
       const epoch = this._previewEpoch, wire = {}; this._previewLoad = wire;
-      const current = () => epoch === this._previewEpoch && this._previewCamera === entity && this._previewAllowed(entity) && !!this.shadowRoot.querySelector('[data-preview-host]');
+      const current = () => epoch === this._previewEpoch && this._previewCamera === entity && this._previewAllowed(entity) && !!this.shadowRoot.querySelector('slot[name="fp-preview"]');
       try {
         const helpers = await this._loadPreviewHelpers();
         if (!current()) return;
@@ -2335,10 +2344,7 @@ const createPanelToolbar = () => {
         if (state && customElements.get('ha-camera-stream')) {
           const stream=document.createElement('ha-camera-stream');
           stream.muted=true; stream.controls=false; stream.hass=this._hass; stream.stateObj=state;
-          const button=document.createElement('button'); button.type='button'; button.className='preview-btn'; button.dataset.previewAudio=''; button.setAttribute('aria-pressed','false');
-          const label=()=>{button.textContent=this._lang==='pl'?(stream.muted?'Włącz dźwięk podglądu':'Wycisz dźwięk podglądu'):(stream.muted?'Enable preview sound':'Mute preview sound');button.setAttribute('aria-pressed',String(!stream.muted));};
-          button.addEventListener('click',()=>{if(!current())return;stream.muted=!stream.muted;label();}); label();
-          this._previewNode=stream; this.shadowRoot.querySelector('[data-preview-host]').replaceChildren(stream,button);
+          this._mountPreview(stream);
           return;
         }
         const node = await helpers.createCardElement({type:'picture-entity',entity,camera_view:'live',show_name:false,show_state:false,tap_action:{action:'none'},hold_action:{action:'none'},double_tap_action:{action:'none'}});
@@ -2349,10 +2355,9 @@ const createPanelToolbar = () => {
         if (!current()) { node.remove(); return; }
         customElements.upgrade(node);
         if (typeof node.setConfig !== 'function') throw new Error('preview_unavailable');
-        node.hass = this._hass; this._previewNode = node;
-        this.shadowRoot.querySelector('[data-preview-host]').replaceChildren(node);
+        node.hass = this._hass; this._mountPreview(node);
       } catch (_) {
-        if (current()) { this._previewFailed = true; this.shadowRoot.querySelector('[data-preview-host]').textContent = this._cameraStrings().failed; }
+        if (current()) { this._previewFailed = true; this._updateUI(); }
       } finally { if (this._previewLoad === wire) this._previewLoad = null; }
     }
     _buildControlTab() {
@@ -2666,12 +2671,14 @@ const createPanelToolbar = () => {
     _buildHTML() {
       const t=this._t,gate=this._buildGate(),summary=this._phaseSummary(),title=this._config.title||'Frigate Privacy';
       // Without the title block the status pill keeps its place at the end of the header.
+      const denied=this._householdDenied(),member=this._permissionDenied&&this._declaredAdmin===false;
+      const subtitle=member?(this._lang==='pl'?'Prywatność kamer w domu':'Camera privacy at home'):t.subtitle;
       const showTitle=this._fpShowTitle(),pillStyle=showTitle?'':' style="margin-inline-start:auto"';
       const compact=this._config.compact&&!this._compactExpanded&&this._activeTab==='control';
       const navigation=`<select class="tab-picker" data-tab-picker aria-label="${_esc(this._lang==='pl'?'Sekcje karty':'Card sections')}" hidden>${this._visibleTabs().map(([id,label])=>`<option value="${id}" ${this._activeTab===id?'selected':''}>${_esc(label)}</option>`).join('')}</select><div class="tabs" role="tablist" aria-label="${_esc(this._lang==='pl'?'Sekcje karty':'Card sections')}">${this._visibleTabs().map(([id,label])=>`<button class="tab-btn ${this._activeTab===id?'active':''}" data-tab="${id}" role="tab" tabindex="${this._activeTab===id?0:-1}" aria-selected="${this._activeTab===id}">${_esc(label)}</button>`).join('')}</div>`;
       const content=this._activeTab==='control'?this._buildControlTab():this._activeTab==='schedule'?this._buildScheduleTab():this._activeTab==='state'?this._buildStateTab():this._activeTab==='history'?this._buildHistoryTab():this._activeTab==='actions'?this._buildActionsTab():this._buildInfoTab();
       const main=gate||(compact?this._buildCompactTab():`${this._config.compact?`<button class="btn btn-secondary" data-close-full>${this._lang==='pl'?'Wróć do kafelka':'Back to compact'}</button>`:''}${navigation}${this._buildIntroBanner()}${content}`);
-      return `<style>${CSS}${createUiV3({language:this._lang}).css}${createCardUi().css}${FP_TAB_ROWS_CSS}</style><div class="card ${this._config.compact?'compact':''}">${this._layout?.show_header===false?'':`<div class="header"${showTitle?'':' style="padding-block:12px"'}>${showTitle?`<div class="brand"><div class="brand-mark"><ha-icon icon="mdi:shield-lock-outline"></ha-icon></div><div><h2>${_esc(title)}</h2><p class="subtitle">${_esc(t.subtitle)}</p></div></div>`:''}${summary.camera?`<button type="button" class="status-pill ${_esc(summary.phase)}"${pillStyle} data-camera-summary="${_esc(summary.camera)}"><span class="status-dot" aria-hidden="true"></span>${_esc(summary.label)}</button>`:`<div class="status-pill ${_esc(summary.phase)}"${pillStyle}><span class="status-dot"></span>${_esc(this._integrationChecked?summary.label:t.connecting)}</div>`}</div>`}<div class="body">${gate?'':this._buildQuickAll()+this._buildHardStop()}${this._buildMutationResult()}${this._error&&!this._mutationOutcome?`<div class="notice error" style="margin-bottom:16px"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><div><h3>${_esc(t.failed)}</h3><p>${_esc(this._error)}</p></div></div>`:''}${main}${this._buildDonateFooter()}${this._resumeDialog()}${this._hardStopDialog()}</div><div class="toast"></div></div>`;
+      return `<style>${CSS}${createUiV3({language:this._lang}).css}${createCardUi().css}${FP_TAB_ROWS_CSS}</style><div class="card ${this._config.compact?'compact':''}">${this._layout?.show_header===false||denied&&!showTitle?'':`<div class="header"${showTitle?'':' style="padding-block:12px"'}>${showTitle?`<div class="brand"><div class="brand-mark"><ha-icon icon="mdi:shield-lock-outline"></ha-icon></div><div><h2>${_esc(title)}</h2><p class="subtitle">${_esc(subtitle)}</p></div></div>`:''}${denied?'':summary.camera?`<button type="button" class="status-pill ${_esc(summary.phase)}"${pillStyle} data-camera-summary="${_esc(summary.camera)}"><span class="status-dot" aria-hidden="true"></span>${_esc(summary.label)}</button>`:`<div class="status-pill ${_esc(summary.phase)}"${pillStyle}><span class="status-dot"></span>${_esc(this._integrationChecked?summary.label:t.connecting)}</div>`}</div>`}<div class="body">${gate?'':this._buildQuickAll()+this._buildHardStop()}${this._buildMutationResult()}${this._error&&!this._mutationOutcome?`<div class="notice error" style="margin-bottom:16px"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><div><h3>${_esc(t.failed)}</h3><p>${_esc(this._error)}</p></div></div>`:''}${main}${this._buildDonateFooter()}${this._resumeDialog()}${this._hardStopDialog()}</div><div class="toast"></div></div>`;
     }
     _syncNavigation() {
       if (!this._navigationObserver && this.isConnected && typeof ResizeObserver === 'function') {
@@ -2743,8 +2750,10 @@ const createPanelToolbar = () => {
         selection:['INPUT','TEXTAREA'].includes(active.tagName) ? {value:active.tagName === 'INPUT' ? active.value : null,start:active.selectionStart,end:active.selectionEnd,direction:active.selectionDirection} : null,
       } : null;
       this._pendingControlFocus = null;
+      // Fresh ha-icon elements have no height until they render. The surface opts out of
+      // scroll anchoring (overflow-anchor), or the page would creep on every refresh.
       this._lastHtml = html; let surface=this.shadowRoot.querySelector('[data-fp-surface]'); if(!surface){this.shadowRoot.innerHTML='<div data-fp-surface></div>';surface=this.shadowRoot.querySelector('[data-fp-surface]');} surface.innerHTML = html; this._attachEvents(); this._syncNavigation(); this._tickCountdowns(); this._syncPreview(); this._showResumeDialog(); this._showHardStopDialog();
-      if (!snapshot || (active && this.shadowRoot.querySelector('[data-preview-host]')?.contains(active))) return;
+      if (!snapshot) return;
       const next = [...this.shadowRoot.querySelectorAll('button,input,select,textarea,[tabindex]')].find(element => element.tagName === snapshot.tag && (snapshot.id ? element.id === snapshot.id : snapshot.keys.length ? snapshot.keys.every(([name,value]) => element.getAttribute(name) === value) : element.className === snapshot.classes));
       const restored = this._focusControl(next);
       if (restored) {
@@ -2772,7 +2781,6 @@ const createPanelToolbar = () => {
       r.querySelector('[data-household-toggle]')?.addEventListener('change',event=>this._setHousehold(event.target.checked));
       r.querySelector('[data-literal-toggle]')?.addEventListener('change',event=>this._setLiteral(event.target.checked));
       r.querySelectorAll('[data-schedule-camera],[data-schedule-group]').forEach(button=>button.addEventListener('click',()=>{const key=button.dataset.scheduleCamera!==undefined?'cameras':'camera_groups',value=button.dataset.scheduleCamera??button.dataset.scheduleGroup,list=Array.isArray(this._scheduleForm[key])?this._scheduleForm[key]:[];this._scheduleForm[key]=list.includes(value)?list.filter(item=>item!==value):[...list,value];this._updateUI();}));
-      r.querySelectorAll('[data-household-copy]').forEach(button=>button.addEventListener('click',async()=>{const field=r.querySelector(`[data-household-yaml="${button.dataset.householdCopy}"]`);if(!field)return;try{await navigator.clipboard.writeText(field.value);this._showToast(this._t.copied,'success');}catch(_){field.focus();field.select();}}));
       r.querySelectorAll('[data-quick-all-minutes]').forEach(button=>button.addEventListener('click',()=>this._quickPauseAll(Number(button.dataset.quickAllMinutes))));
       r.querySelector('[data-action="resume-all"]')?.addEventListener('click',()=>this._resume(this._quickAllPaused()));
       r.querySelectorAll('[data-extend-camera]').forEach(button=>button.addEventListener('click',()=>this._extendPrivacy(button.dataset.extendCamera)));
@@ -2824,6 +2832,7 @@ const createPanelToolbar = () => {
       root.querySelector('[data-tab-picker]')?.addEventListener('change',event=>{this.setActiveTab(event.target.value);this._focusControl(root.querySelector('[data-tab-picker]'));});
       root.querySelectorAll('[data-camera]').forEach((card)=>{const toggle=()=>{const id=card.dataset.camera;if(id==='__all__')this._selectedCameras.clear();else if(this._selectedCameras.has(id))this._selectedCameras.delete(id);else this._selectedCameras.add(id);this._syncControlDraft();};card.addEventListener('click',toggle);card.addEventListener('keydown',(event)=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();toggle();}});});
       root.querySelectorAll('[data-preview-camera]').forEach(button=>button.addEventListener('click',()=>this._togglePreview(button.dataset.previewCamera)));
+      root.querySelector('[data-preview-audio]')?.addEventListener('click',()=>this._togglePreviewSound());
       root.querySelectorAll('[data-scope]').forEach((button)=>button.addEventListener('click',()=>{this._pauseStreamType=button.dataset.scope;haToolsPersistence.save('ha-frigate-privacy-pause-stream-type',this._pauseStreamType);this._syncControlDraft();}));
       root.querySelector('[data-combine-preview]')?.addEventListener('change',event=>{this._alsoPausePreview=event.target.checked;});
       root.querySelector('.input-minutes')?.addEventListener('change',(event)=>{this._customMinutes=Math.max(1,Math.min(1440,Number.parseInt(event.target.value,10)||30));this._syncControlDraft();});

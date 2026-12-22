@@ -250,7 +250,7 @@ input; reaching zero means the card is waiting for the backend's verified resume
 Pending, partial, failed and unconfirmed results stay separate. Expand the camera's
 per-target evidence to see pause outcomes, resume outcomes and verified states.
 
-**Preview** expands Home Assistant's native camera card directly below that camera.
+**Preview** expands Home Assistant's native camera player in that camera's tile, under the button.
 Press **Close preview** to collapse it. Only one preview is open at a time; changing
 tabs, leaving the card or losing administrator authority closes it. A Frigate processing or
 Camera operation pause closes and blocks this card’s preview until the backend
@@ -337,8 +337,9 @@ actions accept a household member under the same rule.
 
 **Helper path.** Without the option, the card, the camera privacy switches and the
 timer buttons are administrator-only.
-A household member's dashboard shows **For household members** instead: steps for
-an administrator plus two YAML blocks with **Copy** buttons.
+In the card, a household member then sees only a short note that an administrator
+looks after camera privacy. An administrator who prefers a helper to the option can
+set it up as follows:
 
 1. An administrator creates a Toggle helper `input_boolean.frigate_privacy`.
 2. An administrator adds the automation below and selects it under
@@ -380,10 +381,11 @@ that dashboard. Direct calls by a household member remain denied.
 „Domownik może włączać i wyłączać prywatność kamer”. Domownik widzi wtedy listę kamer
 z przyciskami prywatności (pełny zakres, bez terminu); nie może zakończyć okna
 harmonogramu ani zmienić ustawień, a dziennik pokazuje, kto włączył prywatność.
-Bez tej opcji konto bez uprawnień administratora widzi w karcie sekcję
-„Dla domowników”. Administrator tworzy pomocnik `input_boolean.frigate_privacy`
-i powyższą automatyzację, a następnie wybiera ją w opcjach integracji jako zaufaną.
-Domownik dodaje kartę z przełącznikiem do swojego pulpitu. Przełącznik włącza
+Bez tej opcji domownik widzi w karcie tylko krótkie zdanie, że prywatnością kamer
+zajmuje się administrator. Zamiast opcji administrator może utworzyć pomocnik
+`input_boolean.frigate_privacy` i powyższą automatyzację, a następnie wybrać ją
+w opcjach integracji jako zaufaną. Kartę z przełącznikiem z drugiego bloku YAML
+dodaje się wtedy do pulpitu domownika. Przełącznik włącza
 i wyłącza prywatność wszystkich kamer.
 
 ### Security and privacy boundaries

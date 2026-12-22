@@ -11,7 +11,8 @@ const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8'
 
 // Golden render: the 6.9.0 render (c91f84f, scripts/write-legacy-golden.mjs) regenerated for 6.10.2 and then 6.11.0 after
 // review of the intended differences only (6.10: live_view scope button, Frigate Camera Off label, restream/schedule
-// boundary texts; 6.11: restream limit text, schedule camera/group targets, household administrator option).
+// boundary texts; 6.11: restream limit text, schedule camera/group targets, household administrator option, preview place in
+// the camera tile, one calm sentence instead of instructions for a household member without the option).
 // Named 6.9.1 exception, everything else stays byte for byte: the "6.9.1 tab
 // rows" stylesheet block appended at the end of the card style, so the tabs
 // wrap into even rows instead of being cut off on a phone.
@@ -153,7 +154,7 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
     } finally { close(w); }
   });
 
-  test(sourcePath + ': six tabs wrap into even rows between 280 and 700 px', async () => {
+  test(sourcePath + ': six tabs wrap into even rows between 280 and 840 px', async () => {
     const w = dom();
     try {
       const card = w.document.createElement('ha-frigate-privacy');
@@ -164,7 +165,7 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
       const css = card.shadowRoot.querySelector('style').textContent;
       const block = css.match(TAB_ROWS_691);
       assert.equal(block?.length, 1);
-      assert.match(block[0], /@container \(280px <= width < 700px\)\{/);
+      assert.match(block[0], /@container \(280px <= width < 840px\)\{/);
       assert.match(block[0], /\.card \.tabs:not\(\[hidden\]\)\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
       assert.ok(css.trimEnd().endsWith('/* end 6.9.1 tab rows */'), 'the block comes last and wins over the earlier tab rules');
       assert.equal(card.shadowRoot.querySelectorAll('.tabs .tab-btn').length, 6);
@@ -197,7 +198,7 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
       assert.ok(inner.querySelector('[data-household]'));
       assert.equal(inner.querySelector('.tabs'), null);
       assert.equal(inner.querySelector('[data-action]:not([data-action="retry"])'), null);
-      assert.deepEqual([...r.querySelectorAll('button')].map(b => b.dataset.action || Object.keys(b.dataset)[0]).sort(), ['householdCopy', 'householdCopy', 'retry'], 'only Retry and the two copy buttons, as in 6.9.0');
+      assert.deepEqual([...r.querySelectorAll('button')].map(b => b.dataset.action || Object.keys(b.dataset)[0]).sort(), [], 'one calm sentence and nothing to press');
       assert.equal(calls.filter(m => !m.type.endsWith('/household_state')).length, 0, 'no admin-only WebSocket command is sent for a household member');
     } finally { close(w); }
   });

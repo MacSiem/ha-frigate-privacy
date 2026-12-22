@@ -4,7 +4,7 @@
  "fixture": "privacy-safe-generic-home",
  "source": {
   "path": "ha-frigate-privacy.js",
-  "sha256": "45880b9483b24403b05917cafbfe7da40e015dcf6d76b3acfa38479a90a65c3e"
+  "sha256": "793996d48f6fb17570a1197e5dd8842149aa87466428dd7e153d304623ea15c6"
  },
  "harness": {
   "path": "docs/screenshots/_harness.html",
@@ -15,17 +15,17 @@
    "path": "docs/screenshots/card-cameras-light.jpg",
    "theme": "light",
    "language": "en",
-   "height": 1907,
+   "height": 1919,
    "width": 1280,
-   "sha256": "aba9f8957f712f9483bc57e2643f5b6b2b663c605eaf58d90dadb8f60a9edfb7"
+   "sha256": "8f20d27905bea43908ddef54287339894eb9216ce0073852dd8c6a41c73a8ab0"
   },
   {
    "path": "docs/screenshots/card-cameras-dark.jpg",
    "theme": "dark",
    "language": "en",
-   "height": 1907,
+   "height": 1919,
    "width": 1280,
-   "sha256": "0b1be846f2c279e213669577d9c8491f0bf0cc69b8e5308ee7997dd59c355ce9"
+   "sha256": "a4a5ce6baae0f94bd264ee072c95325021d8ae30c120c38a4bfc8714416cd01a"
   },
   {
    "path": "docs/screenshots/card-history-light.jpg",
@@ -55,17 +55,17 @@
    "path": "docs/screenshots/card-mobile-light.jpg",
    "theme": "light",
    "language": "en",
-   "height": 4350,
+   "height": 4362,
    "width": 390,
-   "sha256": "df8196b06ddb140b889fb8e1f50d4bfd80d3f9e4b866577741b50b5964105b68"
+   "sha256": "2527bd44681d56091743de30466ca655015570bb5d777d1acb2f33b29cd02fd7"
   },
   {
    "path": "docs/screenshots/card-mobile-dark.jpg",
    "theme": "dark",
    "language": "pl",
-   "height": 4533,
+   "height": 4545,
    "width": 390,
-   "sha256": "804b89a07a960d7c36ac8b631a5b3f124ee41b31b47869e7ec3d631ef493f260"
+   "sha256": "3d75bad51f3cc09020fcc9d82fff35fd9d90920041f6f80ba71531a9aafa5a3d"
   },
   {
    "path": "docs/screenshots/card-compact-dark.jpg",
@@ -79,21 +79,21 @@
    "path": "docs/screenshots/card-stream-coverage-light.jpg",
    "theme": "light",
    "language": "en",
-   "height": 1929,
+   "height": 1941,
    "width": 1280,
-   "sha256": "213406251d1cc051c630c6d82779c35dada289f4b39eb805d68cd0c23d7e52f4"
+   "sha256": "de9f6c4bbbb8a0baf313e656d0ffcf6337adf48f6bba0293b9e3921756fef817"
   },
   {
    "path": "docs/screenshots/card-hard-stop-light.jpg",
-   "sha256": "fa683a4960d106279213e1217f7d5c1cae53ea018fcf90b45a4bae8a47c5f3b6",
+   "sha256": "58939e4ac0b4b5c9aba61db168d3b393a71172ba5f68bd8e7d80626f32f61f0f",
    "width": 1280,
-   "height": 2064
+   "height": 2076
   },
   {
    "path": "docs/screenshots/card-hard-stop-mobile-dark.jpg",
-   "sha256": "6a63bcdf30c700b3e2e86676dc83b9277bcbe1ad8e29059c71853d4877363196",
+   "sha256": "cb739ea041332f174c3144bf4e8538f84b15cf001dbde246b79e5ed26f37f644",
    "width": 390,
-   "height": 4780
+   "height": 4792
   },
   {
    "path": "docs/screenshots/card-sizes-dark-390.jpg",
@@ -121,16 +121,16 @@
   "method": "Original Chrome headless JPEG bytes (quality 90, full page, device scale 1) through Playwright from the unchanged harness; no image editing, resizing or overlays",
   "source_head": "claude/fp-6.11.0 (6.11.0 candidate of 22.12; bound by captured_source SHA-256)",
   "scope": "Synthetic documentation captured from the committed candidate source; exact source bound by captured_source SHA-256. Live HA/HACS remains separate.",
-  "review": "Thirteen images recaptured on 22.12 from the candidate card source and the unchanged harness, same scenes, file names and parameters as before (1280 or 390 px wide, full page; the two card-size frames with a 200 px viewport). The 'How does it work?' help is collapsed. Card source changes since the previous capture: the State tab layout, the note for allowed household members and the arrow of collapsed sections. Synthetic stream_coverage count values 1 and 3 in the stream coverage frame as before. Each image was inspected after capture. Generic Front Door/Garden only, no camera imagery or household data.",
+  "review": "Seven images whose view changed were recaptured on 22.12 from the candidate card source and the unchanged harness, same scenes, file names and parameters as before (1280 or 390 px wide, full page): the two camera views, the two phone views, the stream coverage frame and the two hard stop frames. The change is the space between Enable privacy and Resume. The 'How does it work?' help is collapsed. Synthetic stream_coverage count values 1 and 3 in the stream coverage frame as before. Each recaptured image was inspected after capture. Generic Front Door/Garden only, no camera imagery or household data.",
   "captured_source": {
    "path": "ha-frigate-privacy.js",
-   "sha256": "45880b9483b24403b05917cafbfe7da40e015dcf6d76b3acfa38479a90a65c3e"
+   "sha256": "793996d48f6fb17570a1197e5dd8842149aa87466428dd7e153d304623ea15c6"
   },
   "captured_harness": {
    "path": "docs/screenshots/_harness.html",
    "sha256": "9bd0037fa9089cee2bc389046d97ccc47ad5a1f9091496d879f391fe54d1125a"
   },
-  "qualified_reuse": "No prior screenshot bytes reused; all 13 images were recaptured from the exact source and harness hashes above."
+  "qualified_reuse": "Six images (history, both notification frames, compact, both card-size frames) keep their earlier bytes from 22.12: the same scene rendered from the previous and the current card source shows no difference."
  },
- "qualified_reuse": "No prior screenshot bytes reused; all 13 images were recaptured from the exact source and harness hashes above."
+ "qualified_reuse": "Six images (history, both notification frames, compact, both card-size frames) keep their earlier bytes from 22.12: the same scene rendered from the previous and the current card source shows no difference."
 }

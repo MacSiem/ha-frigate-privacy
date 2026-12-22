@@ -18,14 +18,14 @@ for(const sourcePath of ['ha-frigate-privacy.js','custom_components/ha_frigate_p
  }
  for(const change of ['camera','scope','duration'])test(sourcePath+': '+change+' keeps mounted controls, focus and running preview',async()=>{
   const f=await fixture();try{
-   const camera=f.r.querySelector('[data-camera="front"]'),scope=f.r.querySelector('[data-scope="sub"]'),input=f.r.querySelector('.input-minutes'),preview=f.r.querySelector('hui-picture-entity-card');
+   const camera=f.r.querySelector('[data-camera="front"]'),scope=f.r.querySelector('[data-scope="sub"]'),input=f.r.querySelector('.input-minutes'),preview=f.c.querySelector('hui-picture-entity-card');
    assert.ok(preview?.isConnected);const target=change==='camera'?camera:change==='scope'?scope:input;target.focus();
    if(change==='duration'){input.value='73';input.dispatchEvent(new f.w.Event('change'));}else target.click();
    assert.equal(f.r.querySelector('[data-camera="front"]'),camera,'selecting a draft must retain the mounted camera node');
    assert.equal(f.r.querySelector('.input-minutes'),input,'draft input stays mounted');
    assert.equal(f.r.activeElement,target,'focus stays on the same node');
    assert.equal(preview.detached||0,0,'running media must never disconnect during draft updates');
-   assert.equal(f.r.querySelector('hui-picture-entity-card'),preview);
+   assert.equal(f.c.querySelector('hui-picture-entity-card'),preview);
    if(change==='camera')assert.equal(camera.getAttribute('aria-pressed'),'true');
    if(change==='scope')assert.equal(scope.getAttribute('aria-checked'),'true');
    if(change==='duration')assert.equal(input.value,'73');

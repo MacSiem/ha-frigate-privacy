@@ -19,6 +19,11 @@
 - The card of a household member updates as soon as privacy changes on another device.
 - Long camera and group names keep their place in the schedule form on phones.
 - A household member who may use the controls no longer sees a note that the card is for administrators only.
+- With the household option off, a household member sees one short sentence in the card instead of setup steps and YAML. The helper and automation recipe for administrators is in the README.
+- After pausing only the live view in the Frigate Privacy panel, the message says exactly that and no longer mentions a pause in Frigate.
+- On tablets the six tabs wrap into two even rows, so the first and last tab are no longer cut off in Polish. A name shortened on a small card shows in full as a tooltip.
+- On a phone there is space between **Enable privacy** and **Resume**.
+- The sidebar panel stays where you scrolled it when the card refreshes.
 - The State tab is readable again on tablets and wide screens while a camera has a recorded state.
 - What privacy does and what may still be visible is now explained to household members in plain words. The State and Info tabs no longer use technical terms either.
 - Collapsed sections such as "Evidence" show their arrow, so it is visible that they open.

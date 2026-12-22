@@ -83,9 +83,9 @@ for(const path of ['ha-frigate-privacy.js','custom_components/ha_frigate_privacy
    class Stream extends f.w.HTMLElement {}
    f.w.customElements.define('ha-camera-stream',Stream);
    f.hass.states['camera.front']={entity_id:'camera.front',state:'streaming',attributes:{}};
-   f.open();await tick();const stream=f.c.shadowRoot.querySelector('ha-camera-stream');const button=f.c.shadowRoot.querySelector('[data-preview-audio]');
+   f.open();await tick();const stream=f.c.querySelector('ha-camera-stream');const audio=()=>f.c.shadowRoot.querySelector('[data-preview-audio]');
    assert.ok(stream);assert.equal(stream.muted,true);assert.equal(stream.controls,false);assert.equal(stream.stateObj.entity_id,'camera.front');
-   button.click();assert.equal(stream.muted,false);assert.equal(button.getAttribute('aria-pressed'),'true');
+   assert.equal(audio().getAttribute('aria-pressed'),'false');audio().click();assert.equal(stream.muted,false);assert.equal(audio().getAttribute('aria-pressed'),'true');
    f.c._applyState({cameras:f.c._cameras,schedules:[],paused:{},last_operations:{}});assert.equal(stream.isConnected,true);assert.equal(stream.muted,false);
    f.firePrivacy({preview_blocked:true,preview_entity_id:'camera.front'});assert.equal(stream.isConnected,false);assert.equal(stream.muted,true);
   }finally{f.close();}
@@ -96,14 +96,14 @@ for(const path of ['ha-frigate-privacy.js','custom_components/ha_frigate_privacy
    f.w.customElements.define('ha-camera-stream',Stream);
    f.hass.states['camera.front']={entity_id:'camera.front',state:value,attributes:{}};
    f.open();await tick();
-   assert.equal(f.c.shadowRoot.querySelector('ha-camera-stream'),null,value);assert.equal(f.made.length,0,value);assert.equal(f.loads.length,0,value);
+   assert.equal(f.c.querySelector('ha-camera-stream'),null,value);assert.equal(f.made.length,0,value);assert.equal(f.loads.length,0,value);
    f.hass.states['camera.front']={entity_id:'camera.front',state:'streaming',attributes:{}};
    f.c.hass={...f.hass};await tick();
    f.open();await tick();
-   assert.ok(f.c.shadowRoot.querySelector('ha-camera-stream'),value+': the player mounts once the camera is on');
+   assert.ok(f.c.querySelector('ha-camera-stream'),value+': the player mounts once the camera is on');
    f.hass.states['camera.front']={entity_id:'camera.front',state:value,attributes:{}};
    f.c.hass={...f.hass};await tick();
-   assert.equal(f.c.shadowRoot.querySelector('ha-camera-stream'),null,value+': an open player closes when the camera goes off');
+   assert.equal(f.c.querySelector('ha-camera-stream'),null,value+': an open player closes when the camera goes off');
   }finally{f.close();}}
  });
  test(path+': the camera player is mounted without creating and dropping a picture-entity card (QA D5)',async()=>{
@@ -112,13 +112,13 @@ for(const path of ['ha-frigate-privacy.js','custom_components/ha_frigate_privacy
    f.w.customElements.define('ha-camera-stream',class extends f.w.HTMLElement{});
    f.hass.states['camera.front']={entity_id:'camera.front',state:'streaming',attributes:{}};
    f.open();await tick();
-   assert.ok(f.c.shadowRoot.querySelector('ha-camera-stream'));assert.equal(f.made.length,0,'no picture-entity card is created');
+   assert.ok(f.c.querySelector('ha-camera-stream'));assert.equal(f.made.length,0,'no picture-entity card is created');
   }finally{f.close();}
   // Not loaded yet: HA's camera more-info control loads it, still no card.
   f=await fixture({moreInfo:true});try{
    f.hass.states['camera.front']={entity_id:'camera.front',state:'streaming',attributes:{}};
    f.open();await tick();await tick();
-   assert.deepEqual(f.imports,['camera']);assert.ok(f.c.shadowRoot.querySelector('ha-camera-stream'));assert.equal(f.made.length,0);
+   assert.deepEqual(f.imports,['camera']);assert.ok(f.c.querySelector('ha-camera-stream'));assert.equal(f.made.length,0);
   }finally{f.close();}
  });
  test(path+': combined checkbox sends selected features and live view',async()=>{
