@@ -227,7 +227,7 @@ const initial = {
   card._lang = 'en';
   assert.match(card._safeError({ code: 'replay_saturated' }), /blocked the change/);
   assert.match(card._safeError({ code: 'replay_integrity' }), /safely blocked/);
-  assert.match(card._safeError({ code: 'storage_failed' }), /saved durably/);
+  assert.match(card._safeError({ code: 'storage_failed' }), /could not be saved, so this change does not count as done/);
   dom.window.close();
 }
 
@@ -293,7 +293,7 @@ const initial = {
 
   assert.equal(card._recoveryReady, false);
   assert.equal(card.shadowRoot.querySelector('[data-action="pause-custom"]'), null);
-  assert.match(card.shadowRoot.textContent, /Safely recovering state/);
+  assert.match(card.shadowRoot.textContent, /Waiting for Frigate/);
   dom.window.close();
 }
 
@@ -319,7 +319,7 @@ const initial = {
 
   assert.equal(card.shadowRoot.querySelector('.state-name')?.textContent, hostile);
   assert.equal(card.shadowRoot.querySelector('.state-name img'), null);
-  assert.match(card.shadowRoot.textContent, /Last verified operation/);
+  assert.match(card.shadowRoot.textContent, /Privacy that ended last/);
   assert.match(card.shadowRoot.textContent, /switch\.front_detect/);
   dom.window.close();
 }
@@ -457,7 +457,7 @@ console.log('truthful state, readable layout, and disconnect assertions passed')
   assert.match(card.shadowRoot.textContent, /Detection: On/);
   assert.match(card.shadowRoot.textContent, /Snapshots: Unavailable/);
   assert.match(card.shadowRoot.textContent, /Sound detection: Unknown/);
-  assert.match(card.shadowRoot.textContent, /does not confirm microphone capture/i);
+  assert.match(card.shadowRoot.textContent, /does not tell whether the microphone is on/i);
   assert.equal(card.shadowRoot.querySelector('video,audio,img'), null, 'no preview media may load before a user action');
   dom.window.close();
 }

@@ -15,9 +15,10 @@
 <!-- /marketing-gallery -->
 
 Pause and resume Frigate camera detection and recordings on a schedule or on demand.
-The Home Assistant integration is the only control authority: the bundled card sends
-admin-only WebSocket requests, while schedules, deadlines, state transitions, and
-restart recovery stay server-side.
+The Home Assistant integration does the work: schedules, timers and the recovery after a
+restart run in Home Assistant, not in the browser. The bundled card is for administrators.
+An administrator can also let household members turn camera privacy on and off (off by default,
+see [For household members](#for-household-members-non-admin)).
 
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2025.2+-blue.svg?logo=homeassistant)](https://www.home-assistant.io/) [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) [![Version](https://img.shields.io/github/v/release/MacSiem/ha-frigate-privacy)](https://github.com/MacSiem/ha-frigate-privacy/releases)
 
@@ -94,9 +95,11 @@ prywatnością zachowują swój czas. „Wznów wszystkie” wymaga potwierdzeni
 | Fail-safe checks before resume | Choosing a supported privacy scope per camera |
 | Per-camera `*_privacy_active` sensor | — |
 
-> **Administrator-only:** camera topology, privacy windows, and paused-state evidence
-> can reveal household routines. All custom WebSocket commands, including reads,
-> therefore require a Home Assistant administrator account.
+> **Administrators only, with one exception:** the camera list, schedules and history can
+> reveal household routines, so the card's data and controls need a Home Assistant
+> administrator account. The exception is the household option, which is off by default. When an
+> administrator turns it on, household members see a shorter camera list with the privacy state
+> and can turn privacy on and off. They never see schedules, history, evidence or settings.
 
 A manual pause extended by a schedule retains its original requested scope. The camera tile identifies the extension and exposes per-target evidence; its original timer alone does not describe schedule coverage.
 
@@ -174,7 +177,7 @@ Frigate Live view. Frigate's own recording input is stopped by Camera Off first.
 
 1. **go2rtc's own API on port 1984** of the Frigate host. The Home Assistant add-on does not publish this port, but it is reachable on the internal add-on network where Home Assistant talks to Frigate. It is not behind nginx, and go2rtc logs API requests only at trace level, so a password written in plain text is not logged. Frigate Privacy checks that it answers before each operation and never sends it a Frigate credential. This is the route used with the add-on.
 2. **Frigate's API**, used when the source contains `{FRIGATE_*}` variables (Frigate substitutes them itself; only the variable name is logged) or has no password. `{FRIGATE_*}` variables work in **Docker** installs, where you set the environment yourself; the Home Assistant add-on has no field for them, so add-on users write the password in the URL as the Frigate docs show.
-3. **Neither is possible** (go2rtc unreachable and a password written in plain text): the restream is **not** removed. The rest of the pause still applies. The card explains why and what still works. An administrator can allow the cut anyway (card **Actions** tab or integration options). The password is then written to the Frigate add-on log at every resume, and that log is often attached to bug reports.
+3. **Neither is possible** (go2rtc unreachable and a password written in plain text): the restream is **not** removed. The rest of the pause still applies. The card explains why and what still works. An administrator can allow the cut anyway (card **Buttons and automations** tab or integration options). The password is then written to the Frigate add-on log at every resume, and that log is often attached to bug reports.
 
 If go2rtc becomes unreachable while such a stream is cut, Frigate Privacy does not fall back to Frigate's logged API. Resuming still ends privacy as usual: the camera and its Frigate switches are turned on again, and the stream stays cut, recorded as "restore failed (go2rtc unreachable)". The card says what happened and that viewing from outside comes back after a Frigate restart or once go2rtc answers. Frigate Privacy retries every 30 seconds through go2rtc only, never removes that stream again, and marks it restored when go2rtc answers or a Frigate restart has recreated it. If Frigate reads the camera through its own restream (`preset-rtsp-restream`), recording resumes only once the stream is back. In all routes go2rtc keeps the restored source in Frigate's `/config/go2rtc_homekit.yml` until go2rtc restarts, as for any stream added at runtime. Frigate Privacy itself never stores, logs or shows a source.
 
@@ -356,7 +359,7 @@ and opens HA editors; it does not silently create helpers or automations.
 ### For household members (non-admin)
 
 **Option in the card (6.11).** An administrator can turn on **Household members can
-turn camera privacy on and off** in the card's **Actions** tab (or in the integration
+turn camera privacy on and off** in the card's **Buttons and automations** tab (or in the integration
 options). A household member then sees, in the same card, a camera list with
 **Turn privacy on** and **Turn privacy off**. The option is off by default; turning
 it off takes the controls away.
@@ -502,7 +505,7 @@ Anyone who can change the helper can change camera privacy, so review who can se
 that dashboard. A camera with only some functions paused is taken to full privacy too.
 Without the option, direct calls by a household member remain denied.
 
-**Dla domowników:** administrator może w zakładce **Akcje** włączyć opcję
+**Dla domowników:** administrator może w zakładce **Przyciski i automatyzacje** włączyć opcję
 „Domownik może włączać i wyłączać prywatność kamer”. Domownik widzi wtedy listę kamer
 z przyciskami prywatności. Zawsze włącza pełną prywatność: kamera przestaje nagrywać
 i wykrywać ruch, a jej podgląd się wyłącza. Jeśli podgląd może nadal działać (np. Frigate
@@ -553,7 +556,8 @@ i wyłącza prywatność wszystkich kamer.
   browser keeps only harmless presentation preferences such as selected duration,
   stream scope, and dismissal of the introduction.
 - Detailed household timing, entity topology, operation IDs and per-target evidence
-  are returned only by the admin-gated integration API. The automation-facing binary
+  are returned only to administrators. With the household option on, household members get
+  a reduced camera list and its privacy state, without that detail. The automation-facing binary
   sensor exposes a deliberately reduced state summary.
 - No telemetry is sent. Support links are ordinary external links and open only when
   selected by the user.
@@ -651,7 +655,7 @@ or household data.*
 
 ![Recorded privacy periods and restoration status](docs/screenshots/card-history-light.jpg)
 
-The stream coverage detail shows the best-effort number of related streams and the RTSP/go2rtc limitation. It does not count active connections.
+The stream detail shows about how many streams the camera has in the Frigate settings and who may still see the picture. It does not count viewers.
 
 ![Synthetic stream coverage detail](docs/screenshots/card-stream-coverage-light.jpg)
 
@@ -1095,8 +1099,10 @@ is not turned on when the pause ends: it stays off, and a Home Assistant notific
 the card name it so you can turn it on manually if needed.
 
 **Can guests (non-admin users) view or control the card?**
-No. The card explains the permission boundary without requesting camera topology or
-schedule data.
+Not by default: the card shows them one short sentence and asks for no camera or schedule data.
+An administrator can turn on **Household members can turn camera privacy on and off**. They then see
+a list of cameras and can turn full privacy on and off, but cannot change schedules or settings.
+See [For household members](#for-household-members-non-admin).
 
 **Po polsku: co się dzieje, gdy prywatność wyłączę, zanim Frigate wszystko wykona?**
 Frigate może potrzebować kilku sekund na polecenie. Wszystko, co prywatność kazała wyłączyć,

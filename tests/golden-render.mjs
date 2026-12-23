@@ -42,7 +42,7 @@ export async function renderGolden(source, {config, admin, language}) {
   card.hass = hass;
   await settle();
   // The history tab names the browser's time zone; the baseline must not depend on the runner's.
-  const html = card.shadowRoot.innerHTML.replace(/((?:Display time zone|Strefa wyświetlania): )[^<]*(<\/p>)/g, '$1<runner time zone>$2');
+  const html = card.shadowRoot.innerHTML.replace(/((?:Display time zone|Strefa wyświetlania|Time zone|Strefa czasowa): )[^<]*(<\/p>)/g, '$1<runner time zone>$2');
   card.remove(); w.close();
   return html;
 }

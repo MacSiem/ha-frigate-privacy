@@ -2,7 +2,7 @@
 "forbid":["QA ","QA_","Synthetic","synthetic","Demo","Test ","Lorem","foo","placeholder","documentation-only"],
 "shots":[
 {"file":"01-control-light.png","url":"/docs/screenshots/marketing/harness.html?theme=light&cameras=back_garden","width":480,"selector":"ha-frigate-privacy","wait":2000,"maxHeight":1642},
-{"file":"02-schedule-light.png","url":"/docs/screenshots/marketing/harness.html?theme=light","width":480,"selector":"ha-frigate-privacy","wait":2000,"maxHeight":1206,"actions":[{"click":"ha-frigate-privacy >>> [data-tab=\"schedule\"]"}]},
+{"file":"02-schedule-light.png","url":"/docs/screenshots/marketing/harness.html?theme=light","width":480,"selector":"ha-frigate-privacy","wait":2000,"maxHeight":1500,"actions":[{"click":"ha-frigate-privacy >>> [data-tab=\"schedule\"]"}]},
 {"file":"03-history-dark.png","url":"/docs/screenshots/marketing/harness.html?theme=dark","width":480,"selector":"ha-frigate-privacy","wait":2000,"maxHeight":1453,"actions":[{"click":"ha-frigate-privacy >>> [data-tab=\"history\"]","after":800},{"click":"ha-frigate-privacy >>> [data-period-refresh]","after":1500}]},
-{"file":"04-automations-light.png","url":"/docs/screenshots/marketing/harness.html?theme=light","width":480,"selector":"ha-frigate-privacy","wait":2000,"maxHeight":1516,"actions":[{"click":"ha-frigate-privacy >>> [data-tab=\"actions\"]"}]}
+{"file":"04-automations-light.png","url":"/docs/screenshots/marketing/harness.html?theme=light","width":480,"selector":"ha-frigate-privacy","wait":2000,"maxHeight":1800,"actions":[{"click":"ha-frigate-privacy >>> [data-tab=\"actions\"]"}]}
 ]}

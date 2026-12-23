@@ -11,6 +11,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # The state table is most of the run time, so it runs next to the other tests.
+        part: ['state table', 'other tests']
+        core: ['2025.2.0', '2026.10.0', '2026.10.0b4']
         include:
           - core: '2025.2.0'
             python: '3.13'
@@ -45,4 +48,6 @@ jobs:
           PY
           )
       - name: Integration inside a real Home Assistant core
-        run: python -m pytest tests_ha -o asyncio_mode=auto -o asyncio_default_fixture_loop_scope=function -p no:cacheprovider
+        env:
+          TESTS: ${{ matrix.part == 'state table' && 'tests_ha/test_state_table.py' || 'tests_ha --ignore=tests_ha/test_state_table.py' }}
+        run: python -m pytest $TESTS -o asyncio_mode=auto -o asyncio_default_fixture_loop_scope=function -p no:cacheprovider

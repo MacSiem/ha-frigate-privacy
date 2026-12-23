@@ -43,7 +43,7 @@ for(const path of ['ha-frigate-privacy.js','custom_components/ha_frigate_privacy
  }
  test(path+': PL and EN disclose go2rtc before quick actions, schedules and after a real backend pause',async()=>{
   const f=await fixture();try{
-   for(const [lang,scope,warning] of [['en','Frigate processing',/go2rtc restream \(RTSP\/WebRTC\) is removed.*new viewers cannot connect.*already connected.*camera's own stream or app.*video and audio.*other scopes do not stop these streams/i],['pl','Przetwarzanie we Frigate',/go2rtc \(RTSP\/WebRTC\) kamery jest usuwany.*nowi widzowie nie połączą się.*Już połączeni klienci.*aplikacja kamery.*obraz i dźwięk.*inne zakresy nie zatrzymują tych strumieni/i]]){
+   for(const [lang,scope,warning] of [['en','Frigate processing',/nobody new gets the picture from Frigate.*the card says so.*already watching.*connected directly to the camera.*may still see and hear it.*Other scopes do not cut the picture/i],['pl','Przetwarzanie we Frigate',/nikt nowy nie dostanie obrazu.*karta mówi o tym.*kto już ogląda.*aplikacja połączona wprost z kamerą.*Inne zakresy nie odcinają obrazu/i]]){
     f.c.hass={...f.hass,language:lang}; f.c._applyState({...schedulePauses.toggled,paused:{}});
     let root=f.c.shadowRoot;
     assert.equal(root.querySelector('[data-scope="all"]').textContent,scope);
@@ -209,7 +209,7 @@ for(const path of ['ha-frigate-privacy.js','custom_components/ha_frigate_privacy
    f.c._applyState(state);
    const tile=f.c.shadowRoot.querySelector('[data-camera-feedback="front"]');
    assert.match(tile.querySelector('[data-video-stop-unconfirmed]').textContent,/external video stopped/i);
-   assert.match(tile.textContent,/go2rtc restream \(RTSP\/WebRTC\).*may still send video and audio/i);
+   assert.match(tile.textContent,/already watching.*connected directly to the camera.*may still see and hear it/i);
    assert.match(tile.textContent,/Pause.*camera.front: paused/s);
    // Missing evidence or a newly streaming camera cannot inherit the prior entity-state evidence.
    for(const invalid of [
@@ -234,13 +234,13 @@ for(const path of ['ha-frigate-privacy.js','custom_components/ha_frigate_privacy
   const f=await fixture();try{
    const camera={...f.state.cameras[0],stream_coverage:{status:'best_effort',count:1}};
    f.c._applyState({...f.state,cameras:[camera]});
-   assert.match(f.c.shadowRoot.querySelector('[data-stream-boundary]').textContent,/streams in configuration: 1/);
+   assert.match(f.c.shadowRoot.querySelector('[data-stream-boundary]').textContent,/Streams of this camera in the Frigate settings: 1/);
    f.c._applyState({...f.state,cameras:[{...camera,stream_coverage:{status:'best_effort',count:3}}]});
-   assert.match(f.c.shadowRoot.querySelector('[data-stream-boundary]').textContent,/streams in configuration: 3/);
+   assert.match(f.c.shadowRoot.querySelector('[data-stream-boundary]').textContent,/Streams of this camera in the Frigate settings: 3/);
    f.c._applyState({...f.state,cameras:[{...camera,stream_coverage:{status:'best_effort',count:'<img src=x onerror=alert(1)>'}}]});
    assert.match(f.c.shadowRoot.querySelector('[data-stream-boundary]').textContent,/unknown/);
    assert.equal(f.c.shadowRoot.querySelector('[data-stream-boundary] img'),null);
-   assert.match(f.c._buildStateTab(),/go2rtc restream \(RTSP\/WebRTC\).*may still send video and audio/);
+   assert.match(f.c._buildStateTab(),/already watching.*connected directly to the camera.*may still see and hear it/);
   }finally{f.close();}
  });
  test(path+': unrecognized channel states cannot inherit Object prototype entries',async()=>{

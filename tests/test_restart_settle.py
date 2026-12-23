@@ -53,7 +53,7 @@ class _Guard:
 
 
 def _record(now, **overrides):
-    """The persisted przedpokoj-style record: a 30 minute manual pause, 18 minutes in."""
+    """The persisted record: a 30 minute manual pause, 18 minutes in."""
     record = {
         "camera_id": "front",
         "camera_entity_id": "camera.front",

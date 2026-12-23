@@ -116,13 +116,13 @@ for (const change of ['role','groups','config','range','offline','connected_flag
   const f=fixture();await settle();f.card.hass={...f.hass,language:'pl',themes:{darkMode:true}};await settle();
   f.card.setActiveTab('history');const pending=f.card._refreshPeriods();f.resolve(response());await pending;
   assert.match(f.card.shadowRoot.textContent,/Historia okresów/);
-  assert.match(f.card.shadowRoot.textContent,/Brak dowodu przywrócenia/);
+  assert.match(f.card.shadowRoot.textContent,/Nie potwierdzono powrotu do stanu sprzed prywatności/);
   assert.ok(f.card.classList.contains('bento-dark'));f.dom.window.close();
 }
 {
   const f=fixture();await settle();f.card.setActiveTab('history');
   const pending=f.card._refreshPeriods();f.resolve({...response(0),status:'corrupt'});await pending;
-  assert.match(f.card.shadowRoot.textContent,/Corrupt format/);
+  assert.match(f.card.shadowRoot.textContent,/The saved history is damaged, data kept/);
   assert.doesNotMatch(f.card.shadowRoot.textContent,/No recorded periods|No readable periods/,'corruption must not claim measured absence');
   f.dom.window.close();
 }

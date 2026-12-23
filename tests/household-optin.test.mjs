@@ -279,7 +279,7 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
     try {
       const status = f.r.querySelector('[data-restream-status="detached"]');
       assert.ok(status);
-      assert.match(status.textContent, /Restream go2rtc usunięty \(strumienie: 1\).*Klienci połączeni wcześniej \(2\)/);
+      assert.match(status.textContent, /Obraz z Frigate odcięty \(strumienie: 1\).*Kto oglądał już wcześniej \(2\)/);
       const audit = f.r.querySelector('[data-audit]');
       assert.match(audit.textContent, /^Włączył: <img src=x.*\(domownik\)$/);
       assert.equal(audit.querySelector('img'), null);
