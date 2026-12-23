@@ -158,18 +158,18 @@ Frigate Live view. Frigate's own recording input is stopped by Camera Off first.
 
 - Clients that were connected before the pause keep receiving until they disconnect
   (go2rtc does not end existing sessions). The card shows how many were open.
-- A stream whose source is the camera itself rather than the restream (shown as
-  "partly removed").
+- A stream whose source is the camera itself rather than the restream (the card says
+  "Picture only partly cut").
 - The camera's own app, cloud or RTSP server.
 - While privacy is on, a Frigate or go2rtc restart makes go2rtc load its config again,
   so the stream comes back. Frigate Privacy removes it again when Frigate reports online
   and checks every 30 seconds; there can be a gap of up to about 30 seconds.
 - Frigate older than 0.17, a Frigate integration that has no administrator role in
   Frigate, or a stream source that cannot be restored safely (several sources, `exec:`,
-  `echo:`, `expr:` or a direct `ffmpeg:` source). The card then says that the restream
-  is not removed.
+  `echo:`, `expr:` or a direct `ffmpeg:` source). The card then says that the picture
+  is not cut.
 - **A camera whose password is written in plain text in the Frigate config** (see
-  below). By default its restream is not removed and the card says why.
+  below). By default its picture is not cut and the card says why.
 
 **What Camera Off alone does — and does not do.** Frigate's Camera Off (`frigate/<camera>/enabled/set OFF`) stops Frigate's ffmpeg, so recording, detection, snapshots and the Live dashboard stop, and it survives a Frigate restart (`.runtime_state.json`). It does **not** touch go2rtc: per [Frigate's docs](https://docs.frigate.video/configuration/live/#camera-state) "go2rtc remains active", and go2rtc opens the camera on demand for any new viewer. Without the restream cut, the camera can still be watched through go2rtc: Home Assistant's camera entity, the Frigate card, WebRTC, and RTSP on port 8554 where it is exposed.
 
