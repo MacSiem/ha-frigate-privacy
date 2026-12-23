@@ -158,8 +158,8 @@ Frigate Live view. Frigate's own recording input is stopped by Camera Off first.
 
 - Clients that were connected before the pause keep receiving until they disconnect
   (go2rtc does not end existing sessions). The card shows how many were open.
-- A stream whose source is the camera itself rather than the restream (the card says
-  "Picture only partly cut").
+- A stream that cannot be cut and restored safely while others of the same camera can
+  (the card says "Picture only partly cut").
 - The camera's own app, cloud or RTSP server.
 - While privacy is on, a Frigate or go2rtc restart makes go2rtc load its config again,
   so the stream comes back. Frigate Privacy removes it again when Frigate reports online

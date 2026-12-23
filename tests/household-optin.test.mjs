@@ -287,6 +287,19 @@ for (const sourcePath of ['ha-frigate-privacy.js', 'custom_components/ha_frigate
     } finally { f.close(); }
   });
 
+  test(sourcePath + ': a picture that may not be cut is never left without a sentence', async () => {
+    const base = {camera_id:'front', phase:'paused', active:true, stream_type:'all', source:'manual'};
+    for (const [language, text] of [['en', /not known whether the picture is cut.*Others may still see the picture/], ['pl', /Nie wiadomo, czy obraz jest odcięty.*Inni mogą nadal widzieć obraz/]])
+      for (const reason of ['frigate_config_unavailable', 'camera_not_in_config', 'stream_topology_unknown']) {
+        const f = await fixture({admin:true, language, state:adminState({paused:{front:{...base, restream:{status:'unknown', reason, cut:0, uncovered:0, open_sessions:0}}}})});
+        try { assert.match(f.r.querySelector('[data-restream-status="unknown"]').textContent, text, reason); } finally { f.close(); }
+      }
+    for (const status of ['pending', 'partial', 'unavailable', 'failed', 'restore_failed', 'unsupported', 'unknown']) {
+      const f = await fixture({admin:true, state:adminState({paused:{front:{...base, restream:{status, reason:null, cut:0, uncovered:1, open_sessions:0}}}})});
+      try { assert.ok(f.r.querySelector(`[data-restream-status="${status}"]`)?.textContent.trim(), status); } finally { f.close(); }
+    }
+  });
+
   test(sourcePath + ': unsupported restream explains the Frigate role or version', async () => {
     const base = {camera_id:'front', phase:'partial', active:true, stream_type:'all', source:'manual'};
     for (const [reason, text] of [['frigate_admin_required', /no administrator role in Frigate/], ['frigate_version', /needs Frigate 0\.17 or newer/]]) {

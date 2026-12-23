@@ -4,7 +4,7 @@
  "fixture": "privacy-safe-generic-home",
  "source": {
   "path": "ha-frigate-privacy.js",
-  "sha256": "b92e303915f598d2d6467145cdab3cad0a24b7d82e240aae6c8322b65d4f5dac"
+  "sha256": "743e2fd0f8902d3a83f6157a78c122c83e2909758be594dad54d6743659809c1"
  },
  "harness": {
   "path": "docs/screenshots/_harness.html",
@@ -17,7 +17,7 @@
    "language": "en",
    "height": 1919,
    "width": 1280,
-   "sha256": "256cf05df73500469b0fae10d4752e906028b848709bea81a974d994d800a925"
+   "sha256": "1f784aaed2260de694e66fc87b50a4dfd1949fa02658b4de54fcb5bbacdeafb8"
   },
   {
    "path": "docs/screenshots/card-cameras-dark.jpg",
@@ -25,7 +25,7 @@
    "language": "en",
    "height": 1919,
    "width": 1280,
-   "sha256": "9d7c2066c0325261e073a48481aa9b0f6cd072c8bb122fd18ebdbe06b6c330f3"
+   "sha256": "445706623b90b192d476be1e38fbcbf0a9f80f5ae24d6c2420f4f13d0f399e6a"
   },
   {
    "path": "docs/screenshots/card-history-light.jpg",
@@ -41,7 +41,7 @@
    "language": "en",
    "height": 1807,
    "width": 1280,
-   "sha256": "a12a7fddb323e0f22da3cbc4ffeec68aba5cfd739469ba56c40a765acb5fe65d"
+   "sha256": "59ccd63b8d69e3a67aff68323b69cf65f4ee1cbe9d339f1eaea481ad7b0fd340"
   },
   {
    "path": "docs/screenshots/card-notifications-pl.jpg",
@@ -57,7 +57,7 @@
    "language": "en",
    "height": 4362,
    "width": 390,
-   "sha256": "7878b71ffb1c57d2f08e6c538375117bf7a629e468b8a7aab7ab423735f6d071"
+   "sha256": "9ba3a5232e3102cf86474d55866f4bd6f5aa3baa61178ced2300487f0bea905a"
   },
   {
    "path": "docs/screenshots/card-mobile-dark.jpg",
@@ -65,7 +65,7 @@
    "language": "pl",
    "height": 4433,
    "width": 390,
-   "sha256": "328514d5b3f3abb2cf6a8ce34996524e33e447313ef4d3ba4e2b370de6cf5279"
+   "sha256": "0c320342a7114e144cc518cd63490f58ff47fb68705f21c136e8ddbc70d0df0a"
   },
   {
    "path": "docs/screenshots/card-compact-dark.jpg",
@@ -73,7 +73,7 @@
    "language": "pl",
    "height": 1632,
    "width": 390,
-   "sha256": "d67b21f68a647a417f889992b63d579694f1b80d961e368f9b44af226b321973"
+   "sha256": "950f0ce4d1fdd81b55993b400913a7c1ba7d22e4d67e0190b4ded3c1e75b6833"
   },
   {
    "path": "docs/screenshots/card-stream-coverage-light.jpg",
@@ -81,17 +81,17 @@
    "language": "en",
    "height": 1941,
    "width": 1280,
-   "sha256": "30571b7345c5267ea80032e0165a58c980e78b7b36004a2d06f049fde176deb8"
+   "sha256": "e19f4e4ba083ec6ebfd2a45c04fcdbc3743131a8f94b2919bc36b024af829689"
   },
   {
    "path": "docs/screenshots/card-hard-stop-light.jpg",
-   "sha256": "e53a4c80cdce8533e77030cec71c3745969a29cf9ec634763af244c3bf3139b1",
+   "sha256": "a279a7eb822e527fbec6da259c1c34a7dda58dbe99175524bbc306b5fa6a1855",
    "width": 1280,
    "height": 2076
   },
   {
    "path": "docs/screenshots/card-hard-stop-mobile-dark.jpg",
-   "sha256": "7ee087e230171d326726de510aacbd9a96d75199d9b289555822bae0aa03e4a6",
+   "sha256": "b61f1ab220649c66187fa62967bac1658896caa95d516abf0739a1043c60b897",
    "width": 390,
    "height": 4680
   },
@@ -124,7 +124,7 @@
   "review": "Eleven images were recaptured on 23.12 from this card source and the unchanged harness, after the technical sentences of the card were put into plain words. Same scenes, file names and parameters as before (1280 or 390 px wide, full page). The capture recipe was checked first: with the source before the change it gives the published images again, apart from the clock times. The two card-size frames keep their bytes; rendered from this source they differ only in the clock times. The 'How does it work?' help is collapsed. Synthetic stream_coverage count values 1 and 3 in the stream coverage frame. Each recaptured image was inspected after capture. Generic Front Door/Garden only, no camera imagery or household data.",
   "captured_source": {
    "path": "ha-frigate-privacy.js",
-   "sha256": "b92e303915f598d2d6467145cdab3cad0a24b7d82e240aae6c8322b65d4f5dac"
+   "sha256": "743e2fd0f8902d3a83f6157a78c122c83e2909758be594dad54d6743659809c1"
   },
   "captured_harness": {
    "path": "docs/screenshots/_harness.html",
