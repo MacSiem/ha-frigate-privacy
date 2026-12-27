@@ -263,3 +263,60 @@ def test_real_file_restore_and_corruption(storage_module, tmp_path, monkeypatch)
         with pytest.raises(storage_module.StorageWriteError):
             await storage.async_load()
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('bad', [
+    {'schedules': [{'id': 'bad', 'startHour': 'bad'}]},
+    {'schedules': [{'id': 'bad', 'days': {'bad': 1}}]},
+    {'paused': {'front': {'channel_set': {'birdseye': 'bad'}}}},
+    {'paused': {'front': {'switches': 'bad'}}},
+    {'paused': {'front': {'generation': 'bad'}}},
+    {'hard_stop': 'bad'},
+])
+def test_invalid_restored_state_never_commits_partial_cache(storage_module, tmp_path, monkeypatch, bad):
+    async def scenario():
+        root = tmp_path / '.storage'
+        root.mkdir()
+        path = root / storage_module.STORAGE_KEY
+        class Hass:
+            state = 'running'
+            config = types.SimpleNamespace(path=lambda *parts: str(tmp_path.joinpath(*parts)))
+            async def async_add_executor_job(self, fn): return fn()
+        monkeypatch.setattr(storage_module.FrigatePrivacyStorage, '_read_snapshot', storage_module.real_read_snapshot)
+        storage = storage_module.FrigatePrivacyStorage(Hass())
+        def contents(data):
+            return json.dumps({'key': storage_module.STORAGE_KEY, 'version': storage_module.STORAGE_VERSION,
+                               'data': data}).encode()
+        valid = contents({'schedules': [{'id': 'valid', 'startHour': 12}], 'paused': {}})
+        path.write_bytes(valid)
+        assert (await storage.async_get_schedules())[0]['id'] == 'valid'
+        damaged = contents(bad)
+        path.write_bytes(damaged)
+        for _ in range(3):
+            with pytest.raises(storage_module.StorageWriteError):
+                await storage.async_set_paused('new', start())
+            assert path.read_bytes() == damaged
+        path.write_bytes(valid)
+        assert (await storage.async_get_schedules())[0]['id'] == 'valid'
+    asyncio.run(scenario())
+
+
+def test_restore_inside_store_save_before_lower_write(storage_module, monkeypatch):
+    async def scenario():
+        storage = storage_module.FrigatePrivacyStorage(types.SimpleNamespace(state='running'))
+        await storage.async_set_paused('old', start())
+        original = storage._read_snapshot
+        count = 0
+        async def changed():
+            nonlocal count
+            count += 1
+            if count == 3:
+                storage._store.saved = {'paused': {'restored': {'phase': 'paused'}}}
+            return await original()
+        monkeypatch.setattr(storage, '_read_snapshot', changed)
+        with pytest.raises(storage_module.StorageWriteError):
+            await storage.async_set_paused('new', start())
+        assert set(storage._store.saved['paused']) == {'restored'}
+        monkeypatch.setattr(storage, '_read_snapshot', original)
+        assert 'restored' in await storage.async_get_paused()
+    asyncio.run(scenario())

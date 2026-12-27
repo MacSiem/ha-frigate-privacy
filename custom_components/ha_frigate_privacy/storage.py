@@ -65,6 +65,7 @@ class _ConfirmedStore(Store):
 
     def __init__(self, hass: HomeAssistant, *args: Any, **kwargs: Any) -> None:
         self._privacy_hass = hass
+        self._before_write = None
         super().__init__(hass, *args, **kwargs)
 
     async def async_save(self, data: dict[str, Any]) -> None:
@@ -84,6 +85,8 @@ class _ConfirmedStore(Store):
         try:
             # HA 2025.2 passes (path, data); newer cores pass only data.
             # Forward the core's arguments without weakening error detection.
+            if self._before_write is not None:
+                await self._before_write()
             await super()._async_write_data(*args, **kwargs)
             self._write_confirmed = True
         except Exception as err:
@@ -106,6 +109,7 @@ class FrigatePrivacyStorage:
             private=True,
             atomic_writes=True,
         )
+        self._store._before_write = self._check_snapshot_before_write
         self._lock = asyncio.Lock()
         self._data: dict[str, Any] | None = None
         self._snapshot: bytes | None = None
@@ -660,13 +664,18 @@ class FrigatePrivacyStorage:
             if capture_succeeded or self._period_durability != "capture_failed":
                 self._period_durability = "confirmed"
         except asyncio.CancelledError:
-            self._data = previous
+            self._data = None
             self._period_durability = "save_failed"
             raise
         except Exception:
             self._data = None
             self._period_durability = "save_failed"
             raise
+
+    async def _check_snapshot_before_write(self) -> None:
+        """Recheck at HA's lower write hook, after Store has prepared its write."""
+        if await self._read_snapshot() != self._snapshot:
+            raise StorageWriteError("privacy storage changed during an operation; retry")
 
     async def _read_snapshot(self) -> bytes | None:
         """Read the actual file, without HA Store's cached or recovery behavior."""
@@ -711,89 +720,125 @@ class FrigatePrivacyStorage:
         except (ValueError, TypeError, UnicodeDecodeError) as err:
             raise StorageWriteError("privacy storage is invalid; restore a valid backup") from err
 
+    @staticmethod
+    def _validate_nested(loaded: dict[str, Any]) -> None:
+        """Reject damaged structures while allowing absent legacy fields."""
+        for schedule in loaded.get("schedules", []):
+            for key in ("days", "cameras", "camera_groups"):
+                if key in schedule and schedule[key] is not None and not isinstance(schedule[key], list):
+                    raise ValueError("invalid schedule list")
+            for key in ("cameras", "camera_groups"):
+                if any(not isinstance(item, str) for item in (schedule.get(key) or [])):
+                    raise ValueError("invalid schedule targets")
+        for record in loaded.get("paused", {}).values():
+            for key in ("switches", "skipped", "unavailable", "failed", "resume_failed",
+                        "resume_unavailable", "preexisting_off", "unknown_prepause",
+                        "confirmed_off", "overridden_switches", "overridden_channels",
+                        "active_schedule_ids", "operation_history"):
+                if key in record and record[key] is not None and not isinstance(record[key], list):
+                    raise ValueError("invalid paused list")
+            for key in ("target_outcomes", "channel_outcomes", "channel_set"):
+                if key in record and record[key] is not None and not isinstance(record[key], dict):
+                    raise ValueError("invalid paused mapping")
+            if any(not isinstance(value, dict) for value in (record.get("channel_set") or {}).values()):
+                raise ValueError("invalid channel record")
+            if any(not isinstance(value, dict) for value in (record.get("operation_history") or [])):
+                raise ValueError("invalid operation history")
+            for key in ("generation", "period_generation"):
+                if record.get(key) is not None:
+                    int(record[key])
+            if "phase" in record and record["phase"] is not None and not isinstance(record["phase"], str):
+                raise ValueError("invalid paused phase")
+        if "hard_stop" in loaded and loaded["hard_stop"] is not None and not isinstance(loaded["hard_stop"], dict):
+            raise ValueError("invalid hard stop")
+
     async def _ensure_loaded_locked(self) -> dict[str, Any]:
         """Notice external restores before using cached state; never overwrite corruption."""
         snapshot = await self._read_snapshot()
         if self._data is None or snapshot != self._snapshot:
             loaded = self._decode_snapshot(snapshot)
+            try:
+                loaded = deepcopy(loaded)
+                # Discard bindings from the withdrawn 6.10.0 candidate without acting on them.
+                loaded.pop("source_controls", None)
+                if not isinstance(loaded.get("schedules"), list):
+                    loaded["schedules"] = []
+                if not isinstance(loaded.get("schedule_operations"), list):
+                    loaded["schedule_operations"] = []
+                if not isinstance(loaded.get("paused"), dict):
+                    loaded["paused"] = {}
+                self._validate_nested(loaded)
+                candidate = _default_state()
+                self._deep_merge(candidate, loaded)
+                candidate["schedules"] = [
+                    {**item, **self._normalize_schedule(item)}
+                    for item in (candidate.get("schedules") or [])[:256]
+                    if isinstance(item, dict)
+                ]
+                schedule_operations = candidate.get("schedule_operations")
+                candidate["schedule_operations"] = (
+                    [
+                        deepcopy(item)
+                        for item in schedule_operations[-64:]
+                        if isinstance(item, dict)
+                        and isinstance(item.get("id"), str)
+                        and isinstance(item.get("result"), dict)
+                    ]
+                    if isinstance(schedule_operations, list)
+                    else []
+                )
+                self._normalize_replay_state(loaded, candidate)
+                paused = candidate.get("paused")
+                candidate["paused"] = {
+                    camera_id: deepcopy(record)
+                    for camera_id, record in (
+                        paused.items() if isinstance(paused, dict) else []
+                    )
+                    if isinstance(camera_id, str) and isinstance(record, dict)
+                }
+                for camera_id, state in candidate["paused"].items():
+                    if not isinstance(state, dict):
+                        candidate["paused"][camera_id] = {
+                            "camera_id": camera_id,
+                            "phase": "error",
+                            "active": True,
+                            "reason": "invalid_persisted_state",
+                        }
+                        continue
+                    state.setdefault("camera_id", camera_id)
+                    state.setdefault("phase", "paused")
+                    if state.get("overridden"):
+                        # Earlier builds only set the marker and continued to
+                        # advertise enforced privacy. Preserve evidence but make
+                        # this a terminal active/manual-override record.
+                        state["phase"] = "active"
+                        state["active"] = False
+                        state["desired_state"] = "active"
+                        state["reason"] = "manual_override"
+                        state.setdefault(
+                            "override_active_schedule_ids",
+                            list(
+                                state.get("active_schedule_ids")
+                                or (
+                                    [state["schedule_id"]]
+                                    if state.get("schedule_id")
+                                    else []
+                                )
+                            ),
+                        )
+                        continue
+                    state["active"] = state["phase"] != "active"
+            except (TypeError, ValueError, OverflowError, KeyError) as err:
+                raise StorageWriteError("privacy storage is invalid; restore a valid backup") from err
+            self._data = candidate
             self._snapshot = snapshot
             self._seen_file = self._seen_file or snapshot is not None
-            loaded = deepcopy(loaded)
-            # Discard bindings from the withdrawn 6.10.0 candidate without acting on them.
-            loaded.pop("source_controls", None)
             if self._period_durability != "save_failed":
                 self._period_durability = "loaded"
-            if not isinstance(loaded.get("schedules"), list):
-                loaded["schedules"] = []
-            if not isinstance(loaded.get("schedule_operations"), list):
-                loaded["schedule_operations"] = []
-            if not isinstance(loaded.get("paused"), dict):
-                loaded["paused"] = {}
-            self._data = _default_state()
-            self._deep_merge(self._data, loaded)
-            self._data["schedules"] = [
-                self._normalize_schedule(item)
-                for item in (self._data.get("schedules") or [])[:256]
-                if isinstance(item, dict)
-            ]
-            schedule_operations = self._data.get("schedule_operations")
-            self._data["schedule_operations"] = (
-                [
-                    deepcopy(item)
-                    for item in schedule_operations[-64:]
-                    if isinstance(item, dict)
-                    and isinstance(item.get("id"), str)
-                    and isinstance(item.get("result"), dict)
-                ]
-                if isinstance(schedule_operations, list)
-                else []
-            )
-            self._normalize_replay_state(loaded)
-            paused = self._data.get("paused")
-            self._data["paused"] = {
-                camera_id: deepcopy(record)
-                for camera_id, record in (
-                    paused.items() if isinstance(paused, dict) else []
-                )
-                if isinstance(camera_id, str) and isinstance(record, dict)
-            }
-            for camera_id, state in self._data["paused"].items():
-                if not isinstance(state, dict):
-                    self._data["paused"][camera_id] = {
-                        "camera_id": camera_id,
-                        "phase": "error",
-                        "active": True,
-                        "reason": "invalid_persisted_state",
-                    }
-                    continue
-                state.setdefault("camera_id", camera_id)
-                state.setdefault("phase", "paused")
-                if state.get("overridden"):
-                    # Earlier builds only set the marker and continued to
-                    # advertise enforced privacy. Preserve evidence but make
-                    # this a terminal active/manual-override record.
-                    state["phase"] = "active"
-                    state["active"] = False
-                    state["desired_state"] = "active"
-                    state["reason"] = "manual_override"
-                    state.setdefault(
-                        "override_active_schedule_ids",
-                        list(
-                            state.get("active_schedule_ids")
-                            or (
-                                [state["schedule_id"]]
-                                if state.get("schedule_id")
-                                else []
-                            )
-                        ),
-                    )
-                    continue
-                state["active"] = state["phase"] != "active"
         return self._data
 
-    def _normalize_replay_state(self, loaded: dict[str, Any]) -> None:
+    def _normalize_replay_state(self, loaded: dict[str, Any], candidate: dict[str, Any]) -> None:
         """Validate replay fields and retain redacted evidence on corruption."""
-        assert self._data is not None
         errors: list[dict[str, str]] = []
 
         def capture(scope: str, value: Any, error: ReplayFilterError) -> None:
@@ -810,18 +855,18 @@ class FrigatePrivacyStorage:
             )
 
         if "schedule_operation_filter" not in loaded:
-            self._data["schedule_operation_filter"] = normalize_replay_filter(None)
+            candidate["schedule_operation_filter"] = normalize_replay_filter(None)
         else:
             raw_schedule_filter = loaded["schedule_operation_filter"]
             try:
-                self._data["schedule_operation_filter"] = normalize_replay_filter(
+                candidate["schedule_operation_filter"] = normalize_replay_filter(
                     raw_schedule_filter
                 )
             except ReplayFilterError as error:
                 capture("schedule_operation_filter", raw_schedule_filter, error)
 
         if "camera_operation_filters" not in loaded:
-            self._data["camera_operation_filters"] = {}
+            candidate["camera_operation_filters"] = {}
         elif not isinstance(loaded["camera_operation_filters"], dict):
             capture(
                 "camera_operation_filters",
@@ -842,9 +887,9 @@ class FrigatePrivacyStorage:
                     filters[camera_id] = normalize_replay_filter(raw_filter)
                 except ReplayFilterError as error:
                     capture(f"camera_operation_filters.{camera_id}", raw_filter, error)
-            self._data["camera_operation_filters"] = filters
+            candidate["camera_operation_filters"] = filters
 
-        self._data["replay_integrity"] = {
+        candidate["replay_integrity"] = {
             "state": "corrupt" if errors else "valid",
             "errors": errors,
         }
