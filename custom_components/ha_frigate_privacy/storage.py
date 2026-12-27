@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+from pathlib import Path
 import uuid
 from copy import deepcopy
 from typing import Any
@@ -107,6 +108,8 @@ class FrigatePrivacyStorage:
         )
         self._lock = asyncio.Lock()
         self._data: dict[str, Any] | None = None
+        self._snapshot: bytes | None = None
+        self._seen_file = False
         self._period_durability = "not_written"
         # Set when the integration is unloaded or Home Assistant stops: the
         # next instance owns the file from then on.
@@ -643,7 +646,17 @@ class FrigatePrivacyStorage:
                 else:
                     data["privacy_periods"] = candidate
                     capture_succeeded = True
+            current = await self._read_snapshot()
+            if current != self._snapshot:
+                self._data = None
+                raise StorageWriteError("privacy storage changed during an operation; retry")
             await self._store.async_save(data)
+            written = await self._read_snapshot()
+            if self._decode_snapshot(written) != data:
+                self._data = None
+                raise StorageWriteError("privacy storage changed during save; retry")
+            self._snapshot = written
+            self._seen_file = True
             if capture_succeeded or self._period_durability != "capture_failed":
                 self._period_durability = "confirmed"
         except asyncio.CancelledError:
@@ -651,20 +664,65 @@ class FrigatePrivacyStorage:
             self._period_durability = "save_failed"
             raise
         except Exception:
-            self._data = previous
+            self._data = None
             self._period_durability = "save_failed"
             raise
 
+    async def _read_snapshot(self) -> bytes | None:
+        """Read the actual file, without HA Store's cached or recovery behavior."""
+        path = Path(self.hass.config.path(".storage", STORAGE_KEY))
+        def read() -> bytes | None:
+            try:
+                return path.read_bytes()
+            except FileNotFoundError:
+                return None
+        try:
+            return await self.hass.async_add_executor_job(read)
+        except OSError as err:
+            raise StorageWriteError("cannot read privacy storage; restore a valid backup") from err
+
+    def _decode_snapshot(self, snapshot: bytes | None) -> dict[str, Any]:
+        if snapshot is None:
+            if self._seen_file:
+                raise StorageWriteError("privacy storage is missing; restore a valid backup")
+            return {}
+        try:
+            envelope = json.loads(snapshot)
+            if (not isinstance(envelope, dict) or envelope.get("key") != STORAGE_KEY
+                    or envelope.get("version") != STORAGE_VERSION
+                    or not isinstance(envelope.get("data"), dict)):
+                raise ValueError("invalid storage envelope")
+            loaded = envelope["data"]
+            if ("schedules" in loaded and not isinstance(loaded["schedules"], list)
+                    or "paused" in loaded and not isinstance(loaded["paused"], dict)
+                    or "schedule_operations" in loaded and not isinstance(loaded["schedule_operations"], list)):
+                raise ValueError("invalid privacy state")
+            schedules = loaded.get("schedules", [])
+            operations = loaded.get("schedule_operations", [])
+            paused = loaded.get("paused", {})
+            if (len(schedules) > 256 or any(not isinstance(item, dict) for item in schedules)
+                    or len(operations) > 64 or any(not isinstance(item, dict)
+                        or not isinstance(item.get("id"), str)
+                        or not isinstance(item.get("result"), dict) for item in operations)
+                    or any(not isinstance(key, str) or not isinstance(value, dict)
+                           for key, value in paused.items())):
+                raise ValueError("invalid privacy records")
+            return loaded
+        except (ValueError, TypeError, UnicodeDecodeError) as err:
+            raise StorageWriteError("privacy storage is invalid; restore a valid backup") from err
+
     async def _ensure_loaded_locked(self) -> dict[str, Any]:
-        """Load storage while the caller holds the lock."""
-        if self._data is None:
-            loaded = await self._store.async_load()
-            if not isinstance(loaded, dict):
-                loaded = {}
+        """Notice external restores before using cached state; never overwrite corruption."""
+        snapshot = await self._read_snapshot()
+        if self._data is None or snapshot != self._snapshot:
+            loaded = self._decode_snapshot(snapshot)
+            self._snapshot = snapshot
+            self._seen_file = self._seen_file or snapshot is not None
             loaded = deepcopy(loaded)
             # Discard bindings from the withdrawn 6.10.0 candidate without acting on them.
             loaded.pop("source_controls", None)
-            self._period_durability = "loaded"
+            if self._period_durability != "save_failed":
+                self._period_durability = "loaded"
             if not isinstance(loaded.get("schedules"), list):
                 loaded["schedules"] = []
             if not isinstance(loaded.get("schedule_operations"), list):

@@ -1,4 +1,4 @@
-/* Frigate Privacy v6.11.0 — integration-owned Home Assistant card */
+/* Frigate Privacy v6.11.1 — integration-owned Home Assistant card */
 (function () {
   'use strict';
   // Why a stream with a literal password keeps its restream (shown with that status).

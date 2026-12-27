@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.11.1 (2026-12-27)
+
+- Detect restored or damaged privacy storage while Home Assistant is running. Restored state is reloaded; invalid or missing storage blocks changes until a valid backup is restored.
+
 ## 6.11.0 (2026-12-23)
 
 - **go2rtc restream cut.** With Frigate processing (`all`) or Frigate Camera Off (`camera`) on Frigate 0.17 or newer, the camera's go2rtc restream is removed through Frigate's API and restored on resume, so new RTSP/WebRTC viewers cannot connect. The result is read back from go2rtc. If Frigate is unreachable, the pause is reported as partial and the cut is applied as soon as Frigate answers.

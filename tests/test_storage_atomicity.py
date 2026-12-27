@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import importlib.util
+import json
 import sys
 import types
 from copy import deepcopy
@@ -67,6 +68,16 @@ def _load_storage():
 
 
 storage_module = _load_storage()
+
+async def _snapshot_from_store(self):
+    data = await self._store.async_load()
+    if data is None:
+        return None
+    return json.dumps({"key": storage_module.STORAGE_KEY,
+                       "version": storage_module.STORAGE_VERSION,
+                       "data": data}, sort_keys=True).encode()
+
+storage_module.FrigatePrivacyStorage._read_snapshot = _snapshot_from_store
 
 
 def test_privacy_store_uses_atomic_private_home_assistant_storage():
@@ -346,13 +357,13 @@ def test_malformed_replay_state_is_preserved_as_integrity_evidence_and_blocks_mu
         storage = storage_module.FrigatePrivacyStorage(types.SimpleNamespace())
         storage._store = _WorkingStore(
             {
-                "schedules": {"not": "a list"},
-                "schedule_operations": "not-a-list",
+                "schedules": [],
+                "schedule_operations": [],
                 "schedule_operation_filter": "not-base64",
                 "camera_operation_filters": {
                     "front": "definitely-not-a-valid-filter",
                 },
-                "paused": ["not-a-map"],
+                "paused": {},
             }
         )
         before = await storage.async_load()

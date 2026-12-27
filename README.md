@@ -1128,7 +1128,7 @@ Przez pierwsze 0,7 sekundy nie włącza ono prywatności z powrotem, także gdy 
 
 **Does this send data anywhere?**
 No telemetry is implemented. Schedules and state are stored locally by Home
-Assistant and included in Home Assistant backups.
+Assistant and included in Home Assistant backups. If the storage file is restored while Home Assistant is running, the integration reloads it before the next operation. If the file is damaged or unexpectedly missing, operations fail instead of overwriting it; restore a valid backup and retry. Avoid changing the file concurrently with an operation.
 
 ## Changelog
 

@@ -51,6 +51,13 @@ def storage_module(monkeypatch):
         module = importlib.util.module_from_spec(spec)
         monkeypatch.setitem(sys.modules,spec.name,module)
         spec.loader.exec_module(module)
+    async def snapshot(self):
+        if self._store.saved is None:
+            return None
+        return json.dumps({'key': module.STORAGE_KEY, 'version': module.STORAGE_VERSION,
+                           'data': self._store.saved}, sort_keys=True).encode()
+    module.real_read_snapshot = module.FrigatePrivacyStorage._read_snapshot
+    monkeypatch.setattr(module.FrigatePrivacyStorage, '_read_snapshot', snapshot)
     return module
 
 
@@ -179,4 +186,80 @@ def test_channel_override_is_recorded_on_the_terminal_record(storage_module):
         assert record['overridden'] is True and record['active'] is False
         assert record['overridden_channels'] == ['birdseye']
         assert record['channel_outcomes'] == {'birdseye':'overridden','notifications':'paused'}
+    asyncio.run(scenario())
+
+
+def test_running_restore_corruption_and_recovery(storage_module, monkeypatch):
+    async def scenario():
+        storage = storage_module.FrigatePrivacyStorage(types.SimpleNamespace(state='running'))
+        await storage.async_set_paused('old', start())
+        restored = {'paused': {'restored': {'phase': 'paused'}}, 'schedules': [], 'unknown': {'keep': True}}
+        storage._store.saved = deepcopy(restored)
+        assert 'restored' in await storage.async_get_paused()
+        await storage.async_set_paused('new', start())
+        assert set(storage._store.saved['paused']) == {'restored', 'new'}
+        assert storage._store.saved['unknown'] == {'keep': True}
+        corrupt = b'{broken'
+        original = storage._read_snapshot
+        async def broken(): return corrupt
+        monkeypatch.setattr(storage, '_read_snapshot', broken)
+        before = deepcopy(storage._store.saved)
+        with pytest.raises(storage_module.StorageWriteError):
+            await storage.async_set_paused('bad', start())
+        assert storage._store.saved == before
+        monkeypatch.setattr(storage, '_read_snapshot', original)
+        await storage.async_set_paused('recovered', start())
+        assert 'recovered' in storage._store.saved['paused']
+        storage._store.saved = None
+        with pytest.raises(storage_module.StorageWriteError):
+            await storage.async_set_paused('missing', start())
+        assert storage._store.saved is None
+    asyncio.run(scenario())
+
+
+def test_external_change_during_operation_is_not_overwritten(storage_module, monkeypatch):
+    async def scenario():
+        storage = storage_module.FrigatePrivacyStorage(types.SimpleNamespace(state='running'))
+        await storage.async_set_paused('old', start())
+        original = storage._read_snapshot
+        count = 0
+        async def changed():
+            nonlocal count
+            count += 1
+            if count == 2:
+                storage._store.saved = {'paused': {'restored': {'phase': 'paused'}}}
+            return await original()
+        monkeypatch.setattr(storage, '_read_snapshot', changed)
+        with pytest.raises(storage_module.StorageWriteError):
+            await storage.async_set_paused('new', start())
+        assert set(storage._store.saved['paused']) == {'restored'}
+        monkeypatch.setattr(storage, '_read_snapshot', original)
+        assert 'restored' in await storage.async_get_paused()
+    asyncio.run(scenario())
+
+
+def test_real_file_restore_and_corruption(storage_module, tmp_path, monkeypatch):
+    async def scenario():
+        root = tmp_path / '.storage'
+        root.mkdir()
+        path = root / storage_module.STORAGE_KEY
+        class Hass:
+            state = 'running'
+            config = types.SimpleNamespace(path=lambda *parts: str(tmp_path.joinpath(*parts)))
+            async def async_add_executor_job(self, fn): return fn()
+        monkeypatch.setattr(storage_module.FrigatePrivacyStorage, '_read_snapshot', storage_module.real_read_snapshot)
+        storage = storage_module.FrigatePrivacyStorage(Hass())
+        envelope = {'key': storage_module.STORAGE_KEY, 'version': storage_module.STORAGE_VERSION,
+                    'data': {'paused': {'restored': {'phase': 'paused'}}}}
+        path.write_text(json.dumps(envelope))
+        assert 'restored' in await storage.async_get_paused()
+        path.write_bytes(b'{broken')
+        with pytest.raises(storage_module.StorageWriteError):
+            await storage.async_set_paused('new', start())
+        assert path.read_bytes() == b'{broken'
+        path.write_text(json.dumps(envelope))
+        assert 'restored' in await storage.async_get_paused()
+        path.unlink()
+        with pytest.raises(storage_module.StorageWriteError):
+            await storage.async_load()
     asyncio.run(scenario())
