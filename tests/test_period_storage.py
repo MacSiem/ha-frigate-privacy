@@ -246,7 +246,7 @@ def test_real_file_restore_and_corruption(storage_module, tmp_path, monkeypatch)
         class Hass:
             state = 'running'
             config = types.SimpleNamespace(path=lambda *parts: str(tmp_path.joinpath(*parts)))
-            async def async_add_executor_job(self, fn): return fn()
+            async def async_add_executor_job(self, fn, *args): return fn(*args)
         monkeypatch.setattr(storage_module.FrigatePrivacyStorage, '_read_snapshot', storage_module.real_read_snapshot)
         storage = storage_module.FrigatePrivacyStorage(Hass())
         envelope = {'key': storage_module.STORAGE_KEY, 'version': storage_module.STORAGE_VERSION,
@@ -281,7 +281,7 @@ def test_invalid_restored_state_never_commits_partial_cache(storage_module, tmp_
         class Hass:
             state = 'running'
             config = types.SimpleNamespace(path=lambda *parts: str(tmp_path.joinpath(*parts)))
-            async def async_add_executor_job(self, fn): return fn()
+            async def async_add_executor_job(self, fn, *args): return fn(*args)
         monkeypatch.setattr(storage_module.FrigatePrivacyStorage, '_read_snapshot', storage_module.real_read_snapshot)
         storage = storage_module.FrigatePrivacyStorage(Hass())
         def contents(data):

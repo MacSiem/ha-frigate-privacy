@@ -576,3 +576,23 @@ def test_legacy_overridden_active_record_is_migrated_to_truthful_terminal_state(
     assert record["active"] is False
     assert record["reason"] == "manual_override"
     assert record["target_outcomes"] == {"switch.front_detect": "on"}
+
+
+def test_corrupt_replay_filters_block_unrelated_save_without_losing_evidence():
+    async def scenario():
+        original = {'schedules': [], 'paused': {},
+                    'schedule_operation_filter': 'not-base64',
+                    'camera_operation_filters': {'front': 'bad'}}
+        storage = storage_module.FrigatePrivacyStorage(types.SimpleNamespace())
+        storage._store = _WorkingStore(original)
+        before = await storage._read_snapshot()
+        for _ in range(2):
+            try:
+                await storage.async_set_paused('front', {'phase': 'paused'})
+            except storage_module.ReplayIntegrityError:
+                pass
+            else:
+                raise AssertionError('corrupt replay filters must block writes')
+            assert await storage._read_snapshot() == before
+            assert storage._store.data == original
+    asyncio.run(scenario())

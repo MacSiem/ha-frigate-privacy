@@ -29,6 +29,14 @@ from .replay import (
 )
 
 
+def _read_storage_file(path: Path) -> bytes | None:
+    """Read in the executor, treating a missing file as an absent snapshot."""
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        return None
+
+
 def _default_state() -> dict[str, Any]:
     return {
         "schedules": [],
@@ -620,6 +628,7 @@ class FrigatePrivacyStorage:
         """Save while preserving the last durable in-memory snapshot on failure."""
         try:
             require_open(None, self)
+            self._assert_replay_integrity(previous)
             # Preserve pause identity when resume advances the control generation.
             for camera, record in data.get("paused", {}).items():
                 old = previous.get("paused", {}).get(camera, {})
@@ -684,7 +693,14 @@ class FrigatePrivacyStorage:
             self._period_durability = "save_failed"
             raise
         except Exception:
+            # Retain the last durable view only if the underlying file is still
+            # exactly the one it came from. A restore must be reloaded instead.
             self._data = None
+            try:
+                if await self._read_snapshot() == self._snapshot:
+                    self._data = previous
+            except Exception:
+                pass
             self._period_durability = "save_failed"
             raise
 
@@ -696,13 +712,8 @@ class FrigatePrivacyStorage:
     async def _read_snapshot(self) -> bytes | None:
         """Read the actual file, without HA Store's cached or recovery behavior."""
         path = Path(self.hass.config.path(".storage", STORAGE_KEY))
-        def read() -> bytes | None:
-            try:
-                return path.read_bytes()
-            except FileNotFoundError:
-                return None
         try:
-            return await self.hass.async_add_executor_job(read)
+            return await self.hass.async_add_executor_job(_read_storage_file, path)
         except OSError as err:
             raise StorageWriteError("cannot read privacy storage; restore a valid backup") from err
 
