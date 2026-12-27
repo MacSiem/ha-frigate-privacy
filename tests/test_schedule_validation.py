@@ -115,3 +115,57 @@ def test_schedule_targets_are_optional_bounded_and_clean():
     many = storage_module.FrigatePrivacyStorage._validated_schedule(
         {**VALID, "camera_groups": [f"g{i}" for i in range(100)]})
     assert len(many["camera_groups"]) == 64
+
+@pytest.mark.parametrize('operation', ['direct', 'id', 'no_id'])
+def test_schedule_limit_rejects_new_without_write_and_allows_edit(operation):
+    async def scenario():
+        rows = [{**VALID, 'id': f's{i}'} for i in range(256)]
+        storage = _storage({'schedules': rows, 'paused': {}})
+        before = await storage._read_snapshot()
+        for _ in range(2):
+            with pytest.raises(ValueError, match='too many schedules'):
+                if operation == 'direct':
+                    await storage.async_upsert_schedule({**VALID, 'id': 'new'})
+                else:
+                    await storage.async_apply_schedule_operation(
+                        operation_id='limit-op' if operation == 'id' else None,
+                        action='upsert', schedule={**VALID, 'id': 'new'})
+            assert await storage._read_snapshot() == before
+            assert len(await storage.async_get_schedules()) == 256
+        updated = {**VALID, 'id': 's0', 'startHour': 17}
+        if operation == 'direct':
+            await storage.async_upsert_schedule(updated)
+        else:
+            await storage.async_apply_schedule_operation(
+                operation_id='limit-op' if operation == 'id' else None,
+                action='upsert', schedule=updated)
+        assert (await storage.async_get_schedules())[0]['startHour'] == 17
+        assert len(await storage.async_get_schedules()) == 256
+    asyncio.run(scenario())
+
+
+def test_oversized_legacy_state_is_preserved_and_can_be_reduced():
+    async def scenario():
+        rows = [{**VALID, 'id': f's{i}'} for i in range(258)]
+        storage = _storage({'schedules': rows, 'paused': {}})
+        assert len(await storage.async_get_schedules()) == 258
+        await storage.async_upsert_schedule({**VALID, 'id': 's257', 'startHour': 17})
+        assert len(await storage.async_get_schedules()) == 258
+        for i in range(3):
+            assert await storage.async_delete_schedule(f's{i}')
+        await storage.async_upsert_schedule({**VALID, 'id': 'new'})
+        ids = {row['id'] for row in await storage.async_get_schedules()}
+        assert len(ids) == 256 and 's257' in ids and 'new' in ids
+    asyncio.run(scenario())
+
+
+def test_invalid_candidate_is_rejected_before_save():
+    async def scenario():
+        storage = _storage()
+        before = await storage._read_snapshot()
+        for _ in range(2):
+            with pytest.raises(storage_module.StorageWriteError):
+                await storage.async_set_paused('front', {'phase': 'paused', 'generation': 'bad'})
+            assert await storage._read_snapshot() == before
+        assert await storage.async_get_paused() == {}
+    asyncio.run(scenario())

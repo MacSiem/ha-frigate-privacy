@@ -207,6 +207,8 @@ class FrigatePrivacyStorage:
                     schedules[idx] = clean
                     break
             else:
+                if len(schedules) >= 256:
+                    raise ValueError("too many schedules")
                 schedules.append(clean)
             await self._save_locked(data, previous)
             return deepcopy(clean)
@@ -308,6 +310,12 @@ class FrigatePrivacyStorage:
                     data.get("schedule_operation_filter"), action, operation_id
                 ):
                     raise ValueError("operation id result expired")
+            if (action == "upsert" and clean_schedule is not None
+                    and len(data["schedules"]) >= 256
+                    and not any(item.get("id") == clean_schedule["id"]
+                                for item in data["schedules"])):
+                raise ValueError("too many schedules")
+            if operation_id:
                 data["schedule_operation_filter"] = replay_filter_add(
                     data.get("schedule_operation_filter"),
                     action,
@@ -650,6 +658,14 @@ class FrigatePrivacyStorage:
                 else:
                     data["privacy_periods"] = candidate
                     capture_succeeded = True
+            # Validate the complete candidate using the same rules as a reload,
+            # before HA's Store has any opportunity to replace the file.
+            try:
+                serialized = json.dumps({"key": STORAGE_KEY, "version": STORAGE_VERSION,
+                                         "data": data}, allow_nan=False).encode()
+            except (TypeError, ValueError, OverflowError) as err:
+                raise StorageWriteError("privacy storage candidate is invalid") from err
+            self._decode_snapshot(serialized)
             current = await self._read_snapshot()
             if current != self._snapshot:
                 self._data = None
@@ -709,15 +725,18 @@ class FrigatePrivacyStorage:
             schedules = loaded.get("schedules", [])
             operations = loaded.get("schedule_operations", [])
             paused = loaded.get("paused", {})
-            if (len(schedules) > 256 or any(not isinstance(item, dict) for item in schedules)
+            if (any(not isinstance(item, dict) for item in schedules)
                     or len(operations) > 64 or any(not isinstance(item, dict)
                         or not isinstance(item.get("id"), str)
                         or not isinstance(item.get("result"), dict) for item in operations)
                     or any(not isinstance(key, str) or not isinstance(value, dict)
                            for key, value in paused.items())):
                 raise ValueError("invalid privacy records")
+            self._validate_nested(loaded)
+            for schedule in schedules:
+                self._normalize_schedule(schedule)
             return loaded
-        except (ValueError, TypeError, UnicodeDecodeError) as err:
+        except (ValueError, TypeError, UnicodeDecodeError, OverflowError, KeyError) as err:
             raise StorageWriteError("privacy storage is invalid; restore a valid backup") from err
 
     @staticmethod
@@ -772,7 +791,7 @@ class FrigatePrivacyStorage:
                 self._deep_merge(candidate, loaded)
                 candidate["schedules"] = [
                     {**item, **self._normalize_schedule(item)}
-                    for item in (candidate.get("schedules") or [])[:256]
+                    for item in (candidate.get("schedules") or [])
                     if isinstance(item, dict)
                 ]
                 schedule_operations = candidate.get("schedule_operations")

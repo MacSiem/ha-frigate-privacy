@@ -2,6 +2,7 @@
 
 ## 6.11.1 (2026-12-27)
 
+- Prevent new schedules from exceeding the 256 limit while retaining and allowing recovery of older oversized lists.
 - Detect restored or damaged privacy storage while Home Assistant is running. Restored state is reloaded; invalid or missing storage blocks changes until a valid backup is restored.
 
 ## 6.11.0 (2026-12-23)
