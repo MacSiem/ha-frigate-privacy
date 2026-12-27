@@ -4,7 +4,7 @@
  "fixture": "privacy-safe-generic-home",
  "source": {
   "path": "ha-frigate-privacy.js",
-  "sha256": "743e2fd0f8902d3a83f6157a78c122c83e2909758be594dad54d6743659809c1"
+  "sha256": "2f34d7399f07d91a3347fa800a40ab8b20bfb1428af6112c4717be1dd936d997"
  },
  "harness": {
   "path": "docs/screenshots/_harness.html",
@@ -120,7 +120,7 @@
  "capture": {
   "method": "Original Chrome headless JPEG bytes (quality 90, full page, device scale 1) through Playwright from the unchanged harness; no image editing, resizing or overlays",
   "source_head": "6.11.0; bound by captured_source SHA-256",
-  "scope": "Synthetic documentation captured from the committed candidate source; exact source bound by captured_source SHA-256. Live HA/HACS remains separate.",
+  "scope": "Synthetic documentation captured from the 6.11.0 card; the 6.11.1 candidate differs only in the first-line version comment, verified against captured_source SHA-256. Live HA/HACS remains separate.",
   "review": "Eleven images were recaptured on 23.12 from this card source and the unchanged harness, after the technical sentences of the card were put into plain words. Same scenes, file names and parameters as before (1280 or 390 px wide, full page). The capture recipe was checked first: with the source before the change it gives the published images again, apart from the clock times. The two card-size frames keep their bytes; rendered from this source they differ only in the clock times. The 'How does it work?' help is collapsed. Synthetic stream_coverage count values 1 and 3 in the stream coverage frame. Each recaptured image was inspected after capture. Generic Front Door/Garden only, no camera imagery or household data.",
   "captured_source": {
    "path": "ha-frigate-privacy.js",
@@ -130,7 +130,7 @@
    "path": "docs/screenshots/_harness.html",
    "sha256": "9bd0037fa9089cee2bc389046d97ccc47ad5a1f9091496d879f391fe54d1125a"
   },
-  "qualified_reuse": "Two card-size frames keep their earlier bytes from 22.12: the changed texts do not appear in them."
+  "qualified_reuse": "Two card-size frames keep their earlier bytes from 22.12: the changed texts do not appear in them. All frames are reused in 6.11.1: only the card version comment changed since capture."
  },
  "qualified_reuse": "Two card-size frames keep their earlier bytes from 22.12: the changed texts do not appear in them."
 }

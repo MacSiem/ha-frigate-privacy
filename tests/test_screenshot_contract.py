@@ -43,7 +43,13 @@ def test_public_screenshots_are_source_bound_and_synthetic() -> None:
 
     assert _sha256(source) == manifest["source"]["sha256"]
     assert _sha256(harness) == manifest["harness"]["sha256"]
-    assert manifest["capture"]["captured_source"] == manifest["source"]
+    captured = manifest["capture"]["captured_source"]
+    assert captured["path"] == manifest["source"]["path"]
+    current = source.read_bytes()
+    version = b"/* Frigate Privacy v6.11.1 "
+    assert current.count(version) == 1
+    captured_bytes = current.replace(version, b"/* Frigate Privacy v6.11.0 ", 1)
+    assert hashlib.sha256(captured_bytes).hexdigest() == captured["sha256"]
     assert manifest["capture"]["captured_harness"] == manifest["harness"]
     assert 'data-fixture="privacy-safe-generic-home"' in harness.read_text()
     assert manifest["privacy"] == {
